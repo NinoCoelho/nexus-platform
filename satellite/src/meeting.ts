@@ -1,3 +1,4 @@
+import type { TodoCard } from "./chat";
 // Copyright © 2026 Idemir Dias Coelho.
 // Licensed under the Nexus Community License 1.0.
 // See LICENSE for details.
@@ -10,7 +11,7 @@ export type MeetingPhase = "idle" | "connecting" | "live" | "saving";
 
 /** One thing to show in the chat list: a transcribed sentence, a small note, or an error. */
 export interface MeetingLink { label: string; path: string }
-export interface MeetingMsg { role: "m" | "t" | "e"; text: string; who?: string; links?: MeetingLink[] }
+export interface MeetingMsg { role: "m" | "t" | "e"; text: string; who?: string; links?: MeetingLink[]; todo?: TodoCard }
 
 export interface InsightCard { id: number; kind: string; title: string; body: string }
 export interface InsightAction { label: string; prompt: string }
@@ -52,6 +53,7 @@ export interface MeetingEvent {
   locked?: boolean;
   items?: { kind: string; title: string; body: string }[];
   actions?: InsightAction[];
+  action_items?: { title: string; owner?: string | null; due?: string | null; context?: string }[];
   id?: string;
   label?: string;
   path?: string;
@@ -134,6 +136,14 @@ export function applyMeetingEvent(
         for (const d of f.drafts ?? []) links.push({ label: d.label, path: d.path });
         if (f.template) links.push({ label: lab("template"), path: f.template });
         s.msgs.push({ role: "t", text: fmtSaved(`${e.folder}/transcript.md`, e.lines ?? 0), links });
+        // action items found in the report: a card the user may ignore (nothing is created on its own)
+        const todos = (e.action_items ?? []).filter((x) => x && typeof x.title === "string" && x.title);
+        if (todos.length && e.meeting_id) {
+          s.msgs.push({ role: "t", text: "", todo: {
+            meetingId: e.meeting_id, state: "idle", boards: [], calendars: [], board: "", lane: "", calendar: "",
+            items: todos.map((x) => ({ title: x.title!, owner: x.owner ?? null, due: x.due ?? null, context: x.context ?? "", on: true })),
+          } });
+        }
       }
       s.phase = "idle";
       s.since = null;

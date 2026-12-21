@@ -115,3 +115,16 @@ test("note window markdown: escapes HTML, keeps tables, code and mermaid blocks,
   assert.match(html, /<ul>\s*<li>um<\/li>\s*<li>dois<\/li>/);
   assert.doesNotMatch(html, /href=/); // a note never navigates the window
 });
+
+test("action items found in the report become a card, nothing is pre-sent", () => {
+  const s = newMeeting();
+  ev(s, { type: "end", meeting_id: "2026-12-21-1430", folder: "meetings/2026-12-21-1430", lines: 5,
+    action_items: [{ title: "Enviar proposta", owner: "Ana", due: "2026-12-24", context: "" }, { title: "" }] });
+  const card = s.msgs.at(-1);
+  assert.equal(card.todo.state, "idle");
+  assert.equal(card.todo.items.length, 1);
+  assert.equal(card.todo.items[0].on, true);
+  assert.equal(card.todo.board, "");
+  ev(s, { type: "end", meeting_id: "x", folder: "meetings/x", lines: 5, action_items: [] });
+  assert.equal(s.msgs.at(-1).todo, undefined);
+});

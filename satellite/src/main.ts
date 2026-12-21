@@ -3,13 +3,13 @@
 // See LICENSE for details.
 // Commercial use requires a separate license.
 
-import "@fontsource-variable/newsreader";
-import "@fontsource-variable/newsreader/wght-italic.css";
+import "@fontsource-variable/newsreader/opsz.css";
+import "@fontsource-variable/newsreader/opsz-italic.css";
 import "@fontsource-variable/ibm-plex-sans";
 import "@fontsource/ibm-plex-mono/400.css";
 import "./styles.css";
 import { LANG_LABELS, LOCALES, getLang, matchLang, rich, setLanguage, t, type Key } from "./i18n";
-import { applyEvent, beginTurn, classifyError, clearQueue, newChat, queueTurn, type ChatEvent, type PendingCtx } from "./chat.ts";
+import { applyEvent, beginTurn, classifyError, clearQueue, newChat, queueTurn, type ChatEvent, type PendingCtx, type TodoCard } from "./chat.ts";
 import { renderMd } from "./md.ts";
 import { VoiceCall } from "./voice-call.ts";
 import { MeetingCall } from "./meeting-call.ts";
@@ -386,6 +386,26 @@ function routeLine(): string {
   return r ? t("chat.to", { bot: botLabel(r) }) : t("chat.quickTo");
 }
 
+function todoHtml(td: TodoCard, i: number): string {
+  const rows = td.items.map((x, n) => `<label class="todo-row"><input type="checkbox" data-todo="chk" data-i="${i}" data-n="${n}"${x.on ? " checked" : ""}${td.state === "done" ? " disabled" : ""}><span><b>${esc(x.title)}</b><small>${esc([x.owner, x.due ?? t("meeting.todo.nodate")].filter(Boolean).join(" · "))}</small></span></label>`).join("");
+  let dest = "";
+  if (td.state === "idle") dest = `<button type="button" class="chip" data-act="todo-open" data-i="${i}">${esc(t("meeting.todo.send"))}</button>`;
+  else if (td.state === "loading") dest = `<small>${esc(t("meeting.todo.loading"))}</small>`;
+  else if (td.state === "done") dest = `<small>${esc(td.result ?? "")}</small>`;
+  else if (!td.boards.length && !td.calendars.length) dest = `<small>${esc(t("meeting.todo.noTargets"))}</small>`;
+  else {
+    const opt = (v: string, label: string, cur: string) => `<option value="${esc(v)}"${v === cur ? " selected" : ""}>${esc(label)}</option>`;
+    const b = td.boards.find((x) => x.path === td.board);
+    dest = `<div class="todo-dest">
+      <select data-todo="board" data-i="${i}" aria-label="${esc(t("meeting.todo.board"))}">${opt("", `${t("meeting.todo.board")}: ${t("meeting.todo.none")}`, td.board)}${td.boards.map((x) => opt(x.path, x.title, td.board)).join("")}</select>
+      ${b ? `<select data-todo="lane" data-i="${i}" aria-label="${esc(t("meeting.todo.lane"))}">${b.lanes.map((x) => opt(x.id, x.title, td.lane)).join("")}</select>` : ""}
+      <select data-todo="cal" data-i="${i}" aria-label="${esc(t("meeting.todo.cal"))}">${opt("", `${t("meeting.todo.cal")}: ${t("meeting.todo.none")}`, td.calendar)}${td.calendars.map((x) => opt(x.path, x.title, td.calendar)).join("")}</select>
+      <button type="button" class="chip" data-act="todo-send" data-i="${i}"${td.state === "sending" ? " disabled" : ""}>${esc(t("meeting.todo.go"))}</button>
+      ${td.result ? `<small>${esc(td.result)}</small>` : ""}</div>`;
+  }
+  return `<div class="todo-title">${esc(t("meeting.todo.title"))}</div>${rows}${dest}`;
+}
+
 function chatMsgsHtml(): string {
   const c = state.chat;
   if (!c.msgs.length) return `<div class="empty"><p>${esc(t("chat.empty"))}</p></div>`;
@@ -394,6 +414,7 @@ function chatMsgsHtml(): string {
       `<button type="button" class="chip" data-act="chat-suggest" data-i="${i}" data-j="${j}">${esc(t("chat.sug", { bot: s.bot, label: s.label }))}</button>`).join("");
     const links = (m.links ?? []).map((l) => `<button type="button" class="ins-open" data-act="ins-open" data-path="${esc(l.path)}" title="${esc(l.path)}">📄 ${esc(l.label)}</button>`).join("");
     if (m.role === "m") return `<div class="msg m"><b>${esc(m.who ?? "")}</b> ${esc(m.text)}</div>`;
+    if (m.todo) return `<div class="msg t todo">${todoHtml(m.todo, i)}</div>`;
     return `<div class="msg ${m.role}${m.empty ? " wait" : ""}">${m.empty ? '<span class="dots"></span>' : m.role === "a" ? `<div class="md">${renderMd(m.text)}</div>` : esc(m.text)}${links ? `<div class="msg-links">${links}</div>` : ""}${sugs ? `<div class="sugs">${sugs}</div>` : ""}</div>`;
   }).join("");
 }
@@ -578,7 +599,7 @@ function ensureMeeting(): MeetingCall {
     state.meeting = new MeetingCall(() => {
       // sentences and notes produced by the meeting join the chat list, then repaint the bits that changed
       const m = state.meeting;
-      if (m) for (const x of m.state.msgs.splice(0)) state.chat.msgs.push({ role: x.role, text: x.text, who: x.who, links: x.links });
+      if (m) for (const x of m.state.msgs.splice(0)) state.chat.msgs.push({ role: x.role, text: x.text, who: x.who, links: x.links, todo: x.todo });
       patchChat();
       paintMeeting();
     }, fmtMeetingErr,
@@ -774,6 +795,29 @@ async function act(name: string, el: HTMLElement): Promise<void> {
       if (v.active) await v.stop(); else await v.start();
       return;
     }
+    case "todo-open": {
+      const td = state.chat.msgs[Number(el.dataset.i)]?.todo; if (!td) return;
+      td.state = "loading"; patchChat();
+      try {
+        const r = await call<{ boards: TodoCard["boards"]; calendars: TodoCard["calendars"] }>("meeting_targets");
+        td.boards = r.boards; td.calendars = r.calendars; td.state = "open";
+      } catch { td.state = "idle"; td.result = t("meeting.todo.fail"); }
+      patchChat(); return;
+    }
+    case "todo-send": {
+      const td = state.chat.msgs[Number(el.dataset.i)]?.todo; if (!td || td.state === "sending") return;
+      const board = td.board && td.lane ? td.board : null;
+      if (!board && !td.calendar) { td.result = t("meeting.todo.pick"); patchChat(); return; }
+      const items = td.items.filter((x) => x.on).map(({ title, owner, due, context }) => ({ title, owner, due, context }));
+      if (!items.length) return;
+      td.state = "sending"; td.result = ""; patchChat();
+      try {
+        const r = await call<{ cards: number; events: number; errors: string[] }>("meeting_send_actions", { meetingId: td.meetingId, items, board, lane: board ? td.lane : null, calendar: td.calendar || null });
+        td.result = t("meeting.todo.done", { c: r.cards, e: r.events }); td.state = r.errors.length ? "open" : "done";
+        if (r.errors.length) td.result += ` (${r.errors.length} ✗)`;
+      } catch { td.state = "open"; td.result = t("meeting.todo.fail"); }
+      patchChat(); return;
+    }
     case "meeting-toggle": await toggleMeeting(); return;
     case "meeting-consent-ok": try { localStorage.setItem(CONSENT_KEY, "1"); } catch { /* private mode: asks again next time */ } await startMeeting(); return;
     case "meeting-consent-no": state.meetingAsk = false; paintMeeting(); return;
@@ -917,6 +961,17 @@ addEventListener("keydown", (ev) => { if (ev.key === "Escape" && !state.expanded
 addEventListener("focus", loadBots);
 app.addEventListener("change", (ev) => {
   const i = ev.target as HTMLInputElement;
+  const tk = i.dataset?.todo;
+  if (tk) {
+    const td = state.chat.msgs[Number(i.dataset.i)]?.todo;
+    if (td) {
+      if (tk === "chk") td.items[Number(i.dataset.n)].on = i.checked;
+      else if (tk === "board") { td.board = i.value; td.lane = td.boards.find((b) => b.path === i.value)?.lanes[0]?.id ?? ""; patchChat(); }
+      else if (tk === "lane") td.lane = i.value;
+      else if (tk === "cal") td.calendar = i.value;
+    }
+    return;
+  }
   if (i.name === "device_name") void call("set_device_name", { name: i.value }).then(refresh);
 });
 app.addEventListener("submit", async (ev) => {

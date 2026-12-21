@@ -98,6 +98,47 @@ pub async fn artifact_save(app: AppHandle, core: State<'_, Arc<crate::core::Core
     Ok(())
 }
 
+/// Boards (with lanes) and calendars an action item can go to: `{boards:[{path,title,lanes}], calendars:[{path,title}]}`.
+#[tauri::command]
+pub async fn meeting_targets(core: State<'_, Arc<crate::core::Core>>) -> Result<serde_json::Value, String> {
+    let core = core.inner().clone();
+    let server = crate::pointchat::server_of(&core)?;
+    let mut token = crate::auth::access_token(&core, &server, false).await.map_err(|e| format!("auth: {e:?}"))?;
+    let client = crate::pointchat::http()?;
+    let url = format!("{server}/api/meetings/targets");
+    let r = crate::pointchat::send_authed(&core, &server, &mut token, |t| client.get(url.clone()).bearer_auth(t).timeout(Duration::from_secs(15))).await?;
+    if !r.status().is_success() {
+        return Err(format!("http {}", r.status().as_u16()));
+    }
+    r.json().await.map_err(|e| e.to_string())
+}
+
+/// Creates the chosen items as cards / all-day events. Nothing is sent without a destination.
+#[tauri::command]
+pub async fn meeting_send_actions(
+    core: State<'_, Arc<crate::core::Core>>,
+    meeting_id: String,
+    items: serde_json::Value,
+    board: Option<String>,
+    lane: Option<String>,
+    calendar: Option<String>,
+) -> Result<serde_json::Value, String> {
+    if board.is_none() && calendar.is_none() {
+        return Err("no_destination".into());
+    }
+    let core = core.inner().clone();
+    let server = crate::pointchat::server_of(&core)?;
+    let mut token = crate::auth::access_token(&core, &server, false).await.map_err(|e| format!("auth: {e:?}"))?;
+    let client = crate::pointchat::http()?;
+    let url = format!("{server}/api/meetings/actions");
+    let body = serde_json::json!({ "meeting_id": meeting_id, "items": items, "board": board, "lane": lane, "calendar": calendar });
+    let r = crate::pointchat::send_authed(&core, &server, &mut token, |t| client.post(url.clone()).bearer_auth(t).json(&body).timeout(Duration::from_secs(30))).await?;
+    if !r.status().is_success() {
+        return Err(format!("http {}", r.status().as_u16()));
+    }
+    r.json().await.map_err(|e| e.to_string())
+}
+
 #[tauri::command]
 pub fn artifact_content(label: String) -> Result<serde_json::Value, String> {
     notes().get(&label).map(|(p, c)| serde_json::json!({ "path": p, "content": c })).ok_or_else(|| "gone".into())

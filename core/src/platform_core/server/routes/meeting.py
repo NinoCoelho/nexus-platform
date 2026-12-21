@@ -26,13 +26,15 @@ import json
 import logging
 from typing import Any
 
-from fastapi import APIRouter, WebSocket
+from fastapi import APIRouter, HTTPException, WebSocket
+from pydantic import BaseModel
 from starlette.websockets import WebSocketDisconnect
 
 from ... import host_policy
 from ...i18n import ACCOUNT_LANG_HEADER, account_language, remember_account_language
 from ... import vault
 from ...meeting import MeetingSession, TranscriptFile, new_meeting_id
+from ...meeting import actions as meeting_actions
 from ...meeting import report as meeting_report
 from ...meeting.insights import CATALOG, InsightEngine, make_complete, slugify
 from ...voice.audio import pcm_to_wav
@@ -182,6 +184,7 @@ async def meeting_ws(ws: WebSocket) -> None:
         if jobs:  # drafts the user asked for still finish
             await asyncio.wait(jobs, timeout=90)
     note_rel = None
+    action_items: list[dict] = []
     if tf.lines >= meeting_report.MIN_LINES:
         # the final report: the template is the user's meta prompt (meetings/report-template.md)
         await emit({"type": "report_pending"})
@@ -204,13 +207,49 @@ async def meeting_ws(ws: WebSocket) -> None:
             log.warning("[meeting] report failed: %s", exc)
         if note_rel:
             await emit({"type": "report", "path": note_rel})
+            try:  # proposals only: nothing reaches a board or calendar without the user's choice
+                text = vault.read_file(note_rel)["content"]
+                action_items = await asyncio.wait_for(
+                    meeting_actions.extract(engine._complete, text, tf.meeting_id[:10]), timeout=40)
+            except Exception:  # noqa: BLE001
+                action_items = []
         else:
             await emit({"type": "report_error"})
     try:
         await ws.send_json({
-            "type": "end", "meeting_id": tf.meeting_id, "folder": tf.folder, "lines": tf.lines,
+            "type": "end", "meeting_id": tf.meeting_id, "folder": tf.folder, "lines": tf.lines, "action_items": action_items,
             "files": {"transcript": tf.rel, "report": note_rel, "template": meeting_report.TEMPLATE_PATH, "drafts": [{"label": l, "path": p} for l, p in drafts]},
         })
         await ws.close()
     except Exception:  # noqa: BLE001
         pass
+
+
+def _gate() -> None:
+    if not host_policy.feature_allowed("can_voice"):
+        raise HTTPException(status_code=403, detail="meeting disabled")
+
+
+@router.get("/meetings/targets")
+def meeting_targets() -> dict:
+    """Boards (with lanes) and calendars an action item can be sent to."""
+    _gate()
+    return meeting_actions.targets()
+
+
+class SendActions(BaseModel):
+    meeting_id: str
+    items: list[dict]
+    board: str | None = None
+    lane: str | None = None
+    calendar: str | None = None
+
+
+@router.post("/meetings/actions")
+def meeting_send_actions(body: SendActions) -> dict:
+    """Creates cards/events for the items in the destinations the user chose (nothing otherwise)."""
+    _gate()
+    if not ((body.board and body.lane) or body.calendar):
+        raise HTTPException(status_code=422, detail="choose a board or a calendar")
+    return meeting_actions.send(
+        body.items, body.meeting_id, board=body.board, lane=body.lane, calendar=body.calendar)
