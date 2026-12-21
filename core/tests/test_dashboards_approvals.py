@@ -57,6 +57,22 @@ def vault_write(v, did, mutate):
     p.write_text(yaml.safe_dump(doc), encoding="utf-8")
 
 
+def _approve_diag(svc, pub, did, v, r, pending) -> str:
+    """Failure-only context for the intermittent ``pending_approval`` after approve."""
+    import threading
+
+    doc = yaml.safe_load((v / "dashboards" / f"{did}.yaml").read_text(encoding="utf-8"))
+    rec = svc.approvals.get(did)
+    return (
+        f"status={r.status_code} pending={pending}\n"
+        f"approval_record={rec}\n"
+        f"yaml_access={doc.get('access')}\n"
+        f"service_pending_now={svc.pending_approval(did)}\n"
+        f"inflight_tasks={len(pub._tasks)} timers={len(pub._timers)} pushed={len(pub.sink.pushed)}\n"
+        f"threads={[t.name for t in threading.enumerate()]}"
+    )
+
+
 async def eventually(pub, cond, timeout=5.0):
     """Wait for ``cond()`` instead of a fixed sleep: the push is a chain of tasks that
     ``drain()`` (which only awaits the tasks existing at that instant) can miss on a slow runner."""
@@ -156,7 +172,10 @@ async def test_approve_via_ui_releases(ctx):
     got = await asyncio.to_thread(client.get, f"/dashboards/{did}")
     assert got.json()["publish_status"]["pending_approval"]["requested_mode"] == "public"
     r = await asyncio.to_thread(client.post, f"/dashboards/{did}/approve")
-    assert r.status_code == 200 and r.json()["publish_status"]["pending_approval"] is None
+    pending = r.json()["publish_status"]["pending_approval"]
+    # Intermittent on CI (2 vCPU): the response still carried pending_approval. The cause is
+    # unknown, so dump what decides it (the stored approval, the YAML access, in-flight tasks).
+    assert r.status_code == 200 and pending is None, _approve_diag(svc, pub, did, v, r, pending)
     await eventually(pub, lambda: sink.pushed and sink.pushed[-1]["access"]["mode"] == "public")
 
 
