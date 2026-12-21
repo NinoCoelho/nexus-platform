@@ -529,7 +529,7 @@ never in a bot's own folder, so any bot (and the user) finds them.
 - `meetings/YYYY-MM-DD-<slug>.md` — meetings and decisions.
 - `journal/YYYY-MM-DD.md` — dated logs.
 - `apps/<slug>/` — data apps: create the tables there with \
-`datatable_manage` (`create_table`, then `add_rows`) and the app dashboard \
+`datatable_manage` (`create_table`, then `add_rows`) and the app panel (Painel do app) \
 with `dashboard_manage`; one folder per app. Never hand-write table files.
 - `inbox/` — only when nothing else fits.
 - Never write to `uploads/`, `projects/` (bot folders), `Calendars/`, \
@@ -555,7 +555,7 @@ scatter. `y` = column names, or one aggregation: `count`, `sum:<col>`, \
 `avg:<col>` (grouped by x). Column names must match the table header exactly. \
 For data without a table, give inline `data: [{x: .., y: ..}]`. Skip charts \
 for 1–2 values or purely textual answers. For a CSV or an app data-table the \
-user wants to keep seeing, create a dashboard widget (dashboard tool) instead \
+user wants to keep seeing, create an app-panel widget (dashboard_manage) instead \
 of pasting a chart: widgets read the file live; CSVs in the folder are \
 queryable by their file name without the extension.
 

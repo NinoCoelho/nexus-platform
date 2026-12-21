@@ -404,6 +404,9 @@ def undo(path: str) -> UndoResult:
     # commit the undo as a new commit so further undos keep stepping back.
     try:
         _run_git("add", "-A", "--", rel)
+        # Must be read before the commit: afterwards HEAD == target_sha and
+        # a diff against it is always empty.
+        staged = _staged_files(rel)
         diff = _run_git("diff", "--cached", "--quiet", check=False)
         new_commit: str | None = None
         if diff.returncode != 0:
@@ -416,7 +419,7 @@ def undo(path: str) -> UndoResult:
     _set_cursor(rel, target_sha)
 
     # Compute touched paths (set difference + intersection with before/after).
-    touched = sorted(before.symmetric_difference(after) | _changed_files(rel, target_sha))
+    touched = sorted(before.symmetric_difference(after) | staged)
     _reindex_after_undo(touched)
     return UndoResult(
         undone=True,
@@ -476,9 +479,9 @@ def _list_tracked_under(rel: str) -> set[str]:
     return set()
 
 
-def _changed_files(rel: str, target_sha: str) -> set[str]:
-    """Files whose blob differs between target_sha and HEAD under rel."""
-    res = _run_git("diff", "--name-only", target_sha, "HEAD", "--", rel, check=False)
+def _staged_files(rel: str) -> set[str]:
+    """Files under rel whose staged blob differs from HEAD."""
+    res = _run_git("diff", "--cached", "--name-only", "--", rel, check=False)
     if res.returncode != 0:
         return set()
     return {ln for ln in res.stdout.splitlines() if ln.strip()}

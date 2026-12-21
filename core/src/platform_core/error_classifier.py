@@ -119,11 +119,8 @@ def extract_rate_limit_reset(exc: BaseException) -> datetime | None:
     body = _error_body(exc)
     if not body:
         return None
-    err = body.get("error", {})
-    if isinstance(err, dict):
-        msg = str(err.get("message") or "")
-    else:
-        msg = str(body.get("message") or "")
+    err = body.get("error")
+    msg = str((err if isinstance(err, dict) else body).get("message") or "")
     if not msg:
         return None
 

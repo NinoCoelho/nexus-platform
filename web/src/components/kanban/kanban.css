@@ -52,6 +52,37 @@
 .kbx-lane.c-warning { background: color-mix(in srgb, var(--warning) 7%, var(--bg)); border-color: color-mix(in srgb, var(--warning) 25%, var(--bg)); border-top-color: var(--warning); }
 .kbx-lane.c-danger { background: color-mix(in srgb, var(--danger) 7%, var(--bg)); border-color: color-mix(in srgb, var(--danger) 25%, var(--bg)); border-top-color: var(--danger); }
 .kbx-lane.c-info { background: color-mix(in srgb, var(--info) 7%, var(--bg)); border-color: color-mix(in srgb, var(--info) 25%, var(--bg)); border-top-color: var(--info); }
+/* cor da lane: swatches circulares no dialog, espelhando .kbx-lane.c-* */
+.kbx-swatch-row { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2); }
+.kbx-swatch { width: 20px; height: 20px; padding: 0; border: 1px solid var(--border-strong); border-radius: 50%; background: var(--surface); cursor: pointer; transition: box-shadow var(--motion-fast) var(--ease-out); }
+.kbx-swatch:hover { filter: brightness(0.95); }
+.kbx-swatch:focus-visible { outline: 2px solid var(--focus); }
+.kbx-swatch.c-accent, .kbx-swatch.c-success, .kbx-swatch.c-warning, .kbx-swatch.c-danger, .kbx-swatch.c-info { border-color: currentColor; }
+.kbx-swatch.c-accent { color: var(--accent); background: color-mix(in srgb, var(--accent) 18%, var(--bg)); }
+.kbx-swatch.c-success { color: var(--success); background: color-mix(in srgb, var(--success) 18%, var(--bg)); }
+.kbx-swatch.c-warning { color: var(--warning); background: color-mix(in srgb, var(--warning) 18%, var(--bg)); }
+.kbx-swatch.c-danger { color: var(--danger); background: color-mix(in srgb, var(--danger) 18%, var(--bg)); }
+.kbx-swatch.c-info { color: var(--info); background: color-mix(in srgb, var(--info) 18%, var(--bg)); }
+.kbx-swatch.c-none { color: var(--text-muted); background-color: var(--surface); background-image: linear-gradient(45deg, transparent 42%, var(--border-strong) 42%, var(--border-strong) 58%, transparent 58%); }
+.kbx-swatch[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px currentColor; }
+
+/* bot picker (dialog): botão como .input, popup como .bot-switch-pop */
+.kbx-botpick { position: relative; }
+.kbx-botpick-btn { display: flex; align-items: center; gap: var(--space-2); height: 36px; padding: 0 var(--space-2) 0 var(--space-1); border: 1px solid var(--border-strong); background: var(--surface); border-radius: var(--radius-control); color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.kbx-botpick-btn svg { flex: none; }
+.kbx-botpick-btn > svg:last-child { color: var(--text-muted); }
+.kbx-botpick-btn:hover { border-color: var(--text-muted); }
+.kbx-botpick-btn:focus-visible { outline: none; border-color: var(--focus); box-shadow: 0 0 0 2px var(--accent-subtle); }
+.kbx-botpick-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-sm); }
+.kbx-botpick-scrim { position: fixed; inset: 0; z-index: 55; }
+.kbx-botpick-pop { position: absolute; top: calc(100% + 4px); left: 0; right: 0; z-index: 56; max-height: 260px; overflow-y: auto; display: flex; flex-direction: column; gap: 1px; padding: var(--space-1); background: var(--elevated); border: 1px solid var(--border); border-radius: var(--radius-menu); box-shadow: var(--shadow-2); animation: pop-in var(--motion-overlay) var(--ease-out); }
+.kbx-botpick-item { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-2); border: 0; background: none; border-radius: var(--radius-control); color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.kbx-botpick-item:hover { background: var(--hover); }
+.kbx-botpick-item.active { background: var(--selected); }
+.kbx-botpick-item:focus-visible { outline: 2px solid var(--focus); }
+.kbx-botpick-meta { display: flex; flex-direction: column; min-width: 0; flex: 1; }
+.kbx-botpick-label { font-size: var(--text-sm); font-weight: 600; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.kbx-botpick-handle { font-size: var(--text-xs); color: var(--text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .kbx-lane-head { cursor: grab; gap: var(--space-2); align-items: center !important; }
 .kbx-lane-title { margin-right: auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .kbx-lane-tools { display: flex; gap: 2px; opacity: 0; transition: opacity var(--motion-fast) var(--ease-out); }
@@ -61,8 +92,10 @@
 .kbx-icon:hover:not(:disabled) { background: var(--hover); color: var(--text); }
 .kbx-icon:disabled { opacity: 0.3; cursor: default; }
 .kbx-icon:focus-visible { outline: 2px solid var(--focus); }
-.kbx-agent { min-width: 26px; height: 26px; display: inline-flex; align-items: center; justify-content: center; }
-.kbx-agent svg { width: 16px; height: 16px; }
+.kbx-lane-agent { border: 0; background: none; color: var(--text-muted); border-radius: var(--radius-control); min-width: 26px; height: 26px; display: inline-flex; align-items: center; justify-content: center; padding: 0; opacity: 1; cursor: pointer; }
+.kbx-lane-agent:hover { background: var(--hover); color: var(--text); }
+.kbx-lane-agent:focus-visible { outline: 2px solid var(--focus); }
+.kbx-lane-agent svg { width: 16px; height: 16px; }
 .kbx-add { width: 100%; margin-top: var(--space-1); padding: var(--space-2); border: 1px dashed transparent; border-radius: var(--radius-control); background: none; color: var(--text-muted); font-size: var(--text-sm); text-align: left; cursor: pointer; }
 .kbx-add:hover { border-color: var(--border-strong); color: var(--text); background: var(--surface); }
 .kbx-add:focus-visible { outline: 2px solid var(--focus); }

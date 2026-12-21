@@ -3,6 +3,8 @@
 // See LICENSE for details.
 // Commercial use requires a separate license.
 
+import type { Msg } from "./chatUtils";
+
 // Result of the `plan` tool: parsing and progress (pure functions).
 
 export type PlanStepStatus = "open" | "done" | "skipped" | "failed";
@@ -79,4 +81,63 @@ export function latestPlan(steps: { name: string; result?: string }[]): PlanResu
 export function planProgress(plan: PlanData): { done: number; total: number } {
   const all = plan.phases.flatMap((p) => p.steps);
   return { done: all.filter((s) => s.status === "done" || s.status === "skipped").length, total: all.length };
+}
+
+/** Serializes a `PlanResult` back into the `plan` tool-result shape
+ * (`{ok, path, plan}`) so `parsePlanResult` round-trips it. */
+function planResultJson(r: PlanResult): string {
+  return JSON.stringify({ ok: true, path: r.path, plan: r.plan });
+}
+
+/** Same plan state (field by field; key order and empty-vs-absent do not matter). */
+function samePlan(a: PlanResult, b: PlanResult): boolean {
+  if (a.path !== b.path) return false;
+  const p = a.plan;
+  const q = b.plan;
+  if (p.title !== q.title || p.status !== q.status || p.current_phase !== q.current_phase) return false;
+  if (p.log.length !== q.log.length || p.log.some((l, i) => l !== q.log[i])) return false;
+  if (p.phases.length !== q.phases.length) return false;
+  return p.phases.every((ph, i) => {
+    const qh = q.phases[i];
+    return ph.name === qh.name
+      && ph.gate === qh.gate
+      && (ph.exit_check ?? "") === (qh.exit_check ?? "")
+      && ph.steps.length === qh.steps.length
+      && ph.steps.every((s, j) => {
+        const t = qh.steps[j];
+        return s.id === t.id && s.text === t.text && s.status === t.status && (s.note ?? "") === (t.note ?? "");
+      });
+  });
+}
+
+/** Applies the fresh plan state (GET `/plans/plan`) to the last message that
+ * displays a plan of the same path: replaces the `result` of the last `plan`
+ * step in `tools`, or the `planResult` attached by the `done` fallback (same
+ * precedence `LatestPlanCard` uses). Pure — returns the same array reference
+ * when there is no such plan or the state is identical. */
+export function applyFreshPlan(messages: Msg[], fresh: PlanResult): Msg[] {
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const m = messages[i];
+    if (m.role !== "assistant") continue;
+    const tools = m.tools ?? [];
+    for (let j = tools.length - 1; j >= 0; j--) {
+      if (tools[j].name !== "plan" || tools[j].result === undefined) continue;
+      const r = parsePlanResult(tools[j].result);
+      if (!r || r.path !== fresh.path) continue;
+      if (samePlan(r, fresh)) return messages;
+      const nextTools = tools.slice();
+      nextTools[j] = { ...tools[j], result: planResultJson(fresh) };
+      const next = messages.slice();
+      next[i] = { ...m, tools: nextTools };
+      return next;
+    }
+    const fb = m.planResult;
+    if (fb && fb.path === fresh.path && !latestPlan(tools)) {
+      if (samePlan(fb, fresh)) return messages;
+      const next = messages.slice();
+      next[i] = { ...m, planResult: fresh };
+      return next;
+    }
+  }
+  return messages;
 }

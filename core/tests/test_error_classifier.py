@@ -65,8 +65,6 @@ def test_reset_iso_t_separator():
     assert dt == datetime(2026, 1, 2, 3, 4, 5, tzinfo=timezone.utc)
 
 
-@pytest.mark.xfail(strict=True, reason="extract_rate_limit_reset: top-level {'message': ...} body is never read; "
-                   "body.get('error', {}) returns {} (a dict) so the `else` branch is dead (error_classifier.py:~128)")
 def test_reset_from_top_level_message_body():
     dt = ec.extract_rate_limit_reset(Err({"message": "reset at 2026-01-02 03:04:05"}))
     assert dt == datetime(2026, 1, 2, 3, 4, 5, tzinfo=timezone.utc)

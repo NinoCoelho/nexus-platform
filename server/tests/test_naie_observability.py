@@ -219,7 +219,7 @@ def test_retention_prunes_old_rows_at_most_hourly(tmp_path: Path) -> None:
     store.insert_routing_decision(model="old2", ts=_iso(40))
     store.insert_routing_decision(model="new")
     assert {r["model"] for r in store.list_routing_decisions()} == {"recent", "old2", "new"}
-    store._routing_pruned_at = 0.0  # "one hour later"
+    store._routing_pruned_at = float("-inf")  # "one hour later" (independent of host uptime)
     store.insert_routing_decision(model="new2")
     assert {r["model"] for r in store.list_routing_decisions()} == {"recent", "new", "new2"}
 
