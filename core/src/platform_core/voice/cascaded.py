@@ -125,7 +125,7 @@ class CascadedBackend:
                     await self._speak(sentence)
                     if t_audio is None:
                         t_audio = time.monotonic() - t0
-                        log.info(
+                        log.warning(
                             "[voice] latency stt=%.2fs first_token=%.2fs first_audio=%.2fs",
                             t_stt, t_llm, t_audio,
                         )
