@@ -146,3 +146,38 @@ async def test_stt_failure_becomes_error_event():
     ev = await asyncio.wait_for(anext(b.events()), 2)
     assert ev.kind == "error" and "whisper down" in ev.text
     await b.close()
+
+
+async def test_filler_is_spoken_once_when_the_llm_is_slow():
+    import asyncio
+
+    from platform_core.voice.cascaded import CascadedBackend
+    from platform_core.voice.base import VoiceConfig
+
+    spoken: list[str] = []
+
+    async def stt(pcm, rate):
+        return "oi"
+
+    async def llm(text):
+        await asyncio.sleep(0.15)
+        yield "Resposta final completa aqui. "
+
+    async def tts(s):
+        spoken.append(s)
+        return b"\0\0" * 10
+
+    b = CascadedBackend(stt, llm, tts, filler="Um instante.", filler_after=0.05)
+    await b.start(VoiceConfig(sample_rate=16000))
+    await b._turn(b"\0\0" * 100)
+    assert spoken == ["Um instante.", "Resposta final completa aqui."]
+
+    spoken.clear()
+
+    async def fast(text):
+        yield "Resposta rápida e completa. "
+
+    b = CascadedBackend(stt, fast, tts, filler="Um instante.", filler_after=0.2)
+    await b.start(VoiceConfig(sample_rate=16000))
+    await b._turn(b"\0\0" * 100)
+    assert spoken == ["Resposta rápida e completa."]

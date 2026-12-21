@@ -42,8 +42,18 @@ def wav_to_pcm(wav_bytes: bytes) -> tuple[bytes, int]:
 
 
 class CascadedBackend:
-    def __init__(self, stt: Stt, llm: Llm, tts: Tts, vad: EnergyVad | None = None) -> None:
+    def __init__(
+        self,
+        stt: Stt,
+        llm: Llm,
+        tts: Tts,
+        vad: EnergyVad | None = None,
+        filler: str = "",
+        filler_after: float = 2.5,
+    ) -> None:
         self._stt, self._llm, self._tts = stt, llm, tts
+        # Spoken once when the agent is still silent after ``filler_after`` s (tool calls).
+        self._filler, self._filler_after = filler, filler_after
         self._vad = vad
         self._q: asyncio.Queue[VoiceEvent | None] = asyncio.Queue()
         self._reply: asyncio.Task | None = None
@@ -90,6 +100,7 @@ class CascadedBackend:
         self._q.put_nowait(None)
 
     async def _turn(self, utterance: bytes) -> None:
+        filler: asyncio.Task | None = None
         try:
             t0 = time.monotonic()
             text = (await self._stt(utterance, self._rate)).strip()
@@ -100,11 +111,17 @@ class CascadedBackend:
             chunker = SentenceChunker()
             spoken: list[str] = []
             t_llm = t_audio = None
+            filler = (
+                asyncio.create_task(self._filler_later()) if self._filler else None
+            )
             async for delta in self._llm(text):
                 if t_llm is None:
                     t_llm = time.monotonic() - t0
                 for sentence in chunker.feed(delta):
                     spoken.append(sentence)
+                    if filler:
+                        filler.cancel()
+                        filler = None
                     await self._speak(sentence)
                     if t_audio is None:
                         t_audio = time.monotonic() - t0
@@ -123,6 +140,13 @@ class CascadedBackend:
         except Exception as exc:
             log.warning("[voice] cascaded turn failed: %s", exc)
             await self._q.put(VoiceEvent("error", text=str(exc)))
+        finally:
+            if filler:
+                filler.cancel()
+
+    async def _filler_later(self) -> None:
+        await asyncio.sleep(self._filler_after)
+        await self._speak(self._filler)
 
     async def _speak(self, sentence: str) -> None:
         pcm = await self._tts(sentence)

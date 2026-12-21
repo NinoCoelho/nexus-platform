@@ -78,6 +78,12 @@ def ws_authorized(ws: WebSocket) -> bool:
     )
 
 
+def _filler() -> str:
+    from ...i18n import account_language
+
+    return "Um instante." if (account_language() or "").lower().startswith("pt") else "One moment."
+
+
 async def _mic_frames(ws: WebSocket, backend: CascadedBackend) -> AsyncIterator[bytes]:
     """Binary frames -> mic audio; control frames handled inline; ends on stop/disconnect."""
     while True:
@@ -150,6 +156,7 @@ async def voice_ws(ws: WebSocket) -> None:
         make_stt(),
         make_llm(agent=agent, store=store, tracker=tracker, session=session),
         make_tts(rate),
+        filler=_filler(),
     )
 
     async def no_tools(name: str, args: dict) -> tuple[str, bool]:
