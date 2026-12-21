@@ -10,8 +10,8 @@ the worker and relays frames to the worker's ``/voice/ws`` over its unix socket.
 voice pipeline itself (STT -> agent -> TTS) runs in the worker; nothing of it lives here.
 
 Auth: ``Authorization: Bearer`` or ``?token=`` (browser/WebView sockets cannot set
-headers). Rejected handshakes close with 4401 (auth) / 4403 (feature off) before accept,
-like ``/relay/ws``. No client header is forwarded: the worker refuses proxy headers.
+headers). Refusals are sent as a close code right after accept (4401 auth / 4403 feature off / 4429 limit) so the
+client can tell them apart. No client header is forwarded: the worker refuses proxy headers.
 """
 
 from __future__ import annotations
@@ -103,6 +103,9 @@ async def relay(ws: WebSocket, *, uri: str, slot_attr: str, max_concurrent: int,
 
     Shared by the voice call and meeting mode: same transport, same gate, different worker route and limits."""
     platform = ws.app.state.platform
+    # Accept first, then close with a code on refusal: a close BEFORE accept reaches the client as a bare HTTP 403 that
+    # cannot tell "not signed in" from "feature off" from "already running", and the app would blame the login.
+    await ws.accept()
     try:
         principal = platform.auth.principal_from_bearer(_auth_shim(ws))
     except Exception:  # noqa: BLE001 — ApiProblem (e.g. a feature off) or a store error
@@ -123,7 +126,6 @@ async def relay(ws: WebSocket, *, uri: str, slot_attr: str, max_concurrent: int,
     slots[principal.user_id] = slots.get(principal.user_id, 0) + 1
     counted = None  # the handle whose active_streams we incremented
     try:
-        await ws.accept()
         supervisor = platform.supervisor
         try:
             handle = await supervisor.ensure(principal.user_id)

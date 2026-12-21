@@ -64,10 +64,11 @@ def _app(*, flags=None, principal="u1", sup=None):
     return app
 
 
-def _closed(client, **kw):
+def _closed(client, path="/api/voice/ws", **kw):
+    """The refusal arrives as a close code right after accept (not as a bare HTTP 403)."""
     with pytest.raises(WebSocketDisconnect) as e:
-        with client.websocket_connect("/api/voice/ws", **kw):
-            pass
+        with client.websocket_connect(path, **kw) as ws:
+            ws.receive_json()
     return e.value.code
 
 
@@ -236,15 +237,9 @@ def test_meeting_socket_shares_the_gate_and_has_its_own_cap():
 
     app = _app(flags={"can_voice": False})
     app.include_router(routes_meeting.router)
-    with pytest.raises(WebSocketDisconnect) as e:
-        with TestClient(app).websocket_connect("/api/meeting/ws"):
-            pass
-    assert e.value.code == 4403
+    assert _closed(TestClient(app), "/api/meeting/ws") == 4403
 
     app = _app()
     app.include_router(routes_meeting.router)
     app.state.meeting_slots = {"u1": routes_meeting.MAX_CONCURRENT_PER_USER}
-    with pytest.raises(WebSocketDisconnect) as e:
-        with TestClient(app).websocket_connect("/api/meeting/ws?token=t"):
-            pass
-    assert e.value.code == 4429
+    assert _closed(TestClient(app), "/api/meeting/ws?token=t") == 4429
