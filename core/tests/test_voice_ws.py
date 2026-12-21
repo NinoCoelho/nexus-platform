@@ -44,6 +44,7 @@ def client(monkeypatch):
 
     monkeypatch.setattr(voice_route, "make_stt", lambda: stt)
     monkeypatch.setattr(voice_route, "make_llm", lambda **kw: llm_gen)
+    monkeypatch.setattr(voice_route, "make_fast_llm", lambda **kw: kw["full_llm"])
     monkeypatch.setattr(voice_route, "make_tts", lambda rate: tts)
     app = FastAPI()
     app.include_router(voice_route.router)

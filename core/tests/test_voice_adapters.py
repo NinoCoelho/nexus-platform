@@ -190,3 +190,73 @@ def test_first_chunk_may_end_at_a_comma_but_later_ones_wait_for_the_sentence():
     assert out[0] == "Claro, vou olhar a sua agenda de amanhã de manhã,"
     assert out[1] == "e já te conto o resultado."
     assert c.feed(" uma coisa, ok. ") == ["Depois, mais uma coisa, ok."]
+
+
+class _FakeProvider:
+    def __init__(self, events):
+        self.events, self.calls = events, []
+
+    async def chat_stream(self, messages, *, tools=None, model=None, max_tokens=None, extra_payload=None):
+        self.calls.append(messages)
+        for e in self.events:
+            yield e
+
+
+class _FakeAgent:
+    def __init__(self, provider):
+        self.p = provider
+
+    def _resolve_provider(self, target):
+        return self.p, "up"
+
+
+async def _gather(llm, text):
+    return "".join([d async for d in llm(text)])
+
+
+async def test_fast_path_answers_directly_and_remembers():
+    from platform_core.voice.adapters import make_fast_llm
+
+    p = _FakeProvider([{"type": "delta", "text": "Paris."}, {"type": "finish", "tool_calls": []}])
+
+    async def full(t):
+        raise AssertionError("must not escalate")
+        yield ""
+
+    llm = make_fast_llm(agent=_FakeAgent(p), full_llm=full, lang="pt")
+    assert await _gather(llm, "capital da França?") == "Paris."
+    await _gather(llm, "e da Itália?")
+    assert len(p.calls[1]) == 4  # system + previous pair + new user
+
+
+async def test_fast_path_escalates_with_use_agent():
+    from platform_core.voice.adapters import make_fast_llm
+
+    p = _FakeProvider(
+        [{"type": "finish", "tool_calls": [{"id": "1", "name": "use_agent", "arguments": {"request": "agenda de amanhã"}}]}]
+    )
+    seen = []
+
+    async def full(t):
+        seen.append(t)
+        yield "Você tem reunião às 9."
+
+    llm = make_fast_llm(agent=_FakeAgent(p), full_llm=full, lang="pt")
+    out = await _gather(llm, "o que tenho amanhã?")
+    assert out == "Vou verificar. Você tem reunião às 9."
+    assert seen == ["agenda de amanhã"]
+
+
+async def test_fast_path_falls_back_when_the_model_call_fails():
+    from platform_core.voice.adapters import make_fast_llm
+
+    class Boom(_FakeProvider):
+        async def chat_stream(self, *a, **k):
+            raise RuntimeError("down")
+            yield {}
+
+    async def full(t):
+        yield "ok pelo agente"
+
+    llm = make_fast_llm(agent=_FakeAgent(Boom([])), full_llm=full, lang="en")
+    assert await _gather(llm, "hi") == "ok pelo agente"

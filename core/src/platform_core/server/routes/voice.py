@@ -37,7 +37,7 @@ from ... import host_policy
 from ...i18n import ACCOUNT_LANG_HEADER, remember_account_language
 from ...voice import VoiceConfig, VoiceEvent, VoiceNotAllowed, VoiceSession
 from ...voice.cascaded import CascadedBackend
-from ...voice.adapters import VOICE_CONTEXT, make_llm, make_stt, make_tts
+from ...voice.adapters import VOICE_CONTEXT, make_fast_llm, make_llm, make_stt, make_tts
 
 log = logging.getLogger(__name__)
 router = APIRouter()
@@ -76,6 +76,12 @@ def ws_authorized(ws: WebSocket) -> bool:
     return bool(provided) and any(
         hmac.compare_digest(provided.encode(), t.encode()) for t in tokens
     )
+
+
+def _lang() -> str:
+    from ...i18n import account_language
+
+    return "pt" if (account_language() or "").lower().startswith("pt") else "en"
 
 
 def _filler() -> str:
@@ -154,7 +160,11 @@ async def voice_ws(ws: WebSocket) -> None:
     )
     backend = CascadedBackend(
         make_stt(),
-        make_llm(agent=agent, store=store, tracker=tracker, session=session),
+        make_fast_llm(
+            agent=agent,
+            full_llm=make_llm(agent=agent, store=store, tracker=tracker, session=session),
+            lang=_lang(),
+        ),
         make_tts(rate),
         filler=_filler(),
     )

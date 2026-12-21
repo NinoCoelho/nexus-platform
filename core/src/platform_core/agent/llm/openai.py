@@ -463,12 +463,14 @@ class OpenAIProvider(LLMProvider):
         tools: list[ToolSpec] | None = None,
         model: str | None = None,
         max_tokens: int | None = None,
+        extra_payload: dict[str, Any] | None = None,
     ) -> AsyncIterator[StreamEvent]:
         resolved_model = resolve_model(model, self._model)
         max_tokens = clamp_with_learned(resolved_model, max_tokens)
         try:
             async for ev in self._chat_stream_impl(
                 messages, tools=tools, model=model, max_tokens=max_tokens,
+                extra_payload=extra_payload,
             ):
                 yield ev
         except LLMTransportError as exc:
@@ -500,6 +502,7 @@ class OpenAIProvider(LLMProvider):
             downgraded = await _downgrade_images(messages)
             async for ev in self._chat_stream_impl(
                 downgraded, tools=tools, model=model, max_tokens=max_tokens,
+                extra_payload=extra_payload,
             ):
                 yield ev
 
@@ -510,11 +513,13 @@ class OpenAIProvider(LLMProvider):
         tools: list[ToolSpec] | None = None,
         model: str | None = None,
         max_tokens: int | None = None,
+        extra_payload: dict[str, Any] | None = None,
     ) -> AsyncIterator[StreamEvent]:
         resolved_model = resolve_model(model, self._model)
         prepared = await prepare_messages(resolved_model, messages)
         payload = self._build_payload(
             resolved_model, prepared, max_tokens, tools, stream=True,
+            extra_payload=extra_payload,
         )
 
         try:

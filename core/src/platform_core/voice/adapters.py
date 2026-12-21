@@ -15,6 +15,7 @@
 from __future__ import annotations
 
 import logging
+import os
 from typing import Any, AsyncIterator
 
 from .audio import pcm_to_wav, resample_pcm16
@@ -99,5 +100,115 @@ def make_llm(
             if not finished:
                 # barge-in / disconnect: stop the model instead of letting it run on
                 cancel_running_turn(session.id)
+
+    return llm
+
+
+_FAST_PROMPT = {
+    "pt": (
+        "Você é a voz do assistente do usuário numa ligação. Responda em português do Brasil, "
+        "em frases curtas e naturais, sem markdown, listas, URLs ou emoji (no máximo três "
+        "frases). Conversa, explicações e perguntas de conhecimento geral: responda direto. "
+        "Se precisar de dados do usuário ou ações (agenda, arquivos, notas, tarefas, web, "
+        "qualquer ferramenta), chame use_agent com o pedido completo, sem inventar nada."
+    ),
+    "en": (
+        "You are the voice of the user's assistant on a live call. Answer in short, natural "
+        "spoken sentences, no markdown, lists, URLs or emoji (three sentences at most). "
+        "Conversation, explanations and general knowledge: answer directly. If you need the "
+        "user's data or an action (calendar, files, notes, tasks, web, any tool), call "
+        "use_agent with the complete request, and never make anything up."
+    ),
+}
+_ESCALATE_SAY = {"pt": "Vou verificar. ", "en": "Let me check. "}
+_NO_THINK = {
+    "thinking": {"type": "disabled"},
+    "enable_thinking": False,
+    "chat_template_kwargs": {"enable_thinking": False},
+}
+
+
+def make_fast_llm(*, agent: Any, full_llm: Llm, lang: str = "en", model: str = "") -> Llm:
+    """Fast path: one streaming model call without tools, escalating to the full agent turn.
+
+    The tool-calling agent loop costs several model round-trips (seconds) before the first
+    word. Most spoken turns do not need it, so this answers directly from a short prompt and
+    recent spoken history. When the model decides it needs data or actions it calls the single
+    ``use_agent`` tool and the request runs through ``full_llm`` (the real agent turn).
+    Any failure falls back to ``full_llm``.
+    """
+    import inspect
+
+    lang = lang if lang in _FAST_PROMPT else "en"
+    history: list[tuple[str, str]] = []
+
+    async def llm(text: str) -> AsyncIterator[str]:
+        from ..agent.llm import ChatMessage, Role, ToolSpec
+        from ..config_file import load_effective
+
+        cfg = load_effective()
+        target = model or cfg.tts.ack_model or cfg.agent.default_model or ""
+        provider, upstream = agent._resolve_provider(target)
+        upstream = upstream or os.environ.get("NEXUS_LLM_MODEL") or None
+        if provider is None:
+            async for d in full_llm(text):
+                yield d
+            return
+        msgs = [ChatMessage(role=Role.SYSTEM, content=_FAST_PROMPT[lang])]
+        for u, a in history[-6:]:
+            msgs.append(ChatMessage(role=Role.USER, content=u))
+            msgs.append(ChatMessage(role=Role.ASSISTANT, content=a))
+        msgs.append(ChatMessage(role=Role.USER, content=text))
+        spec = ToolSpec(
+            name="use_agent",
+            description=(
+                "Hand the request to the full agent (calendar, files, notes, tasks, web, any "
+                "tool). Use it whenever real data or an action is needed."
+            ),
+            parameters={
+                "type": "object",
+                "properties": {"request": {"type": "string", "description": "complete request"}},
+                "required": ["request"],
+            },
+        )
+        kwargs: dict[str, Any] = {"tools": [spec], "model": upstream, "max_tokens": 1500}
+        if "extra_payload" in inspect.signature(provider.chat_stream).parameters:
+            kwargs["extra_payload"] = _NO_THINK
+        spoken = ""
+        request: str | None = None
+        failed = False
+        for attempt in (0, 1):
+            try:
+                async for ev in provider.chat_stream(msgs, **kwargs):
+                    kind = ev.get("type")
+                    if kind == "delta" and ev.get("text"):
+                        spoken += ev["text"]
+                        yield ev["text"]
+                    elif kind == "finish":
+                        for tc in ev.get("tool_calls") or []:
+                            if tc.get("name") == "use_agent":
+                                args = tc.get("arguments") or {}
+                                request = str(args.get("request") or text)
+                break
+            except Exception as exc:  # noqa: BLE001 — the full agent is the safety net
+                if attempt == 0 and not spoken and kwargs.pop("extra_payload", None):
+                    # Some models always think and reject the "thinking off" switch: retry plain.
+                    log.info("[voice] model rejected thinking=off, retrying plain: %s", exc)
+                    continue
+                log.warning("[voice] fast path failed, using the full agent: %s", exc)
+                if spoken:
+                    return
+                request, failed = text, True
+                break
+        if request is None:
+            history.append((text, spoken.strip()))
+            return
+        if not spoken.strip() and not failed:
+            yield _ESCALATE_SAY[lang]
+        answer = ""
+        async for d in full_llm(request):
+            answer += d
+            yield d
+        history.append((text, answer.strip() or spoken.strip()))
 
     return llm
