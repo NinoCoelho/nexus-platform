@@ -190,6 +190,24 @@ async def test_request_answer_is_uniform_and_only_real_folders_notify(app) -> No
         assert len(p.store.inbox_list(_uid(app, "c@x.com"))) == 1
 
 
+async def test_manager_group_members_are_notified_and_can_decide(app) -> None:
+    p = app.state.platform
+    async with _client(app) as c:
+        fid = await _create(c, app)  # owner c@x.com (ctrl)
+        await c.put(f"/api/shared-folders/{fid}/grants", headers=_h(app, "c@x.com"),
+                    json={"subject_type": "group", "subject_id": "ops", "role": "manager"})
+        # z@x.com is in group ops; the requester is a plain user of another group
+        p.auth.create_user("r@x.com", "pw123456", role="user", plan_id="ctrl")
+        await _req(c, app, "r@x.com")
+        for who in ("c@x.com", "g@x.com", "z@x.com"):
+            kinds = [i["kind"] for i in p.store.inbox_list(_uid(app, who))]
+            assert "shared_access_request" in kinds, who
+        rid = (await c.get("/api/shared-access-requests", headers=_h(app, "z@x.com"))).json()[0]["id"]
+        ok = await c.post(f"/api/shared-access-requests/{rid}/decide", headers=_h(app, "z@x.com"),
+                          json={"approve": True, "role": "editor"})
+        assert ok.status_code == 200 and ok.json()["role"] == "editor"
+
+
 async def test_approve_grants_access_and_notifies_requester(app) -> None:
     p = app.state.platform
     async with _client(app) as c:

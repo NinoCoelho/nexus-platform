@@ -182,7 +182,39 @@ def search(query: str, limit: int = 50) -> list[dict]:
             return []
         finally:
             con.close()
-    return [{"path": r[0], "snippet": r[1], "score": r[2]} for r in rows]
+    return [
+        {"path": r[0], "snippet": r[1], "score": r[2]} for r in rows if _visible(r[0])
+    ]
+
+
+def _shared_files(vault_root: Path) -> list[tuple[Path, str]]:
+    """Markdown files of the shared folders mounted in this vault, as ``(file, Shared/<name>/rel)``.
+
+    Only for the real vault root; each worker indexes the mounts it holds, so another
+    member's edits become searchable here at the next rebuild.
+    """
+    from . import shared_mounts
+
+    if vault_root != _home.vault_root():
+        return []
+    out: list[tuple[Path, str]] = []
+    for name, m in shared_mounts.mounts().items():
+        base = Path(m["path"])
+        for fp in base.rglob("*.md"):
+            out.append((fp, f"{shared_mounts.PREFIX}/{name}/{fp.relative_to(base).as_posix()}"))
+    return out
+
+
+def _visible(path: str) -> bool:
+    """False for a stale hit inside a ``Shared/<name>`` this user can no longer reach."""
+    from . import shared_mounts
+
+    parts = path.split("/")
+    if len(parts) < 3 or parts[0] != shared_mounts.PREFIX:
+        return True
+    if shared_mounts.split(path) is not None:
+        return True
+    return (_vr() / path).is_file()  # a personal folder that happens to be called Shared
 
 
 def rebuild_from_disk(full: bool = False) -> int:
@@ -198,7 +230,7 @@ def rebuild_from_disk(full: bool = False) -> int:
     vault_root = _vr()
     vault_root.mkdir(parents=True, exist_ok=True)
 
-    files = list(vault_root.rglob("*.md"))
+    files = [(fp, None) for fp in vault_root.rglob("*.md")] + _shared_files(vault_root)
     with _lock:
         con = _connect()
         try:
@@ -213,9 +245,9 @@ def rebuild_from_disk(full: bool = False) -> int:
 
             disk_paths: set[str] = set()
             indexed_total = 0
-            for fp in files:
+            for fp, shared_rel in files:
                 try:
-                    rel = fp.relative_to(vault_root).as_posix()
+                    rel = shared_rel or fp.relative_to(vault_root).as_posix()
                     disk_paths.add(rel)
                     st = fp.stat()
                     if not full:

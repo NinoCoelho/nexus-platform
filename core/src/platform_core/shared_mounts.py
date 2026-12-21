@@ -18,11 +18,15 @@ write); the grant itself was already decided by the gateway.
 
 from __future__ import annotations
 
+import contextlib
+import functools
+import hashlib
 import json
 import logging
 import os
 import re
 import threading
+import time
 from pathlib import Path
 from typing import Any
 
@@ -146,3 +150,75 @@ def assert_writable(*rels: str, allow_root: bool = False) -> None:
             raise PermissionError(f"shared folder {name!r} is read-only for you")
         if not allow_root and not rest.strip("/"):
             raise PermissionError(f"the shared folder root {name!r} cannot be replaced or removed here")
+
+
+# --- write serialization --------------------------------------------------------
+# Several workers (one per user) edit the same shared kanban/calendar file with a
+# read-modify-write. An advisory flock on a sidecar file (outside the shared folder,
+# so it never shows up in the vault) makes those edits take turns instead of losing one.
+
+LOCK_TIMEOUT_S = 20.0
+_held = threading.local()
+
+
+@contextlib.contextmanager
+def file_lock(rel: str):
+    """Exclusive, re-entrant cross-process lock for a ``Shared/<name>/...`` path.
+
+    No-op for personal paths (a single worker owns them) and where ``fcntl`` is missing.
+    Raises ``TimeoutError`` instead of waiting forever on a stuck writer.
+    """
+    try:
+        import fcntl
+    except ImportError:  # pragma: no cover - non-POSIX
+        yield
+        return
+    hit = split(rel)
+    root = resolve(rel) if hit else None
+    if hit is None or root is None:
+        yield
+        return
+    name, rest = hit
+    held = getattr(_held, "keys", None)
+    if held is None:
+        held = _held.keys = set()
+    key = (name, rest)
+    if key in held:
+        yield
+        return
+    mount_dir = Path(mounts()[name]["path"])
+    lock_dir = mount_dir.parent / ".locks"
+    lock_dir.mkdir(parents=True, exist_ok=True)
+    digest = hashlib.sha1(f"{mount_dir.name}/{rest}".encode()).hexdigest()[:20]
+    fd = os.open(lock_dir / f"{digest}.lock", os.O_RDWR | os.O_CREAT, 0o600)
+    try:
+        deadline = time.monotonic() + LOCK_TIMEOUT_S
+        while True:
+            try:
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except OSError:
+                if time.monotonic() >= deadline:
+                    raise TimeoutError(f"Shared/{name}/{rest} is being edited by someone else; try again")
+                time.sleep(0.05)
+        held.add(key)
+        try:
+            yield
+        finally:
+            held.discard(key)
+            fcntl.flock(fd, fcntl.LOCK_UN)
+    finally:
+        os.close(fd)
+
+
+def locked(fn):
+    """Decorator: run ``fn(path, ...)`` under ``file_lock(path)`` (first argument is the vault path)."""
+
+    @functools.wraps(fn)
+    def wrapper(path, *args, **kwargs):
+        from . import vault
+
+        with file_lock(vault.normalize_rel(path)):
+            return fn(path, *args, **kwargs)
+
+    return wrapper

@@ -10,6 +10,7 @@ from __future__ import annotations
 from datetime import date
 from typing import Any
 
+from .. import shared_mounts as _shared
 from .. import vault
 from .models import Board, Lane, is_kanban_file
 from .parser import _slug, parse, serialize
@@ -36,6 +37,7 @@ def create_empty(path: str, title: str | None = None, columns: list[str] | None 
     return board
 
 
+@_shared.locked
 def update_board(path: str, updates: dict[str, Any]) -> Board:
     """Apply partial updates to a board's top-level fields and persist."""
     board = read_board(path)

@@ -116,3 +116,71 @@ def test_set_mounts_rejects_bad_names_and_roles():
         assert set(sm.mounts()) == {"fine"}
     finally:
         sm.set_mounts({})
+
+
+# --- concurrent edits of one shared file --------------------------------------
+
+
+def _add_cards(home: str, spec: dict, tag: int, n: int) -> None:
+    """Child process: its own mount view of the same shared board (like another user's worker)."""
+    import platform_core.vault as v
+    from platform_core import vault_kanban
+
+    v._VAULT_ROOT = Path(home)
+    v._post_write_hooks = lambda *a, **k: None
+    sm.set_mounts(spec)
+    for i in range(n):
+        vault_kanban.add_card("Shared/Status Report/b.md", "todo", f"c{tag}-{i}")
+
+
+def test_concurrent_card_edits_from_two_processes_do_not_lose_updates(env) -> None:
+    import multiprocessing as mp
+
+    from platform_core import vault_kanban
+
+    home, shared, _ = env
+    vault_kanban.create_empty("Shared/Status Report/b.md", "B")
+    spec = sm.mounts()
+    n = 10
+    ctx = mp.get_context("spawn")
+    procs = [ctx.Process(target=_add_cards, args=(str(home), spec, i, n)) for i in range(2)]
+    for p in procs:
+        p.start()
+    for p in procs:
+        p.join(90)
+        assert p.exitcode == 0
+    board = vault_kanban.read_board("Shared/Status Report/b.md")
+    assert sum(len(lane.cards) for lane in board.lanes) == 2 * n
+
+
+def test_lock_is_a_noop_for_personal_paths_and_reentrant(env) -> None:
+    _, shared, tmp = env
+    with sm.file_lock("notes/a.md"):
+        pass
+    with sm.file_lock("Shared/Status Report/a.md"):
+        with sm.file_lock("Shared/Status Report/a.md"):
+            pass
+    assert not (shared / ".locks").exists()
+    assert (shared.parent / ".locks").is_dir()
+
+
+# --- full-text search sees mounts, and forgets revoked ones --------------------
+
+
+def test_search_indexes_mounts_and_hides_revoked_folders(env, monkeypatch) -> None:
+    import platform_core.home as home_mod
+    import platform_core.vault_search as vs
+
+    home, shared, tmp = env
+    monkeypatch.setattr(home_mod, "vault_root", lambda: home)
+    monkeypatch.setattr(vs, "_VAULT_ROOT", home)
+    monkeypatch.setattr(vs, "_INDEX_PATH", tmp / "fts.db")
+    (shared / "weekly.md").write_text("quarterly closing checklist zebra", encoding="utf-8")  # written by someone else
+    (home / "mine.md").write_text("private zebra note", encoding="utf-8")
+    vs.rebuild_from_disk(full=True)
+    paths = {h["path"] for h in vs.search("zebra")}
+    assert paths == {"Shared/Status Report/weekly.md", "mine.md"}
+    sm.set_mounts({})  # access revoked: stale rows must not leak before the next rebuild
+    assert {h["path"] for h in vs.search("zebra")} == {"mine.md"}
+    vs.rebuild_from_disk()
+    assert {h["path"] for h in vs.search("zebra")} == {"mine.md"}

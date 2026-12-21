@@ -88,3 +88,18 @@ def test_calendar_event_people_roundtrip_and_notify(world, tmp_path):
     calls.clear()
     vault_calendar.update_event("c.md", ev.id, {"people": ["ana@corp.com", "bob@corp.com"]})
     assert calls[-1]["assignees"] == ["bob@corp.com"]
+
+
+def test_grant_access_is_sent_on_the_notify_phase_too() -> None:
+    """The gateway only applies the grant on the non-dry-run call; dropping the flag there
+    left the assignee without access and without a notification (found in a live run)."""
+    from platform_core import assignments
+
+    seen: list[dict] = []
+    assignments.set_hook(lambda p: seen.append(p) or {"ok": True, "results": []})
+    try:
+        assignments.check("kanban_card", "Shared/T/b.md", "k1", "t", ["a@x.com"], grant=True)
+        assignments.notify("kanban_card", "Shared/T/b.md", "k1", "t", ["a@x.com"], grant=True)
+    finally:
+        assignments.set_hook(None)
+    assert [(p["dry_run"], p["grant"]) for p in seen] == [(True, True), (False, True)]

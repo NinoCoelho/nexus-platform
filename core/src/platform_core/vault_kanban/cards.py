@@ -11,6 +11,7 @@ import uuid
 from typing import Any
 
 from .. import assignments
+from .. import shared_mounts as _shared
 from .boards import read_board, write_board
 from .models import CARD_ERRORS, CARD_PRIORITIES, CARD_STATUSES, Board, Card, Lane
 
@@ -40,6 +41,7 @@ def _coerce_str_list(raw: Any) -> list[str]:
     return []
 
 
+@_shared.locked
 def add_card(
     path: str,
     lane_id: str,
@@ -80,6 +82,7 @@ def add_card(
     return card
 
 
+@_shared.locked
 def update_card(
     path: str,
     card_id: str,
@@ -139,7 +142,8 @@ def update_card(
         assignments.check("kanban_card", path, card.id, card.title, added,
                           grant=bool(updates.get("grant_access")))
     write_board(path, board)
-    assignments.notify("kanban_card", path, card.id, card.title, added, due=card.due)
+    assignments.notify("kanban_card", path, card.id, card.title, added, due=card.due,
+                         grant=bool(updates.get("grant_access")))
     if card.status != old_status and card.status in ("failed", "done"):
         import platform_core.vault_kanban.hooks as _hooks_mod
 
@@ -150,6 +154,7 @@ def update_card(
     return card
 
 
+@_shared.locked
 def move_card(
     path: str,
     card_id: str,
@@ -198,6 +203,7 @@ def move_card(
     return card
 
 
+@_shared.locked
 def delete_card(path: str, card_id: str) -> None:
     board = read_board(path)
     found = _find_card(board, card_id)

@@ -11,6 +11,7 @@ import uuid
 from typing import Any
 
 from .. import assignments
+from .. import shared_mounts as _shared
 from .calendars import read_calendar, write_calendar
 from .models import EVENT_STATUSES, EVENT_TRIGGERS, Calendar, Event
 from .recurrence import add_duration
@@ -56,6 +57,7 @@ def _validate_fire_every(value: int | None) -> None:
         raise ValueError(f"fire_every_min must be 1..1440; got {value!r}")
 
 
+@_shared.locked
 def add_event(
     path: str,
     *,
@@ -107,10 +109,12 @@ def add_event(
     )
     cal.events.append(event)
     write_calendar(path, cal)
-    assignments.notify("calendar_event", path, event.id, event.title, refs, due=event.start)
+    assignments.notify("calendar_event", path, event.id, event.title, refs, due=event.start,
+                         grant=grant_access)
     return event
 
 
+@_shared.locked
 def update_event(path: str, event_id: str, updates: dict[str, Any]) -> Event:
     cal = read_calendar(path)
     found = find_event(cal, event_id)
@@ -205,10 +209,12 @@ def update_event(path: str, event_id: str, updates: dict[str, Any]) -> Event:
         else:
             ev.remind_before_min = int(v)
     write_calendar(path, cal)
-    assignments.notify("calendar_event", path, ev.id, ev.title, added, due=ev.start)
+    assignments.notify("calendar_event", path, ev.id, ev.title, added, due=ev.start,
+                         grant=bool(updates.get("grant_access")))
     return ev
 
 
+@_shared.locked
 def move_event(
     path: str,
     event_id: str,
@@ -230,6 +236,7 @@ def move_event(
     return ev
 
 
+@_shared.locked
 def delete_event(path: str, event_id: str) -> None:
     cal = read_calendar(path)
     found = find_event(cal, event_id)
@@ -240,6 +247,7 @@ def delete_event(path: str, event_id: str) -> None:
     write_calendar(path, cal)
 
 
+@_shared.locked
 def fire_event(path: str, event_id: str, *, session_id: str) -> Event:
     """Mark an event as triggered with a linked session id (atomic write)."""
     return update_event(path, event_id, {"status": "triggered", "session_id": session_id})

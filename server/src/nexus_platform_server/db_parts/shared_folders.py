@@ -189,13 +189,27 @@ class SharedFoldersMixin(StoreBase):
             self._conn.commit()
             return cur.rowcount > 0
 
+    MAX_MANAGER_RECIPIENTS = 20
+
     def folder_managers(self, folder: dict[str, Any]) -> list[str]:
-        """Owner plus users holding a direct manager grant (group managers are not paged)."""
+        """Owner, direct manager grants and the active members of manager groups (capped).
+
+        A ``*`` manager grant is not expanded (it would page the whole company); the owner
+        and explicit managers always come first so the cap never drops them.
+        """
         ids = {str(folder["owner_user_id"])}
         with self.write_lock:
             rows = self._conn.execute(
-                "SELECT subject_id FROM shared_folder_grants WHERE folder_id=? AND subject_type='user'"
-                " AND role='manager'", (folder["id"],),
+                "SELECT subject_type, subject_id FROM shared_folder_grants WHERE folder_id=?"
+                " AND role='manager' AND subject_type IN ('user','group')", (folder["id"],),
             ).fetchall()
-        ids.update(str(r["subject_id"]) for r in rows)
-        return sorted(ids)
+        groups = {str(r["subject_id"]) for r in rows if r["subject_type"] == "group"}
+        ids.update(str(r["subject_id"]) for r in rows if r["subject_type"] == "user")
+        out = sorted(ids)
+        if groups:
+            members = sorted(
+                str(u["id"]) for u in self.list_users()
+                if u.get("plan_id") in groups and u.get("status") in (None, "active") and str(u["id"]) not in ids
+            )
+            out += members[: max(0, self.MAX_MANAGER_RECIPIENTS - len(out))]
+        return out

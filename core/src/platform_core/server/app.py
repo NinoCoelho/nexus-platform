@@ -21,7 +21,8 @@ import os
 from collections.abc import Awaitable, Callable
 from typing import Any
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
+from fastapi.responses import JSONResponse
 
 from ..agent.ask_user_tool import AskUserHandler
 from ..agent.context import CURRENT_SESSION_ID
@@ -61,6 +62,7 @@ _ROUTER_MODULES: tuple[str, ...] = (
     "workflows", "dashboards", "cookies", "dream", "plans", "mcp", "jobs",
     # platform surface
     "update", "ext", "ext_delegate", "bootstrap", "projects", "bots", "browser", "pair",
+    "voice",
 )
 
 
@@ -322,6 +324,12 @@ def _build_fastapi(lifespan: Any) -> FastAPI:
         openapi_url=None,
     )
     install_middleware(app, os.environ.get("NEXUS_ACCESS_TOKEN", ""))
+
+    @app.exception_handler(PermissionError)
+    async def _permission_denied(_request: Request, exc: PermissionError) -> JSONResponse:
+        # Raised by the vault for read-only shared folders; without this it surfaced as a 500.
+        return JSONResponse({"detail": str(exc) or "permission denied"}, status_code=403)
+
     return app
 
 

@@ -64,10 +64,11 @@ def check(kind: str, path: str, item_id: str, title: str, refs: list[str], *, gr
         raise AssignmentError("; ".join(p.get("message") or f"{p.get('email')}: {p.get('status')}" for p in problems))
 
 
-def notify(kind: str, path: str, item_id: str, title: str, refs: list[str], *, due: str | None = None) -> None:
+def notify(kind: str, path: str, item_id: str, title: str, refs: list[str], *, due: str | None = None,
+           grant: bool = False) -> None:
     if not refs or _hook is None:
         return
     try:
-        _call(kind, path, item_id, title, refs, dry_run=False, due=due)
+        _call(kind, path, item_id, title, refs, dry_run=False, due=due, grant=grant)
     except Exception:
         log.warning("assignments: notify failed (%s %s)", kind, item_id, exc_info=True)
