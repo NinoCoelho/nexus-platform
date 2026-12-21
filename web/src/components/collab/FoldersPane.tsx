@@ -133,7 +133,7 @@ function FolderDetail({ id, guard, me, onOpenInVault, onGone }: {
       </header>
 
       <section>
-        <h4>{t("collab.folders.members")}</h4>
+        <h4>{manage ? t("collab.folders.members") : t("collab.folders.ownerHeading")}</h4>
         <ul className="co-members">
           <li className="co-member">
             <Avatar label={d.owner_email} />
@@ -237,6 +237,7 @@ function AskAccess({ guard, onSent }: { guard: Guard; onSent: () => Promise<void
           {sent && <p className="co-ok" role="status">{t("collab.requests.sent")}</p>}
         </form>
       )}
+      {mine.length > 0 && <p className="co-reqs-title">{t("collab.requests.mine")}</p>}
       {mine.length > 0 && (
         <ul className="co-reqs" aria-label={t("collab.requests.mine")}>
           {mine.map((r) => (

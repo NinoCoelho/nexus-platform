@@ -114,5 +114,7 @@
   "collab.skills.access.missing_folder": "la carpeta no existe",
   "collab.skills.access.granted": "acceso concedido",
   "collab.skills.access.line": "{folder}: {state} {users}",
-  "collab.error.generic": "No se pudo completar. Inténtalo de nuevo."
+  "collab.error.generic": "No se pudo completar. Inténtalo de nuevo.",
+  "collab.folders.ownerHeading": "Dueño de la carpeta",
+  "collab.skills.emptyNoSkills": "Aún no tienes skills propios. Pide al agente que cree uno y luego compártelo aquí."
 }

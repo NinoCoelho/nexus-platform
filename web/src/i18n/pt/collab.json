@@ -114,5 +114,7 @@
   "collab.skills.access.missing_folder": "a pasta não existe",
   "collab.skills.access.granted": "acesso concedido",
   "collab.skills.access.line": "{folder}: {state} {users}",
-  "collab.error.generic": "Não foi possível concluir. Tente de novo."
+  "collab.error.generic": "Não foi possível concluir. Tente de novo.",
+  "collab.folders.ownerHeading": "Dono da pasta",
+  "collab.skills.emptyNoSkills": "Você ainda não tem skills próprios. Peça ao agente para criar um e depois compartilhe aqui."
 }

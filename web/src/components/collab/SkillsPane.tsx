@@ -57,7 +57,7 @@ export default function SkillsPane({ guard }: { guard: Guard }) {
           <Button variant="primary" size="compact" disabled={!pick} onClick={share}><Share2 size={14} /> {t("collab.skills.share")}</Button>
         </div>
         {!data.mine.length ? (
-          <Empty title={t("collab.skills.emptyTitle")} text={t("collab.skills.emptyText")} />
+          <Empty title={t("collab.skills.emptyTitle")} text={t(candidates.length ? "collab.skills.emptyText" : "collab.skills.emptyNoSkills")} />
         ) : (
           <ul className="co-cards">
             {data.mine.map((s) => (

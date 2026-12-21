@@ -114,5 +114,7 @@
   "collab.skills.access.missing_folder": "folder does not exist",
   "collab.skills.access.granted": "access granted",
   "collab.skills.access.line": "{folder}: {state} {users}",
-  "collab.error.generic": "Could not complete. Try again."
+  "collab.error.generic": "Could not complete. Try again.",
+  "collab.folders.ownerHeading": "Folder owner",
+  "collab.skills.emptyNoSkills": "You have no custom skills yet. Ask the agent to create one, then share it here."
 }
