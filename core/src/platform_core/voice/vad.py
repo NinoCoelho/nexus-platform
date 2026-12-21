@@ -38,7 +38,7 @@ class EnergyVad:
         self,
         sample_rate: int = 24000,
         threshold: float = 500.0,
-        hangover_ms: int = 600,
+        hangover_ms: int = 420,
         min_speech_ms: int = 150,
         preroll_ms: int = 200,
     ) -> None:

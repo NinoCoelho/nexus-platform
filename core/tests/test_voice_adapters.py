@@ -30,7 +30,7 @@ def test_pcm_to_wav_header_roundtrip():
 async def test_stt_wraps_pcm_as_wav(monkeypatch):
     seen = {}
 
-    async def fake(data, mime, language=None):
+    async def fake(data, mime, language=None, realtime=False):
         seen["mime"] = mime
         with wave.open(io.BytesIO(data)) as w:
             seen["rate"] = w.getframerate()
@@ -149,7 +149,7 @@ async def test_llm_cancels_the_turn_when_abandoned_midway(monkeypatch):
 async def test_stt_uses_the_account_language_as_a_hint(monkeypatch):
     seen = {}
 
-    async def fake(data, mime, language=None):
+    async def fake(data, mime, language=None, realtime=False):
         seen["language"] = language
         return "ok"
 
@@ -180,3 +180,13 @@ async def test_transcribe_language_hint_never_overrides_the_config(monkeypatch):
     await multimodal.transcribe_bytes(b"RIFF", "audio/wav", language="pt")      # explicit config wins
     await multimodal.transcribe_bytes(b"RIFF", "audio/wav")                     # no hint -> untouched
     assert used == ["pt", "es", "es"]
+
+
+def test_first_chunk_may_end_at_a_comma_but_later_ones_wait_for_the_sentence():
+    from platform_core.voice.sentences import SentenceChunker
+
+    c = SentenceChunker()
+    out = c.feed("Claro, vou olhar a sua agenda de amanhã de manhã, e já te conto o resultado. Depois, mais")
+    assert out[0] == "Claro, vou olhar a sua agenda de amanhã de manhã,"
+    assert out[1] == "e já te conto o resultado."
+    assert c.feed(" uma coisa, ok. ") == ["Depois, mais uma coisa, ok."]

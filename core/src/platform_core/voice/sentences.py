@@ -14,6 +14,8 @@ from __future__ import annotations
 import re
 
 _END = re.compile(r"(?<=[.!?…])\s+|\n{2,}")
+_CLAUSE = re.compile(r"(?<=[,;:])\s+")
+_FIRST_CLAUSE_CHARS = 28  # first chunk may end at a comma: starts speaking sooner
 _MIN_CHARS = 12  # don't emit "Ok." alone as a chunk unless the stream ends
 
 
@@ -29,12 +31,17 @@ def clean_for_speech(text: str) -> str:
 class SentenceChunker:
     def __init__(self) -> None:
         self._buf = ""
+        self._first = True
 
     def feed(self, delta: str) -> list[str]:
         self._buf += delta
         out: list[str] = []
         while True:
             m = _END.search(self._buf)
+            if self._first:
+                c = _CLAUSE.search(self._buf, _FIRST_CLAUSE_CHARS)
+                if c and (not m or c.start() < m.start()):
+                    m = c
             if not m:
                 break
             head, tail = self._buf[: m.start()], self._buf[m.end() :]
@@ -48,6 +55,7 @@ class SentenceChunker:
             sentence = clean_for_speech(head)
             if sentence:
                 out.append(sentence)
+                self._first = False
         return out
 
     def flush(self) -> list[str]:

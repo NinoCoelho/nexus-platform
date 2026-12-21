@@ -101,7 +101,15 @@ def extract_text_from_document(data: bytes, mime: str) -> str:
         return ""
 
 
-async def transcribe_bytes(data: bytes, mime: str = "audio/wav", language: str | None = None) -> str:
+def _is_apple_silicon() -> bool:
+    import platform
+
+    return platform.system() == "Darwin" and platform.machine() == "arm64"
+
+
+async def transcribe_bytes(
+    data: bytes, mime: str = "audio/wav", language: str | None = None, realtime: bool = False
+) -> str:
     """Transcribe an audio blob using the configured TranscriptionConfig.
 
     Reuses ``server.transcribe._local_transcribe`` / ``_remote_transcribe``
@@ -110,6 +118,10 @@ async def transcribe_bytes(data: bytes, mime: str = "audio/wav", language: str |
     ``language`` is only a hint (e.g. the account language): an explicit
     ``[transcription].language`` always wins, and auto-detect stays the fallback.
     Whisper's auto-detect is unreliable on short utterances.
+
+    ``realtime`` (voice calls): when the user left ``[transcription]`` at its defaults, use the
+    accurate-and-fast setup for Apple Silicon (large-v3-turbo on the GPU) instead of the tiny
+    ``base`` CPU default, which mishears Portuguese; any failure falls back to the configured model.
     """
     if not data:
         return ""
@@ -126,6 +138,14 @@ async def transcribe_bytes(data: bytes, mime: str = "audio/wav", language: str |
             cfg = cfg.model_copy(update={"language": language})
         if cfg.mode == "remote":
             return await _remote_transcribe(tmp_path, "attachment" + suffix, cfg)
+        if realtime and _is_apple_silicon() and cfg.model == "base" and cfg.device == "auto":
+            fast = cfg.model_copy(
+                update={"model": "large-v3-turbo", "device": "mps", "compute_type": "float16"}
+            )
+            try:
+                return await asyncio.to_thread(_local_transcribe, tmp_path, fast)
+            except Exception:  # noqa: BLE001
+                log.warning("realtime STT (mps/turbo) failed, using the configured model", exc_info=True)
         return await asyncio.to_thread(_local_transcribe, tmp_path, cfg)
     except Exception:  # noqa: BLE001
         log.warning("transcribe_bytes failed", exc_info=True)

@@ -38,7 +38,7 @@ def make_stt() -> Stt:
         # The account language is the best prior for short utterances (config still wins). The worker
         # keeps the core code ("pt-BR"); Whisper wants the ISO 639-1 primary subtag ("pt").
         lang = (account_language() or "").split("-")[0].lower() or None
-        return await transcribe_bytes(pcm_to_wav(pcm, rate), "audio/wav", language=lang)
+        return await transcribe_bytes(pcm_to_wav(pcm, rate), "audio/wav", language=lang, realtime=True)
 
     return stt
 

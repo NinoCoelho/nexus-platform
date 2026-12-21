@@ -18,6 +18,7 @@ from __future__ import annotations
 import asyncio
 import io
 import logging
+import time
 import wave
 from typing import AsyncIterator, Awaitable, Callable
 
@@ -90,16 +91,27 @@ class CascadedBackend:
 
     async def _turn(self, utterance: bytes) -> None:
         try:
+            t0 = time.monotonic()
             text = (await self._stt(utterance, self._rate)).strip()
+            t_stt = time.monotonic() - t0
             if not text:
                 return
             await self._q.put(VoiceEvent("transcript", text=text, role="user", final=True))
             chunker = SentenceChunker()
             spoken: list[str] = []
+            t_llm = t_audio = None
             async for delta in self._llm(text):
+                if t_llm is None:
+                    t_llm = time.monotonic() - t0
                 for sentence in chunker.feed(delta):
                     spoken.append(sentence)
                     await self._speak(sentence)
+                    if t_audio is None:
+                        t_audio = time.monotonic() - t0
+                        log.info(
+                            "[voice] latency stt=%.2fs first_token=%.2fs first_audio=%.2fs",
+                            t_stt, t_llm, t_audio,
+                        )
             for sentence in chunker.flush():
                 spoken.append(sentence)
                 await self._speak(sentence)

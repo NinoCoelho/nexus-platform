@@ -370,7 +370,7 @@ class TranscriptionConfig(BaseModel):
     mode: Literal["local", "remote"] = "local"
     model: str = "base"  # faster-whisper size: tiny/base/small/medium/large-v3
     language: str | None = None
-    device: Literal["cpu", "cuda", "auto"] = "auto"
+    device: Literal["cpu", "cuda", "mps", "auto"] = "auto"  # mps = Apple GPU (experimental in ctranslate2)
     compute_type: str = "int8"
     # faster-whisper CPU threads. 0 = auto (half the CPUs, max 8). Read when the
     # model loads: restart the worker to apply.
