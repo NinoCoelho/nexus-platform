@@ -144,3 +144,22 @@ The opposite of `desktop_observe`: the **user** shows a window or UI element and
   reaches the web view.
 - **Dev tip:** to run a dev build next to the installed app use `NEXUS_SATELLITE_ALLOW_MULTI=1`,
   `NEXUS_SATELLITE_KEYCHAIN_SERVICE=<other>` and `NEXUS_SATELLITE_DATA_DIR=<dir>` (otherwise both share the keychain item).
+
+## Voice call (talk to the agent)
+
+The Chat tab has a **Talk** button: a spoken conversation with your agent, with barge-in (talk over it to interrupt).
+
+- **Split of work.** The web view only captures the microphone (`getUserMedia` with echo cancellation, an `AudioWorklet`
+  in `public/voice-worklet.js` cutting ~40 ms PCM16 frames) and plays the agent's audio. The socket and the device
+  credential live in Rust (`src-tauri/src/voice.rs`, commands `voice_start`/`voice_push`/`voice_control`/`voice_stop`);
+  the token never reaches the page. The CSP is unchanged (no `connect-src` for the gateway, no `blob:` worklet).
+- **Path.** Rust ⇄ `wss://<gateway>/api/voice/ws` (`server/.../routes_voice.py`: auth, `can_voice`, 2 calls/user, 1 h)
+  ⇄ worker `/voice/ws` (`core/.../server/routes/voice.py`) running VAD → STT → chat turn → streaming TTS
+  (`core/.../voice/`). The model is whatever routing picks for the turn.
+- **macOS.** `src-tauri/Info.plist` (`NSMicrophoneUsageDescription`, merged by the bundler) is mandatory: without it the
+  system kills the app on first mic access. `src-tauri/Entitlements.plist` (`com.apple.security.device.audio-input`) is
+  needed because the Developer ID build uses the hardened runtime. The first call shows the system permission prompt.
+- **Test.** `npm test` (state/PCM rules), `cargo test --lib voice`; the real thing needs a paired satellite, a worker
+  with Piper and a transcription backend, and a human with a microphone (use headphones while tuning).
+- **Not covered yet:** streaming STT (each utterance is transcribed whole after the pause), a tuned VAD threshold, and
+  keeping the call alive when the tray popover is hidden (verify on a real Mac).

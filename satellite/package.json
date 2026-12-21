@@ -8,7 +8,7 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "typecheck": "tsc --noEmit",
-    "test": "node --experimental-strip-types --test i18n.test.mjs pages.test.mjs chat.test.mjs"
+    "test": "node --experimental-strip-types --test i18n.test.mjs pages.test.mjs chat.test.mjs voice.test.mjs"
   },
   "dependencies": {
     "@fontsource-variable/ibm-plex-sans": "^5.3.1",

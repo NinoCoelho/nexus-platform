@@ -2011,6 +2011,11 @@
    "APIRoute"
   ],
   [
+   "-",
+   "/voice/ws",
+   "APIWebSocketRoute"
+  ],
+  [
    "POST",
    "/transcribe",
    "APIRoute"
