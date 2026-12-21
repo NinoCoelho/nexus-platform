@@ -260,3 +260,20 @@ async def test_fast_path_falls_back_when_the_model_call_fails():
 
     llm = make_fast_llm(agent=_FakeAgent(Boom([])), full_llm=full, lang="en")
     assert await _gather(llm, "hi") == "ok pelo agente"
+
+
+async def test_tts_pins_the_language_for_the_whole_call(monkeypatch):
+    import platform_core.voice.adapters as na
+
+    seen = {}
+
+    async def fake(text, **kw):
+        seen.update(kw)
+        raise na.wav_to_pcm.__class__ and RuntimeError("stop")
+
+    monkeypatch.setattr("platform_core.tts.synthesize", fake)
+    try:
+        await na.make_tts(24000, lang="pt")("hello there")
+    except RuntimeError:
+        pass
+    assert seen["lang"] == "pt"

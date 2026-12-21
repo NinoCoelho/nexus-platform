@@ -78,6 +78,7 @@ async def synthesize(
     voice: str | None = None,
     speed: float | None = None,
     cfg: TTSConfig | None = None,
+    lang: str | None = None,
 ) -> SynthResult:
     if cfg is None:
         cfg = load_config().tts
@@ -85,7 +86,9 @@ async def synthesize(
         raise TTSError("TTS is disabled in settings")
     # Detect language ONCE: the same code drives voice picking and the
     # number/date expansion in normalize_for_speech, so they can't disagree.
-    lang_code = _detect_language(text) or ""
+    # ``lang`` pins the language (voice calls: one consistent voice per conversation instead of
+    # a per-sentence guess that flips between the English and Portuguese voices).
+    lang_code = lang or _detect_language(text) or ""
     chosen_voice = voice or _voice_for_language(lang_code)
     chosen_speed = speed if speed is not None else _VOICE_SPEEDS.get(chosen_voice, _DEFAULT_SPEED)
     spoken_text = normalize_for_speech(text, lang=lang_code)

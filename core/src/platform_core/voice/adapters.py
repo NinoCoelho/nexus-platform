@@ -14,8 +14,10 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import os
+import time
 from typing import Any, AsyncIterator
 
 from .audio import pcm_to_wav, resample_pcm16
@@ -28,6 +30,8 @@ VOICE_SURFACE = "satellite-voice"
 # sessions.context stamp for sessions this surface creates.
 VOICE_CONTEXT = "Satellite voice"
 
+TURN_BUDGET_SECS = 25.0  # an escalated agent turn longer than this is abandoned
+TOO_SLOW = "Isso está demorando mais do que eu esperava. Tenta de novo ou olha na tela."
 NEEDS_SCREEN = "Preciso da sua confirmação na tela. "
 
 
@@ -44,11 +48,13 @@ def make_stt() -> Stt:
     return stt
 
 
-def make_tts(rate: int) -> Tts:
+def make_tts(rate: int, lang: str | None = None) -> Tts:
+    """``lang`` (ISO 639-1) pins the voice for the whole call."""
+
     async def tts(sentence: str) -> bytes:
         from ..tts import TTSError, synthesize
 
-        result = await synthesize(sentence)
+        result = await synthesize(sentence, lang=lang)
         if not result.audio:
             raise TTSError("TTS engine returned no audio (client-side rendering)")
         pcm, src = wav_to_pcm(result.audio)
@@ -83,7 +89,20 @@ def make_llm(
         try:
             # launch_turn reset the replay buffer for this turn, so subscribing after
             # it loses nothing.
-            async for ev in store.subscribe_with_replay(session.id, client="voice"):
+            it = store.subscribe_with_replay(session.id, client="voice").__aiter__()
+            deadline = time.monotonic() + TURN_BUDGET_SECS
+            while True:
+                try:
+                    ev = await asyncio.wait_for(
+                        it.__anext__(), max(0.1, deadline - time.monotonic())
+                    )
+                except StopAsyncIteration:
+                    return
+                except asyncio.TimeoutError:
+                    # The agent is looping on tools: a voice call cannot wait on that.
+                    log.warning("[voice] agent turn exceeded %ss, giving up", TURN_BUDGET_SECS)
+                    yield TOO_SLOW
+                    return
                 if ev.kind == "delta":
                     chunk = ev.data.get("text") or ""
                     if chunk:

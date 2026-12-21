@@ -165,7 +165,7 @@ async def voice_ws(ws: WebSocket) -> None:
             full_llm=make_llm(agent=agent, store=store, tracker=tracker, session=session),
             lang=_lang(),
         ),
-        make_tts(rate),
+        make_tts(rate, lang=_lang()),
         filler=_filler(),
     )
 
