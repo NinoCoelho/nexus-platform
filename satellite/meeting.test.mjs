@@ -82,13 +82,15 @@ test("insights: off by default, cards stack newest first and the contextual acti
   ev(s, { type: "insights_state", enabled: true });
   ev(s, { type: "topic", topic: "Migração do ERP", locked: false });
   ev(s, { type: "insights", items: [{ kind: "acronym", title: "SLA", body: "a" }], actions: [{ label: "Fluxo", prompt: "p" }] });
-  ev(s, { type: "insights", items: [{ kind: "risk", title: "Prazo", body: "b" }], actions: [] });
+  ev(s, { type: "insights", items: [{ kind: "risk", title: "Prazo", body: "b" }] });
   assert.equal(s.insights.on, true);
   assert.equal(s.insights.topic, "Migração do ERP");
   assert.deepEqual(s.insights.cards.map((c) => c.title), ["Prazo", "SLA"]);
-  assert.equal(s.insights.actions.length, 1); // an empty list keeps the last useful actions
+  assert.equal(s.insights.actions.length, 1); // no "actions" key keeps the screen as it is
   ev(s, { type: "insights", items: [], actions: [{ label: "Outra", prompt: "q" }] });
   assert.equal(s.insights.actions[0].label, "Outra");
+  ev(s, { type: "insights", items: [], actions: [] }); // the model says nothing fits now: the buttons go away
+  assert.equal(s.insights.actions.length, 0);
 });
 
 test("insights: a draft goes pending → ready (with its path) or error", () => {

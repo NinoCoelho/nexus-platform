@@ -13,7 +13,7 @@ import { applyEvent, beginTurn, classifyError, clearQueue, newChat, queueTurn, t
 import { renderMd } from "./md.ts";
 import { VoiceCall } from "./voice-call.ts";
 import { MeetingCall } from "./meeting-call.ts";
-import { CATALOG_IDS, classifyMeetingError, elapsedLabel, meetingContext } from "./meeting.ts";
+import { classifyMeetingError, elapsedLabel, meetingContext } from "./meeting.ts";
 import { classifyVoiceError } from "./voice.ts";
 import { applyPick, botLabel, botMatches, fileInsert, pickTrigger, route, type Bot } from "./route.ts";
 import { call, on, mockMode, type Activity, type AppInfo, type Confirm, type AwayStatus, type DesktopPerms, type Identity, type PolicyStatus, type ScriptsData, type Settings, type Status } from "./api";
@@ -519,7 +519,7 @@ function meetingBarHtml(): string {
     : st.phase === "saving" ? t("meeting.saving")
     : `${t(m.muted ? "meeting.mutedMic" : "meeting.live")}${clock} · ${t(st.system ? "meeting.system.on" : "meeting.system.off")}`;
   return `<span class="pulse ${st.phase === "live" && !m.muted ? "rec" : st.phase === "live" ? "muted" : "connecting"}"></span><span class="vlabel">${esc(label)}</span>
-    ${st.phase === "live" ? iconBtn("ins-toggle", t(st.insights.on ? "meeting.hint.ins.off" : "meeting.hint.ins.on"), IC.spark, st.insights.on ? "on" : "") + iconBtn("meeting-mark", t("meeting.hint.mark"), IC.flag) : ""}`;
+    ${st.phase === "live" ? `<button type="button" class="ins-toggle${st.insights.on ? " on" : ""}" data-act="ins-toggle" title="${esc(t(st.insights.on ? "meeting.hint.ins.off" : "meeting.hint.ins.on"))}">${IC.spark} ${esc(t("meeting.ins.title"))}</button>` + iconBtn("meeting-mark", t("meeting.hint.mark"), IC.flag) : ""}`;
 }
 
 function insightsHtml(): string {
@@ -531,13 +531,18 @@ function insightsHtml(): string {
   const cards = i.cards.length
     ? i.cards.map((c) => `<div class="ins-card k-${esc(c.kind)}"><div><b>${esc(c.title)}</b><button type="button" class="ins-x" data-act="ins-dismiss" data-id="${c.id}" title="${esc(t("meeting.ins.dismiss"))}" aria-label="${esc(t("meeting.ins.dismiss"))}">×</button></div><p>${esc(c.body)}</p></div>`).join("")
     : `<p class="ins-wait">${esc(t("meeting.ins.waiting"))}</p>`;
-  const chip = (act: string, label: string, data: string) => `<button type="button" class="ins-chip" data-act="${act}" ${data}>${esc(label)}</button>`;
-  const chips = [
-    ...i.actions.map((a, n) => chip("ins-act", a.label, `data-n="${n}"`)),
-    ...CATALOG_IDS.map((id) => chip("ins-cat", t(`meeting.act.${id}` as Key), `data-id="${id}"`)),
-  ].join("");
   const arts = i.arts.map((a) => `<div class="ins-art ${a.state}">${esc(a.label)} — ${esc(a.state === "ready" ? `${t("meeting.ins.art.ready")} ${a.path ?? ""}` : t(a.state === "pending" ? "meeting.ins.art.pending" : "meeting.ins.art.error"))}</div>`).join("");
-  return `${topic}<div class="ins-cards">${cards}</div>${arts}<div class="ins-actions" title="${esc(t("meeting.ins.actions"))}">${chips}</div>`;
+  return `${topic}<div class="ins-cards">${cards}</div>${arts}`;
+}
+
+/** The support buttons the assistant thinks fit the conversation NOW; they sit right above the message box. */
+function actionsHtml(): string {
+  const m = state.meeting;
+  if (!m?.live || !m.state.insights.on) return "";
+  const a = m.state.insights.actions;
+  const chips = a.map((x, n) => `<span class="ins-chip"><button type="button" class="ins-go" data-act="ins-act" data-n="${n}" title="${esc(x.prompt)}">${esc(x.label)}</button><button type="button" class="ins-x" data-act="ins-act-x" data-n="${n}" title="${esc(t("meeting.ins.dismiss"))}" aria-label="${esc(t("meeting.ins.dismiss"))}">×</button></span>`).join("");
+  const more = `<button type="button" class="ins-more" data-act="ins-refresh" title="${esc(t("meeting.ins.more.hint"))}">↻ ${esc(t("meeting.ins.more"))}</button>`;
+  return `${chips || `<span class="ins-wait">${esc(t("meeting.ins.noActions"))}</span>`}${more}`;
 }
 
 function paintInsights(): void {
@@ -546,6 +551,12 @@ function paintInsights(): void {
   const html = insightsHtml();
   el.hidden = !html;
   if (el.innerHTML !== html) el.innerHTML = html;
+  const ac = document.getElementById("ins-actions");
+  if (ac) {
+    const h = actionsHtml();
+    ac.hidden = !h;
+    if (ac.innerHTML !== h) ac.innerHTML = h;
+  }
 }
 
 function paintMeeting(): void {
@@ -650,6 +661,7 @@ function chatView(): string {
     <form id="chat-form" autocomplete="off">${ctxCard(c.ctx)}
       <div class="qchips" id="chat-queue">${queueHtml()}</div>
       <div class="pickwrap" id="chat-pick">${pickHtml()}</div>
+      <div class="ins-actions" id="ins-actions"${meetingLive() && state.meeting?.state.insights.on ? "" : " hidden"}>${actionsHtml()}</div>
       <div class="composer-box"><textarea name="chatq" rows="2" placeholder="${esc(t(meetingLive() ? "meeting.placeholder" : "chat.placeholder"))}">${esc(c.draft)}</textarea>
         <div class="cicons" id="chat-icons">${chatIconsHtml()}</div></div>
       <div class="route" id="chat-route">${esc(routeLine())}</div>
@@ -761,9 +773,10 @@ async function act(name: string, el: HTMLElement): Promise<void> {
     case "meeting-consent-ok": try { localStorage.setItem(CONSENT_KEY, "1"); } catch { /* private mode: asks again next time */ } await startMeeting(); return;
     case "meeting-consent-no": state.meetingAsk = false; paintMeeting(); return;
     case "ins-toggle": { const m = state.meeting; if (m?.live) { m.setInsights(!m.state.insights.on); m.state.insights.on = !m.state.insights.on; paintMeeting(); } return; }
-    case "ins-dismiss": { const i = state.meeting?.state.insights; if (i) { i.cards = i.cards.filter((c) => c.id !== Number(el.dataset.id)); paintInsights(); } return; }
-    case "ins-act": { const m = state.meeting; const a = m?.state.insights.actions[Number(el.dataset.n)]; if (m && a) m.runAction("ctx", a.label, a.prompt); return; }
-    case "ins-cat": { const id = el.dataset.id ?? ""; state.meeting?.runAction(id, t(`meeting.act.${id}` as Key), ""); return; }
+    case "ins-dismiss": { const i = state.meeting?.state.insights; if (i) { const c = i.cards.find((x) => x.id === Number(el.dataset.id)); if (c) state.meeting?.dismiss(c.title); i.cards = i.cards.filter((x) => x.id !== Number(el.dataset.id)); paintInsights(); } return; }
+    case "ins-act": { const m = state.meeting; const a = m?.state.insights.actions[Number(el.dataset.n)]; if (m && a) { m.runAction("ctx", a.label, a.prompt); m.state.insights.actions = m.state.insights.actions.filter((y) => y !== a); paintInsights(); } return; }
+    case "ins-act-x": { const m = state.meeting; const i = m?.state.insights; const x = i?.actions[Number(el.dataset.n)]; if (m && i && x) { m.dismiss(x.label); i.actions = i.actions.filter((y) => y !== x); paintInsights(); } return; }
+    case "ins-refresh": state.meeting?.refresh(); return;
     case "meeting-mark": state.meeting?.note("mark", ""); state.chat.msgs.push({ role: "t", text: t("meeting.marked") }); patchChat(); return;
     case "voice-automute": {
       const on = (el as HTMLInputElement).checked;

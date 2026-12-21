@@ -52,6 +52,10 @@ def test_insights_are_validated_deduped_and_capped():
     assert cards[1]["kind"] == "suggestion"
     assert actions == [{"label": "Fluxo", "prompt": "desenhe"}]
     assert parse_insights(raw, shown)[0] == []  # already shown
+    assert parse_insights('{"insights": []}', set())[1] is None  # no "actions" key: the screen keeps its buttons
+    assert parse_insights('{"actions": []}', set())[1] == []  # explicit empty: nothing fits now
+    _, acts = parse_insights('{"actions": [{"label":"Fluxo","prompt":"x"},{"label":"fluxo","prompt":"y"},{"label":"Glossário","prompt":"z"}]}', set(), {"glossário"})
+    assert [a["label"] for a in acts] == ["Fluxo"]  # deduped and the rejected one is dropped
 
 
 class Clock:
@@ -121,3 +125,22 @@ async def test_draft_uses_the_full_model_and_catalog_is_complete():
     assert calls[0][2] is False and "integrar A com B" in calls[0][1]
     assert {"architecture", "business_flow", "solution", "use_case_diagram", "use_cases"} <= set(CATALOG)
     assert slugify("Fluxo de negócio!") == "fluxo-de-negocio"
+
+
+async def test_rejections_and_requests_reach_the_model_and_the_button_list_is_replaced():
+    eng, clock, events, calls = _engine([
+        json.dumps({"insights": [], "actions": [{"label": "Fluxo de negócio", "prompt": "p1"}, {"label": "Riscos", "prompt": "p2"}]}),
+        json.dumps({"insights": [], "actions": [{"label": "Riscos", "prompt": "p2"}, {"label": "Fluxo de negócio", "prompt": "p1"}, {"label": "Glossário", "prompt": "p3"}]}),
+    ])
+    await eng.set_enabled(True)
+    eng.feed("Outros: " + "x " * 40)
+    clock.t += 60
+    await eng._insights()
+    assert [a["label"] for a in events[-1]["actions"]] == ["Fluxo de negócio", "Riscos"]
+    eng.reject("Riscos")
+    eng.done.append("Fluxo de negócio")
+    eng.refresh()  # "other insights now": no pause needed, nothing new said
+    await eng._insights()
+    assert "Riscos" in calls[1][1] and "Fluxo de negócio" in calls[1][1]  # told as negatives / already requested
+    assert [a["label"] for a in events[-1]["actions"]] == ["Glossário"]  # blocked ones filtered even if the model repeats them
+    assert eng.actions == events[-1]["actions"]

@@ -236,6 +236,9 @@ pub fn meeting_note(kind: String, text: String, label: String) -> Result<(), Str
 pub fn meeting_ctl(kind: String, enabled: bool, id: String, label: String, prompt: String) -> Result<(), String> {
     let frame = match kind.as_str() {
         "insights" => serde_json::json!({ "type": "insights", "enabled": enabled }),
+        // what the user removed (a card title or a button label) is fed back to the model as "do not offer"
+        "dismiss" => serde_json::json!({ "type": "dismiss", "text": label.chars().take(80).collect::<String>() }),
+        "refresh" => serde_json::json!({ "type": "refresh" }),
         "action" => serde_json::json!({
             "type": "action",
             "id": id.chars().take(40).collect::<String>(),

@@ -154,11 +154,16 @@ async def meeting_ws(ws: WebSocket) -> None:
                 await meeting.note(ctl["kind"], body[:_MAX_NOTE_CHARS], label[:120])
             elif kind == "insights":
                 await engine.set_enabled(bool(ctl.get("enabled")))
+            elif kind == "dismiss":
+                engine.reject(str(ctl.get("text") or ""))
+            elif kind == "refresh":
+                engine.refresh()
             elif kind == "action" and len(jobs) < 4:
                 aid = str(ctl.get("id") or "")[:40]
                 prompt = CATALOG.get(aid) or (ctl.get("prompt") if isinstance(ctl.get("prompt"), str) else "")
                 label = str(ctl.get("label") or aid)[:60]
                 if prompt:
+                    engine.done.append(label)
                     t = asyncio.create_task(run_action(aid, label, prompt[:800]))
                     jobs.add(t)
                     t.add_done_callback(jobs.discard)

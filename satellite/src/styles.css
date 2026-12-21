@@ -291,8 +291,15 @@ body.win .msg { max-width: 78%; }
 .ins-x { background: none; border: 0; color: inherit; opacity: .5; cursor: pointer; font-size: 14px; line-height: 1; }
 .ins-x:hover { opacity: 1; }
 .ins-wait { font-size: 12px; opacity: .6; margin: 0; }
-.ins-actions { display: flex; flex-wrap: wrap; gap: 4px; }
-.ins-chip { font-size: 11px; padding: 3px 8px; border-radius: 999px; border: 1px solid var(--border, #3a3a44); background: transparent; color: inherit; cursor: pointer; }
-.ins-chip:hover { background: var(--hover, rgba(124,108,240,.15)); }
+.ins-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; padding: 4px 2px 6px; }
+.ins-actions[hidden] { display: none; }
+.ins-chip { display: inline-flex; align-items: center; border: 1px solid var(--accent, #7c6cf0); border-radius: 999px; background: rgba(124,108,240,.12); font-size: 12px; }
+.ins-go { background: none; border: 0; color: inherit; cursor: pointer; padding: 4px 4px 4px 10px; font-size: 12px; }
+.ins-chip .ins-x { padding: 0 8px 0 2px; }
+.ins-chip:hover { background: rgba(124,108,240,.25); }
+.ins-more { background: none; border: 0; color: inherit; opacity: .6; cursor: pointer; font-size: 11px; }
+.ins-more:hover { opacity: 1; }
+.ins-toggle { display: inline-flex; align-items: center; gap: 4px; border: 1px solid var(--border, #3a3a44); background: transparent; color: inherit; border-radius: 999px; padding: 2px 9px; font-size: 12px; cursor: pointer; }
+.ins-toggle.on { border-color: var(--accent, #7c6cf0); background: rgba(124,108,240,.2); }
 .ins-art { font-size: 11px; opacity: .8; } .ins-art.pending { opacity: .6; } .ins-art.error { color: #e57373; }
 .cicon.on { color: var(--accent, #7c6cf0); }

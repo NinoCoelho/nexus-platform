@@ -18,9 +18,6 @@ export interface Artifact { id: string; label: string; state: "pending" | "ready
 export interface InsightsState { on: boolean; topic: string; locked: boolean; cards: InsightCard[]; actions: InsightAction[]; arts: Artifact[]; seq: number }
 export const newInsights = (): InsightsState => ({ on: false, topic: "", locked: false, cards: [], actions: [], arts: [], seq: 0 });
 
-/** Always offered (the ids are the server's catalog); the model adds contextual ones next to them. */
-export const CATALOG_IDS = ["architecture", "business_flow", "solution", "use_case_diagram", "use_cases", "glossary", "risks", "open_questions", "catch_up"] as const;
-
 export interface MeetingState {
   insights: InsightsState;
   phase: MeetingPhase;
@@ -103,7 +100,7 @@ export function applyMeetingEvent(
       const i = s.insights;
       for (const c of e.items ?? []) i.cards.unshift({ id: ++i.seq, kind: c.kind, title: c.title, body: c.body });
       if (i.cards.length > 40) i.cards.length = 40;
-      if (e.actions?.length) i.actions = e.actions;
+      if (e.actions) i.actions = e.actions; // the model returns the whole list it wants on screen
       break;
     }
     case "artifact_pending": s.insights.arts.unshift({ id: e.id ?? "", label: e.label ?? "", state: "pending" }); break;

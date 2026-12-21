@@ -31,7 +31,7 @@ MIN_NEW_WORDS = 25
 MIN_GAP_S = 20.0
 _KINDS = ("acronym", "term", "process", "risk", "suggestion", "question", "decision", "action_item")
 _MAX_CARDS = 4
-_MAX_ACTIONS = 4
+_MAX_ACTIONS = 5
 _WINDOW_CHARS = 6000
 
 # Offered at all times; the model adds contextual ones. ``id`` is what the satellite sends back.
@@ -59,9 +59,14 @@ _INSIGHT_SYSTEM = (
     "useful. From the NEW lines, produce at most {n} cards about what was just said: acronyms or jargon explained, "
     "business processes mentioned, technical terms, a risk, a suggested solution to a problem raised, a good question "
     "to ask, a decision made, an action item (owner/deadline when said). Skip anything obvious or already shown. "
+    "Also decide which SUPPORT BUTTONS the user should have on screen right now: each is a piece of support material "
+    "you could produce from the transcript (an architecture or flow diagram, an initial solution proposal, use cases, "
+    "a glossary, a risk list, a comparison, a summary...). Offer only what makes sense for what is being discussed NOW. "
+    "Return the FULL list of buttons for the screen (at most {m}): keep the current ones that are still relevant, drop "
+    "stale ones, add new ones; [] when nothing fits. Never offer anything the user rejected or already requested. "
     "Reply ONLY with JSON: {{\"insights\": [{{\"kind\": one of {kinds}, \"title\": \"<=8 words\", \"body\": \"<=40 words\"}}], "
-    "\"actions\": [{{\"label\": \"<=5 words\", \"prompt\": \"a self-contained task for an assistant that has the transcript\"}}]}}. "
-    "Actions (at most {m}) are follow-ups that fit THIS moment. Empty lists are fine. Write in {lang}."
+    "\"actions\": [{{\"label\": \"<=4 words\", \"prompt\": \"a self-contained task for an assistant that has the transcript\"}}]}}. "
+    "Write in {lang}."
 )
 _ARTIFACT_SYSTEM = (
     "You support someone who attended a meeting. Using ONLY the transcript and notes provided, do the task. "
@@ -87,7 +92,9 @@ def _clip(v: object, n: int) -> str:
     return re.sub(r"\s+", " ", str(v or "")).strip()[:n]
 
 
-def parse_insights(raw: str, shown: set[str]) -> tuple[list[dict], list[dict]]:
+def parse_insights(raw: str, shown: set[str], blocked: "set[str] | None" = None) -> "tuple[list[dict], list[dict] | None]":
+    """Cards (new, deduped) and the full button list (None when the model did not say, so the screen keeps its own)."""
+    blocked = blocked or set()
     data = parse_json(raw)
     cards: list[dict] = []
     for it in data.get("insights") or []:
@@ -95,17 +102,23 @@ def parse_insights(raw: str, shown: set[str]) -> tuple[list[dict], list[dict]]:
             continue
         title, body = _clip(it.get("title"), 80), _clip(it.get("body"), 400)
         key = title.lower()
-        if not title or not body or key in shown:
+        if not title or not body or key in shown or key in blocked:
             continue
         kind = it.get("kind") if it.get("kind") in _KINDS else "suggestion"
         shown.add(key)
         cards.append({"kind": kind, "title": title, "body": body})
         if len(cards) >= _MAX_CARDS:
             break
-    actions = []
-    for a in data.get("actions") or []:
-        if isinstance(a, dict) and _clip(a.get("label"), 40) and _clip(a.get("prompt"), 600):
-            actions.append({"label": _clip(a["label"], 40), "prompt": _clip(a["prompt"], 600)})
+    if not isinstance(data.get("actions"), list):
+        return cards, None
+    actions: list[dict] = []
+    for a in data["actions"]:
+        if not isinstance(a, dict) or not _clip(a.get("label"), 40) or not _clip(a.get("prompt"), 600):
+            continue
+        label = _clip(a["label"], 40)
+        if label.lower() in blocked or any(x["label"].lower() == label.lower() for x in actions):
+            continue
+        actions.append({"label": label, "prompt": _clip(a["prompt"], 600)})
         if len(actions) >= _MAX_ACTIONS:
             break
     return cards, actions
@@ -139,6 +152,10 @@ class InsightEngine:
         self.lines: list[str] = []
         self._cursor = 0  # lines already sent to the insight model
         self._shown: set[str] = set()
+        self.rejected: list[str] = []  # what the user removed: the model is told not to offer it (or similar) again
+        self.done: list[str] = []  # drafts already requested
+        self.actions: list[dict] = []
+        self._force = False
         self._last_line = clock()
         self._last_run = 0.0
         self._topic_due = clock() + TOPIC_EVERY_S
@@ -168,6 +185,15 @@ class InsightEngine:
     def _recent(self, start: int = 0) -> str:
         return "\n".join(self.lines[start:])[-_WINDOW_CHARS:]
 
+    def reject(self, text: str) -> None:
+        text = _clip(text, 80)
+        if text and text.lower() not in (r.lower() for r in self.rejected):
+            self.rejected = (self.rejected + [text])[-30:]
+
+    def refresh(self) -> None:
+        """The user asked for other insights now: next tick runs a round without waiting for a pause."""
+        self._force = bool(self.lines)
+
     def due_pause(self) -> bool:
         now = self._clock()
         new = " ".join(self.lines[self._cursor :]).split()
@@ -186,7 +212,7 @@ class InsightEngine:
                 if self.enabled and not self._busy:
                     if not self.topic.locked and self._clock() >= self._topic_due and self.lines:
                         await self._evaluate_topic()
-                    elif self.due_pause():
+                    elif self._force or self.due_pause():
                         await self._insights()
             except asyncio.CancelledError:
                 raise
@@ -206,20 +232,31 @@ class InsightEngine:
 
     async def _insights(self) -> None:
         self._busy = True
+        forced, self._force = self._force, False
         try:
             end = len(self.lines)
+            start = self._cursor if self._cursor < end else max(0, end - 20)  # a forced round with nothing new reuses the tail
             system = _INSIGHT_SYSTEM.format(n=_MAX_CARDS, m=_MAX_ACTIONS, kinds=list(_KINDS), lang=self._lang)
             user = (
                 f"Meeting topic: {self.topic.topic or 'unknown yet'}\n"
-                f"Already shown: {sorted(self._shown)[-30:]}\n\n"
-                f"Earlier context:\n{chr(10).join(self.lines[max(0, self._cursor - 12) : self._cursor])[-2000:]}\n\n"
-                f"NEW lines:\n{chr(10).join(self.lines[self._cursor : end])[-_WINDOW_CHARS:]}"
+                f"Buttons on screen now: {[a['label'] for a in self.actions]}\n"
+                f"Already requested: {self.done[-15:]}\n"
+                f"Rejected by the user (never offer these or anything similar): {self.rejected}\n"
+                f"Cards already shown: {sorted(self._shown)[-30:]}\n\n"
+                f"Earlier context:\n{chr(10).join(self.lines[max(0, start - 12) : start])[-2000:]}\n\n"
+                f"NEW lines:\n{chr(10).join(self.lines[start:end])[-_WINDOW_CHARS:]}"
             )
             raw = await self._complete(system, user, True)
             self._cursor, self._last_run = end, self._clock()
-            cards, actions = parse_insights(raw, self._shown)
-            if cards or actions:
-                await self._emit({"type": "insights", "items": cards, "actions": actions})
+            cards, actions = parse_insights(raw, self._shown, {r.lower() for r in self.rejected} | {d.lower() for d in self.done})
+            changed = actions is not None and actions != self.actions
+            if actions is not None:
+                self.actions = actions
+            if cards or changed or forced:
+                ev: dict = {"type": "insights", "items": cards}
+                if actions is not None:
+                    ev["actions"] = actions
+                await self._emit(ev)
         finally:
             self._busy = False
 
