@@ -102,3 +102,25 @@ def test_small_allowlist_is_advertised_whole(monkeypatch):
         assert td._advertised_names() == set(QUICK_TOOLS)
     finally:
         ALLOWED_TOOLS.reset(tok)
+
+
+def test_stale_session_never_runs_quick_surface_as_full_agent():
+    from types import SimpleNamespace
+
+    from platform_core.server.routes.chat_stream import ensure_quick_session
+
+    fresh = SimpleNamespace(id="new", context=QUICK_CONTEXT)
+    calls = []
+
+    class Store:
+        def get_or_create(self, sid, context=None, project_id=None):
+            calls.append((sid, context, project_id))
+            return fresh
+
+    quick = SimpleNamespace(id="q", context=QUICK_CONTEXT)
+    assert ensure_quick_session(Store(), quick, QUICK_CONTEXT) is quick
+    assert calls == []
+    for ctx in (None, "", "Dispatched from vault file"):
+        stale = SimpleNamespace(id="old", context=ctx)
+        assert ensure_quick_session(Store(), stale, QUICK_CONTEXT) is fresh
+    assert calls[0] == (None, QUICK_CONTEXT, None)

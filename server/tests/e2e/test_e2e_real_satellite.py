@@ -114,7 +114,7 @@ async def test_real_satellite_pairs_runs_terminal_refuses_outside_and_revokes(tm
         async with gw.client(token) as u:
             frames, _ = await stream_chat(u, "rode fora", model="platform-test")
         blob = json.dumps(frames, ensure_ascii=False)
-        assert "fora das pastas liberadas" in blob, blob[:800]
+        assert "path outside the allowed folders" in blob, blob[:800]
         assert not (outside / "leak.txt").exists(), "satellite executed outside the allowed folders"
 
         # 3b) local audit: write-ahead (start) + end for each call, even the refused one
@@ -275,10 +275,10 @@ def test_headless_refuses_to_start_with_a_broken_or_missing_policy(tmp_path: Pat
              "--profile", "autonomous", "--policy", str(policy)],
             capture_output=True, text=True, timeout=30,
         )
-        assert r.returncode == 2 and "--policy inválida" in r.stderr, (policy, r.returncode, r.stderr)
+        assert r.returncode == 2 and "invalid --policy" in r.stderr, (policy, r.returncode, r.stderr)
     r = subprocess.run([str(BIN), "--headless", "--profile", "autonomous", "--data-dir", str(tmp_path / "d")],
                        capture_output=True, text=True, timeout=30)
-    assert r.returncode == 2 and "exige ao menos uma pasta" in r.stderr, r.stderr
+    assert r.returncode == 2 and "requires at least one allowed folder" in r.stderr, r.stderr
 
 
 async def test_real_satellite_pinned_scripts_full_owner_approval_flow(tmp_path: Path):
@@ -362,7 +362,7 @@ async def test_real_satellite_pinned_scripts_full_owner_approval_flow(tmp_path: 
 
         # 5) the agent does not reach the data folder (approvals/audit) through the file tools
         out = await chat("lê as aprovações")
-        assert "fora das pastas liberadas" in out, out[:900]
+        assert "path outside the allowed folders" in out, out[:900]
 
         entries = _audit(data)
         decisions = [(e["phase"], e.get("decision")) for e in entries if e.get("tool") == "terminal"]
@@ -518,7 +518,7 @@ async def test_real_satellite_verifies_gateway_signatures_and_refuses_a_wrong_pi
         async with gw.client(token) as u:
             frames, _ = await stream_chat(u, "rode errado", model="platform-test")
         blob = json.dumps(frames, ensure_ascii=False)
-        assert "comando recusado" in blob and "assinatura" in blob, blob[:800]
+        assert "command refused" in blob and "signature" in blob, blob[:800]
         assert not (allowed / "b.txt").exists(), "executed a command with a non-matching signature"
         refused = [e for e in _audit(data) if e.get("decision") == "refused_signature"]
         assert refused and all(e["phase"] == "end" for e in refused), refused  # never got to 'start'

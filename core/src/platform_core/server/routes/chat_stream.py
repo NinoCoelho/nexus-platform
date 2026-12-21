@@ -37,6 +37,15 @@ from .chat_stream_turn import TurnCtx, make_job_publisher, turn_event_stream
 router = APIRouter()
 
 
+def ensure_quick_session(store, session, quick_context: str):
+    """A stale id (a regular session, or one created before the quick chat existed)
+    must never run as a full agent from the quick surface: start a fresh quick
+    session instead; its id goes back to the client in the stream events."""
+    if session.context == QUICK_CONTEXT:
+        return session
+    return store.get_or_create(None, context=quick_context, project_id=None)
+
+
 @router.post("/chat/stream")
 async def chat_stream_route(
     req: ChatRequest,
@@ -55,6 +64,8 @@ async def chat_stream_route(
     )
     # The quick chat is a property of the session (its context stamp, written at
     # creation): a request can't turn a regular bot session into one, nor leave it.
+    if quick_req:
+        session = ensure_quick_session(store, session, surface_context)
     quick = session.context == QUICK_CONTEXT
     if quick:
         surface = "satellite-quick"
