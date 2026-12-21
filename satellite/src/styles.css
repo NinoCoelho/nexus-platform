@@ -303,3 +303,18 @@ body.win .msg { max-width: 78%; }
 .ins-toggle.on { border-color: var(--accent, #7c6cf0); background: rgba(124,108,240,.2); }
 .ins-art { font-size: 11px; opacity: .8; } .ins-art.pending { opacity: .6; } .ins-art.error { color: #e57373; }
 .cicon.on { color: var(--accent, #7c6cf0); }
+
+/* meeting note window (artifact.html): a readable sticky note */
+body.note-win { margin: 0; background: var(--bg, #15151b); color: var(--fg, #e8e8ee); font: 14px/1.5 "IBM Plex Sans Variable", system-ui, sans-serif; }
+@media (prefers-color-scheme: light) { body.note-win { background: #fff; color: #1b1b22; } }
+#note-head { position: sticky; top: 0; display: flex; flex-direction: column; padding: 28px 18px 8px; background: inherit; border-bottom: 1px solid rgba(128,128,128,.25); z-index: 2; }
+.note-title { font-weight: 600; font-size: 15px; } .note-path { font-size: 11px; opacity: .55; }
+#note-body { padding: 10px 18px 28px; }
+#note-body h1 { font-size: 20px; } #note-body h2 { font-size: 17px; } #note-body h3 { font-size: 15px; }
+#note-body table { border-collapse: collapse; margin: 8px 0; font-size: 13px; }
+#note-body th, #note-body td { border: 1px solid rgba(128,128,128,.35); padding: 4px 8px; text-align: left; vertical-align: top; }
+#note-body pre { background: rgba(128,128,128,.14); padding: 8px 10px; border-radius: 8px; overflow: auto; font-size: 12px; }
+#note-body code { font-family: "IBM Plex Mono", ui-monospace, monospace; }
+#note-body blockquote { margin: 6px 0; padding-left: 10px; border-left: 3px solid rgba(124,108,240,.6); opacity: .85; }
+#note-body pre.mermaid.done { background: none; text-align: center; padding: 0; }
+.ins-open { background: none; border: 0; padding: 0; color: var(--accent, #7c6cf0); text-decoration: underline; cursor: pointer; font: inherit; }

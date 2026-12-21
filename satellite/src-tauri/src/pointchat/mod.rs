@@ -398,7 +398,7 @@ fn spawn_turn(app: &AppHandle, core: Arc<crate::core::Core>, text: String, extra
 }
 
 /// Sends an authenticated request; one 401 triggers a credential refresh and a single retry.
-async fn send_authed(
+pub(crate) async fn send_authed(
     core: &Arc<crate::core::Core>,
     server: &str,
     token: &mut String,
@@ -412,11 +412,11 @@ async fn send_authed(
     build(token).send().await.map_err(|e| e.to_string())
 }
 
-fn http() -> Result<reqwest::Client, String> {
+pub(crate) fn http() -> Result<reqwest::Client, String> {
     reqwest::Client::builder().connect_timeout(Duration::from_secs(15)).build().map_err(|e| e.to_string())
 }
 
-fn server_of(core: &crate::core::Core) -> Result<String, String> {
+pub(crate) fn server_of(core: &crate::core::Core) -> Result<String, String> {
     Ok(core.settings().server.ok_or("not_paired")?.trim_end_matches('/').to_string())
 }
 

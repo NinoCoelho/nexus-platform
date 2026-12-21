@@ -531,7 +531,9 @@ function insightsHtml(): string {
   const cards = i.cards.length
     ? i.cards.map((c) => `<div class="ins-card k-${esc(c.kind)}"><div><b>${esc(c.title)}</b><button type="button" class="ins-x" data-act="ins-dismiss" data-id="${c.id}" title="${esc(t("meeting.ins.dismiss"))}" aria-label="${esc(t("meeting.ins.dismiss"))}">×</button></div><p>${esc(c.body)}</p></div>`).join("")
     : `<p class="ins-wait">${esc(t("meeting.ins.waiting"))}</p>`;
-  const arts = i.arts.map((a) => `<div class="ins-art ${a.state}">${esc(a.label)} — ${esc(a.state === "ready" ? `${t("meeting.ins.art.ready")} ${a.path ?? ""}` : t(a.state === "pending" ? "meeting.ins.art.pending" : "meeting.ins.art.error"))}</div>`).join("");
+  const arts = i.arts.map((a) => a.state === "ready" && a.path
+      ? `<div class="ins-art ready"><button type="button" class="ins-open" data-act="ins-open" data-path="${esc(a.path)}" title="${esc(a.path)}">📄 ${esc(a.label)}</button> <span>${esc(t("meeting.ins.art.open"))}</span></div>`
+      : `<div class="ins-art ${a.state}">${esc(a.label)} — ${esc(t(a.state === "pending" ? "meeting.ins.art.pending" : "meeting.ins.art.error"))}</div>`).join("");
   return `${topic}<div class="ins-cards">${cards}</div>${arts}`;
 }
 
@@ -776,6 +778,7 @@ async function act(name: string, el: HTMLElement): Promise<void> {
     case "ins-dismiss": { const i = state.meeting?.state.insights; if (i) { const c = i.cards.find((x) => x.id === Number(el.dataset.id)); if (c) state.meeting?.dismiss(c.title); i.cards = i.cards.filter((x) => x.id !== Number(el.dataset.id)); paintInsights(); } return; }
     case "ins-act": { const m = state.meeting; const a = m?.state.insights.actions[Number(el.dataset.n)]; if (m && a) { m.runAction("ctx", a.label, a.prompt); m.state.insights.actions = m.state.insights.actions.filter((y) => y !== a); paintInsights(); } return; }
     case "ins-act-x": { const m = state.meeting; const i = m?.state.insights; const x = i?.actions[Number(el.dataset.n)]; if (m && i && x) { m.dismiss(x.label); i.actions = i.actions.filter((y) => y !== x); paintInsights(); } return; }
+    case "ins-open": await call("artifact_open", { path: el.dataset.path }).catch(() => { state.chat.msgs.push({ role: "e", text: t("meeting.ins.art.openFail") }); patchChat(); }); return;
     case "ins-refresh": state.meeting?.refresh(); return;
     case "meeting-mark": state.meeting?.note("mark", ""); state.chat.msgs.push({ role: "t", text: t("meeting.marked") }); patchChat(); return;
     case "voice-automute": {

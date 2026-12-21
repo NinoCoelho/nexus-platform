@@ -10,5 +10,8 @@ export default defineConfig({
   base: "./",
   clearScreen: false,
   server: { port: 1420, strictPort: true },
-  build: { outDir: "dist", target: "es2022", chunkSizeWarningLimit: 800 },
+  build: {
+    outDir: "dist", target: "es2022", chunkSizeWarningLimit: 800,
+    rollupOptions: { input: { main: "index.html", artifact: "artifact.html" } },
+  },
 });

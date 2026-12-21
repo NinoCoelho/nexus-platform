@@ -102,3 +102,16 @@ test("insights: a draft goes pending → ready (with its path) or error", () => 
   assert.deepEqual(s.insights.arts.map((a) => a.state).sort(), ["error", "ready"]);
   assert.equal(s.insights.arts.find((a) => a.state === "ready").path, "meetings/m/artifacts/a.md");
 });
+
+test("note window markdown: escapes HTML, keeps tables, code and mermaid blocks, splits frontmatter", async () => {
+  const { renderMarkdown, splitFrontmatter } = await import("./src/note-md.ts");
+  const { meta, body } = splitFrontmatter("---\ntype: meeting-artifact\ntitle: Glossário\n---\n\n# Oi <script>alert(1)</script>\n");
+  assert.equal(meta.title, "Glossário");
+  const html = renderMarkdown(body + "\n| A | B |\n|---|---|\n| **x** | y |\n\n```mermaid\ngraph TD;A-->B\n```\n\n- um\n- dois\n[link](http://x)");
+  assert.doesNotMatch(html, /<script/);
+  assert.match(html, /&lt;script&gt;/);
+  assert.match(html, /<table>.*<strong>x<\/strong>/s);
+  assert.match(html, /<pre class="mermaid">graph TD;A--&gt;B<\/pre>/);
+  assert.match(html, /<ul>\s*<li>um<\/li>\s*<li>dois<\/li>/);
+  assert.doesNotMatch(html, /href=/); // a note never navigates the window
+});
