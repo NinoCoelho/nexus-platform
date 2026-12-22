@@ -1,6 +1,6 @@
 [package]
 name = "nexus-satellite"
-version = "0.8.0"
+version = "0.8.1"
 description = "Nexus Platform satellite: local tool host (outbound-only bridge)"
 edition = "2021"
 license-file = "../../LICENSE"
