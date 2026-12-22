@@ -7,7 +7,7 @@
       "description": "Demonstração completa da plataforma Nexus: agente, vault, automação e governança em um único passe.",
       "category": "Visão geral",
       "duration_seconds": 81,
-      "youtube_id": null,
+      "youtube_id": "44GWGC7N2ko",
       "file": "nexus-platform-demo.mp4"
     },
     {
@@ -17,7 +17,7 @@
       "description": "Por que o Nexus roda nas SUAS máquinas: arquitetura gateway/satellite/worker e soberania total dos seus dados.",
       "category": "Arquitetura & Soberania",
       "duration_seconds": 132,
-      "youtube_id": null,
+      "youtube_id": "6Pc60oHS8Ew",
       "file": "nexus-demo-1-soberania-arquitetura.mp4"
     },
     {
@@ -27,7 +27,7 @@
       "description": "Sem lock-in: dados em markdown no seu vault, modelos intercambiáveis e tudo portável para onde você quiser.",
       "category": "Arquitetura & Soberania",
       "duration_seconds": 96,
-      "youtube_id": null,
+      "youtube_id": "HRgRQhlWN7s",
       "file": "nexus-demo-2-zero-lock-in.mp4"
     },
     {
@@ -37,7 +37,7 @@
       "description": "Um dia de trabalho com o agente Nexus: da conversa à execução real nas suas máquinas.",
       "category": "Agente em ação",
       "duration_seconds": 57,
-      "youtube_id": null,
+      "youtube_id": "8FtAfitFMpc",
       "file": "nexus-demo-3-um-dia-com-o-agente.mp4"
     },
     {
@@ -47,7 +47,7 @@
       "description": "O Brain aprende com você e sugere ações contextuais antes mesmo de você pedir.",
       "category": "Agente em ação",
       "duration_seconds": 72,
-      "youtube_id": null,
+      "youtube_id": "RM8oDzRJVdo",
       "file": "nexus-demo-4-brain-sugestoes.mp4"
     },
     {
@@ -57,7 +57,7 @@
       "description": "Skills: a memória procedimental do agente — como o Nexus aprende a fazer coisas novas e repete o procedimento.",
       "category": "Agente em ação",
       "duration_seconds": 71,
-      "youtube_id": null,
+      "youtube_id": "fwHuuNEpAlM",
       "file": "nexus-demo-5-skills.mp4"
     },
     {
@@ -67,7 +67,7 @@
       "description": "Governança e administração: usuários, grupos, credenciais da organização, usage e auditoria.",
       "category": "Admin & Segurança",
       "duration_seconds": 84,
-      "youtube_id": null,
+      "youtube_id": "rLzZ_221ugM",
       "file": "nexus-demo-6-governanca-admin.mp4"
     },
     {
@@ -77,7 +77,7 @@
       "description": "Automação no dia a dia: heartbeats, tarefas agendadas e gatilhos rodando sozinhos em segundo plano.",
       "category": "Automação & Apps",
       "duration_seconds": 74,
-      "youtube_id": null,
+      "youtube_id": "ZHMm6DCzUc8",
       "file": "nexus-demo-7-automacao.mp4"
     },
     {
@@ -87,7 +87,7 @@
       "description": "O Nexus além do navegador: satélites nas suas máquinas executando trabalho de verdade.",
       "category": "Em todo lugar",
       "duration_seconds": 89,
-      "youtube_id": null,
+      "youtube_id": "zkZI3c4R0J0",
       "file": "nexus-demo-8-fora-do-navegador.mp4"
     },
     {
@@ -97,7 +97,7 @@
       "description": "Implantação do zero: do VPS ao tailnet, stack completa do Nexus em minutos.",
       "category": "Arquitetura & Soberania",
       "duration_seconds": 90,
-      "youtube_id": null,
+      "youtube_id": "UxI3jyl91_E",
       "file": "nexus-demo-9-implantacao.mp4"
     },
     {
@@ -107,7 +107,7 @@
       "description": "Execução segura: aprovações, modos de agente e o que o agente pode — e não pode — fazer.",
       "category": "Admin & Segurança",
       "duration_seconds": 107,
-      "youtube_id": null,
+      "youtube_id": "K7F2DUSvXm0",
       "file": "nexus-demo-10-execucao-segura.mp4"
     },
     {
@@ -117,7 +117,7 @@
       "description": "Satélites zero-trust: máquinas conectadas sem expor portas, via Tailscale.",
       "category": "Arquitetura & Soberania",
       "duration_seconds": 162,
-      "youtube_id": null,
+      "youtube_id": "U2Qdf3iMBko",
       "file": "nexus-demo-11-satelites-zero-trust.mp4"
     },
     {
@@ -127,7 +127,7 @@
       "description": "O app de iPhone: seu bolso como terminal do agente Nexus.",
       "category": "Em todo lugar",
       "duration_seconds": 131,
-      "youtube_id": null,
+      "youtube_id": "VHC4R3DLfJM",
       "file": "nexus-demo-12-app-iphone.mp4"
     },
     {
@@ -137,7 +137,7 @@
       "description": "A extensão de Chrome: o agente dentro da página, junto com você navegando.",
       "category": "Em todo lugar",
       "duration_seconds": 109,
-      "youtube_id": null,
+      "youtube_id": "7UoqyMVbkl0",
       "file": "nexus-demo-13-extensao-chrome.mp4"
     },
     {
@@ -147,7 +147,7 @@
       "description": "Workflows: DAGs visuais de ferramentas, agentes e aprovações humanas.",
       "category": "Automação & Apps",
       "duration_seconds": 133,
-      "youtube_id": null,
+      "youtube_id": "T1iWvJIPiE8",
       "file": "nexus-demo-14-workflows.mp4"
     },
     {
@@ -157,7 +157,7 @@
       "description": "Plan mode: o agente planeja antes de agir, e você aprova cada fase do plano.",
       "category": "Agente em ação",
       "duration_seconds": 152,
-      "youtube_id": null,
+      "youtube_id": "HVRMETiKIVw",
       "file": "nexus-demo-15-plan-mode.mp4"
     },
     {
@@ -167,7 +167,7 @@
       "description": "Dashboards vivos: KPIs, gráficos e widgets ligados aos seus dados em tempo real.",
       "category": "Automação & Apps",
       "duration_seconds": 139,
-      "youtube_id": null,
+      "youtube_id": "Vn9h-GUTT3E",
       "file": "nexus-demo-16-dashboards.mp4"
     },
     {
@@ -177,7 +177,7 @@
       "description": "Satélite em segundo plano: jobs longos rodando enquanto você faz outra coisa.",
       "category": "Em todo lugar",
       "duration_seconds": 137,
-      "youtube_id": null,
+      "youtube_id": "lWiRdJlN0ug",
       "file": "nexus-demo-17-satelite-segundo-plano.mp4"
     },
     {
@@ -187,7 +187,7 @@
       "description": "De dados a slides: apresentações e decks gerados direto dos seus dashboards.",
       "category": "Automação & Apps",
       "duration_seconds": 126,
-      "youtube_id": null,
+      "youtube_id": "RiOwt0QWLMY",
       "file": "nexus-demo-18-slides-dashboards.mp4"
     },
     {
@@ -207,7 +207,7 @@
       "description": "O administrador desativa a conta, faz o offboarding e entrega os arquivos e o histórico para o colega, com trilha de auditoria.",
       "category": "Admin & Segurança",
       "duration_seconds": 149,
-      "youtube_id": null,
+      "youtube_id": "9FZut6q30dw",
       "file": "nexus-demo-19b-offboarding-handover.mp4"
     },
     {
@@ -217,7 +217,7 @@
       "description": "Conversas, notas e a base de conhecimento do time: o que o agente aprende hoje continua útil amanhã.",
       "category": "Agente em ação",
       "duration_seconds": 132,
-      "youtube_id": null,
+      "youtube_id": "V5rQqdFEAI0",
       "file": "nexus-demo-20-memoria-empresa.mp4"
     },
     {
@@ -227,7 +227,7 @@
       "description": "Um quadro, uma tabela e uma nota: o agente monta um CRM inteiro em arquivos simples que são seus.",
       "category": "Automação & Apps",
       "duration_seconds": 133,
-      "youtube_id": null,
+      "youtube_id": "EIyVBz5S3IA",
       "file": "nexus-demo-21-peca-um-crm.mp4"
     },
     {
@@ -237,7 +237,7 @@
       "description": "Português, espanhol ou inglês: um único bot Master responde na língua em que você escreve.",
       "category": "Agente em ação",
       "duration_seconds": 100,
-      "youtube_id": null,
+      "youtube_id": "o8_PvjZK5-o",
       "file": "nexus-demo-22-master-seu-idioma.mp4"
     },
     {
@@ -247,7 +247,7 @@
       "description": "O humano decide, o agente redige: ao aprovar um lead no quadro, o primeiro rascunho do discurso de vendas aparece pronto.",
       "category": "Automação & Apps",
       "duration_seconds": 141,
-      "youtube_id": null,
+      "youtube_id": "JchoXTaD5d4",
       "file": "nexus-demo-23-aprove-e-receba-discurso.mp4"
     },
     {
@@ -257,7 +257,7 @@
       "description": "Um workflow avalia cada novo sinal de mercado contra o perfil de cliente ideal e coloca os bons no quadro; você decide.",
       "category": "Automação & Apps",
       "duration_seconds": 149,
-      "youtube_id": null,
+      "youtube_id": "bYky99keJ_8",
       "file": "nexus-demo-24-sinais-viram-leads.mp4"
     },
     {
@@ -267,7 +267,7 @@
       "description": "Um painel com números do funil é publicado na web e aberto na aba Dashboards do app iOS do Nexus.",
       "category": "Em todo lugar",
       "duration_seconds": 120,
-      "youtube_id": null,
+      "youtube_id": "IUztaZJJem8",
       "file": "nexus-demo-25-paineis-no-iphone.mp4"
     },
     {
@@ -287,7 +287,7 @@
       "description": "O admin conecta uma API REST uma única vez e libera para um grupo, sem distribuir credenciais.",
       "category": "Admin & Segurança",
       "duration_seconds": 159,
-      "youtube_id": null,
+      "youtube_id": "ABG0lEJfRHQ",
       "file": "nexus-demo-27-conexoes.mp4"
     }
   ]
