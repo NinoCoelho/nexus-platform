@@ -223,6 +223,10 @@ def reset_turn(sid: str) -> None:
     """Called at the start of each turn (all live instances)."""
     for g in list(_GUARDS):
         g.reset_turn(sid or "")
+    # Prompt-injection taint/confirmation never carries over to the next turn.
+    from platform_core.agent.injection_guard import reset_turn as _reset_taint
+
+    _reset_taint(sid)
 
 
 def _sid() -> str:
