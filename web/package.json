@@ -19,8 +19,7 @@
     "test:collab": "node --test src/components/collab/model.test.mjs",
     "test:handover": "node --test src/components/handover/model.test.mjs src/components/handover/adminModel.test.mjs",
     "test:editor": "node --test src/components/workflows/editor/editor.test.mjs",
-    "test:e2e": "bash e2e/run.sh",
-    "sync:videos": "node scripts/sync-videos.mjs"
+    "test:e2e": "bash e2e/run.sh"
   },
   "dependencies": {
     "@fontsource-variable/ibm-plex-sans": "^5.3.1",
