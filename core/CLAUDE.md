@@ -158,6 +158,18 @@ All background scheduling (calendar triggers, dream, user heartbeats in `~/.nexu
 
 Agent-authored skills go through `skills/guard.py` — a regex static scan for credential exfil / destructive shell patterns. Failed guards roll the write back. Skills have a trust tier (`builtin`/`user`/`agent`); bundled skills from top-level `skills/` are seeded to `~/.nexus/skills/` on first run and marked `builtin`.
 
+### Prompt-injection guard (`platform_core/agent/injection_guard.py`, 2026-12)
+
+One `registry.dispatch` wrapper (installed in `_loom_bridge/registry.py::_install_guards`). Contract: `docs/prompt-injection.md`. Rules:
+
+- **Untrusted sources** (`web_search`, `web_scrape`, `http_call`, `browser`, `page`, every MCP tool) get their result wrapped in `<untrusted-NONCE>` and taint the turn **only on success**. A new tool that returns third-party content goes into `UNTRUSTED_SOURCES`.
+- **Gate only state-changing actions.** Risky = `http_call` non-GET/HEAD/OPTIONS, plus the non-`READ_ONLY` actions (per `mode_policy`) of `dashboard_publish_manage`/`workflow_manage`/`site_credentials`. Gating `list`/`get` was a real false positive; unknown actions stay risky.
+- **Exfiltration filter**: after taint, an outbound URL to a host the turn did not read from is refused if it carries query/body/long path, or any credential-like value (even on a seen host). `NEXUS_EXFIL_ALLOW_HOSTS` whitelists.
+- **Taint and confirmation are per session and reset every turn** via `repeat_guard.reset_turn`; a successful `ask_user` releases the gate for the rest of the turn. Unattended turns are refused outright (no one to ask). Do not key the state on anything that survives the turn.
+- `NEXUS_INJECTION_GUARD=enforce|warn|off` (read per call). Web chat drops remote markdown images with a query/fragment (`web/.../safeUrl.ts`).
+- Known traps: the instance-wide state key is `""` when no session id is set (direct registry calls); `web_scrape` default `output_format=text` fails with the installed trafilatura (loom issue, use `markdown`); the image filter does not cover iOS/Chrome panel/satellite.
+- Tests: `core/tests/test_injection_guard.py`; web `safeUrl.test.mjs`. KB: section "prompt injection guard" in `core/skills/nexus/knowledge.md`.
+
 ### HITL (human-in-the-loop)
 
 Two channels on each session:
