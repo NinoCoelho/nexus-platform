@@ -409,7 +409,7 @@ def _latest_version() -> str | None:
     checked_at, cached = _remote_cache
     if cached is not None and time.monotonic() - checked_at < _REMOTE_TTL:
         return cached
-    fetched = _git(root, "fetch", "--tags", "--quiet", "origin")
+    fetched = _git(root, "fetch", "--tags", "--force", "--quiet", "origin")
     if fetched is None:
         return cached  # offline: keep the last known answer, if any
     out = _git(root, "tag", "--list", "v*", "--sort=-v:refname")

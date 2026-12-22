@@ -165,3 +165,19 @@ def test_update_not_offered_for_a_tag_older_than_the_checkout(tmp_path: Path, mo
     monkeypatch.setattr(routes_admin, "_is_downgrade", lambda _tag: True)
     r = client.get("/admin/version", headers=_login(app, "m@x.com"))
     assert r.json()["update_available"] is False
+
+
+def test_latest_version_fetches_tags_with_force(monkeypatch) -> None:
+    """A release tag re-created on origin must replace a stale local one."""
+    calls: list[tuple[str, ...]] = []
+
+    def _fake_git(_root, *args, **_kw):
+        calls.append(args)
+        out = "v0.5.1\nv0.5.0\n" if args[0] == "tag" else ""
+        return SimpleNamespace(returncode=0, stdout=out)
+
+    monkeypatch.setattr(routes_admin, "_git", _fake_git)
+    monkeypatch.setattr(routes_admin, "_remote_cache", (0.0, None))
+    assert routes_admin._latest_version() == "v0.5.1"
+    fetch = next(a for a in calls if a[0] == "fetch")
+    assert "--force" in fetch and "--tags" in fetch
