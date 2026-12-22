@@ -68,3 +68,18 @@ fails when a registered tool, flag or config section is missing from the KB.
 1. Bump `satellite/src-tauri/{Cargo.toml,Cargo.lock,tauri.conf.json}`, commit, tag `satellite-vX.Y.Z`, push (the `satellite-linux` CI publishes the release with the Linux binaries).
 2. Run `satellite/scripts/publish.sh X.Y.Z`: it builds/attaches the Mac DMG and copies everything to `~/.nexus-platform/satellite-dist/`. The gateway only serves what is there — skipping this step makes the Linux one-liner and the Mac card deliver the old version.
 3. Confirm `curl localhost:18900/relay/version` → `latest_app_version` = X.Y.Z.
+
+## Platform release and server update (garoupa)
+
+Every production instance follows **release tags** (`v*`), never `main`.
+
+1. Merge to `main`, then run the `release` workflow (`gh workflow run release.yml -f version=X.Y.Z`). It runs CI, makes a release commit that force-adds `web/dist`, and tags `vX.Y.Z`. No tag, nothing to update.
+2. On each instance click Admin > "Atualizar" (`POST /admin/update`). It starts `nexus-update-<x>.service`, which runs `/usr/local/sbin/nexus-server-update` (a **root-owned copy** of `scripts/server-update.sh`: re-copy it to the host whenever the script changes), checks out the newest tag, `uv sync --frozen`, restarts the unit, health-checks `/healthz`, rolls back on failure. A tag whose parent commit is already in the checkout is skipped (no downgrade).
+3. garoupa instances (all system units, restarted by the update unit via sudoers `/etc/sudoers.d/nexus-update`): **nino** (`nexus-platform`, user `nexus`, 18900, `/home/nexus/nexus-platform`), **opex** (`nexus-platform-opex`, user `nexus-satellite`, 18901, `/var/lib/nexus-satellite/opex/repo`), **dev** (`nexus-platform-dev`, user `nexus-satellite`, 8100 on the tailscale IP, `/var/lib/nexus-satellite/nexus-dev/repo`). Gateway drop-in `update.conf` sets `NEXUS_PLATFORM_UPDATE_COMMAND`. Access: `tailscale ssh root@garoupa`.
+
+Traps:
+- `web/dist` and `chrome/dist` are gitignored, but a tag **tracks `web/dist`** (not `chrome/dist`). `git checkout -f` between a tag and a non-tag commit **deletes** the tracked files: the gateway then returns 404 on `/` while `/healthz` stays 200. Never move a checkout by hand between a tag and a branch commit; if it happens, rebuild: `cd web && npm ci && npm run build`, then restart the unit (the UI is mounted at startup).
+- `chrome/dist` is never in a tag. After a deploy that touches `chrome/`, or if `/downloads/chrome` fails, run `chrome/build.sh` as the instance user (needs node + zip).
+- The old `/usr/local/bin/nexus-update` (origin/main flow) and dev's `start.sh` are legacy; do not use them (a second process on 8100 conflicts with the unit).
+- Check a deploy with `/healthz` **and** `/` (200), not `/healthz` alone.
+
