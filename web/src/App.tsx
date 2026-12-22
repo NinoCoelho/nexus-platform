@@ -21,7 +21,6 @@ import {
   Moon,
   ShieldCheck,
   Sun,
-  Video,
   FolderOpen,
   Library,
   Menu,
@@ -121,7 +120,7 @@ const NAV_KEYS = {
 const SIDEBAR_KEY = "nxp-sidebar-w";
 const COLLAPSED_KEY = "nxp-sidebar-collapsed";
 
-// Public video showcase (#/videos): full screen, no shell/session; the sidebar links to it.
+// Public video showcase (#/videos): full screen, no shell/session, reached by direct link (not in the sidebar).
 const Videos = lazy(() => import("./screens/Videos"));
 const isVideosHash = () => window.location.hash.startsWith("#/videos");
 
@@ -398,11 +397,6 @@ function Shell() {
               {item.id === "collab" && collabUnread > 0 && <span className="nav-badge" aria-label={String(collabUnread)}>{collabUnread}</span>}
             </button>
           ))}
-          {/* Link to the public video showcase (#/videos): leaves the shell, so it is a link, not a view. */}
-          <a className="nav-item" href="#/videos" title={collapsed ? t("videos.title") : undefined}>
-            <Video size={16} />
-            <span>{t("videos.title")}</span>
-          </a>
           {meSafe.role === "master" && (
             <>
               <button
