@@ -8,8 +8,7 @@
 # triggered by the systemd --user timer nexus-updater.timer every 15 min).
 #
 # Flow:
-#   # --force: a release tag that was deleted and re-created on origin must replace the stale local one
-git fetch origin --tags --force --prune
+#   git fetch origin --tags --force --prune
 #   → newest v* tag (git tag --list 'v*' --sort=-v:refname | head -1)
 #   → same as the version in .deployed-version? exit 0 SILENTLY (timer no-op)
 #   → new: checkout -f of the tag → uv sync --frozen → systemctl --user restart
@@ -130,7 +129,8 @@ UV="$(find_uv)" || { log "ERROR: uv not found (PATH, ~/.local/bin/uv, ~/.uv-venv
 [ -d "$REPO/.git" ] || { log "ERROR: $REPO is not a git checkout"; exit 1; }
 cd "$REPO"
 
-git fetch origin --tags --prune
+# --force: a release tag deleted and re-created on origin must replace the stale local one
+git fetch origin --tags --force --prune
 
 tag="$(git tag --list 'v*' --sort=-v:refname | head -1)"
 [ -n "$tag" ] || { log "ERROR: no v* tag on origin — run the release workflow (.github/workflows/release.yml) first"; exit 1; }
