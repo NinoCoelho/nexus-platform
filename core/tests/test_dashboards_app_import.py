@@ -101,6 +101,15 @@ def test_rewrite_leaves_strings_and_columns_alone():
         rewrite_query("SELECT pedidos FROM pedidos", {"pedidos": "N"})
 
 
+def test_rewrite_allows_output_alias_named_like_table():
+    q = "SELECT m, COUNT(*) AS pedidos FROM pedidos GROUP BY m ORDER BY pedidos"
+    assert rewrite_query(q, {"pedidos": "N"}) == "SELECT m, COUNT(*) AS pedidos FROM N GROUP BY m ORDER BY pedidos"
+    sub = "SELECT * FROM (SELECT COUNT(*) AS pedidos FROM pedidos) x"
+    assert rewrite_query(sub, {"pedidos": "N"}) == "SELECT * FROM (SELECT COUNT(*) AS pedidos FROM N) x"
+    with pytest.raises(DashboardError):
+        rewrite_query("SELECT 1 FROM t AS pedidos", {"pedidos": "N"})
+
+
 def test_path_escape_rejected(ctx, tmp_path):
     svc, vault, _ = ctx
     d = svc.create("Painel")

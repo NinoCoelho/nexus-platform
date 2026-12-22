@@ -1108,7 +1108,7 @@ Plan files (`vault_plans/`, `tools/plan_tool.py`): markdown `plans/<yyyy-mm-dd>-
 
 Plan card (`PlanCard.tsx`, `server/routes/plans.py`): `POST /plans/approve-plan` (draft -> approved, no LLM round-trip, the card's Approve/Execute button) and `POST /plans/cancel-plan` (abandons draft/approved). A stalled approved/executing plan shows a "Resume" action on the latest plan card only; it runs a new `mode=execute` turn.
 
-Per-mode model slots: the web stores one model per slot `auto`, `plan`, `execute` (`nxp-chat-model-by-mode` in localStorage). Gateway admin can flag a model "plan default" / "execution default" (`default_plan`/`default_execute` in `routes_models.py`); slots without a saved choice inherit them. `ReasoningPicker.tsx` selects reasoning effort per turn.
+Per-mode model slots: the web stores one model per slot `auto`, `plan`, `execute` (`nxp-chat-model-by-mode` in localStorage). Gateway admin can flag a model "plan default" / "execution default" (`default_plan`/`default_execute` in `routes_models.py`); slots without a saved choice inherit them. `ReasoningPicker.tsx` selects reasoning effort per turn. With reasoning on `auto` (or absent), the Economy strategy makes the gateway request `medium` instead of leaving the model on its own default (which could loop on cheap models); an explicit level, including `off`, always wins, and models without `reasoning_levels` never get the parameter (`_default_reasoning` in `llm_proxy.py`).
 
 Keywords: plan mode, auto mode, execute, mode_guard, mcp_read_only, plan card, approve-plan, cancel-plan, plan tool, vault_plans, model slots, reasoning picker, modo plano, modo auto, aprovar plano, cartão de plano
 
