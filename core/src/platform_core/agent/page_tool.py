@@ -169,6 +169,10 @@ PAGE_TOOL = ToolSpec(
                     "re-run find_element)."
                 ),
             },
+            "name": {
+                "type": "string",
+                "description": "For save_flow / replay: the flow name.",
+            },
             "timeout": {
                 "type": "integer",
                 "description": "Seconds to wait for the browser (5-180, default 90).",
@@ -427,7 +431,10 @@ class PageHandler:
                     {"ok": False, "error": "no find_element snapshot — run find_element first"}
                 )
             try:
-                target = snap["elements"][int(args["ref"]) - 1]
+                idx = int(args["ref"]) - 1
+                if idx < 0:  # refs are 1-based; negatives would wrap around
+                    raise IndexError(idx)
+                target = snap["elements"][idx]
             except (IndexError, TypeError, ValueError):
                 return json.dumps(
                     {"ok": False, "error": f"no element with ref={args['ref']} in the current snapshot"}

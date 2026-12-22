@@ -146,15 +146,10 @@ def test_every_forwarded_param_is_declared_in_the_spec():
     props = set(PAGE_TOOL.parameters["properties"])
     for action, params in _ACTIONS.items():
         if action in {"fill_login", "save_flow", "replay"}:
-            continue  # hidden / see the xfail below
+            continue  # hidden
         assert set(params) <= props, action
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="BUG: save_flow/replay forward `name` but the LLM-facing schema has no "
-    "`name` property (description mentions `save_flow {name}`)",
-)
 def test_flow_name_param_is_declared_in_the_spec():
     assert "name" in PAGE_TOOL.parameters["properties"]
 
@@ -449,11 +444,6 @@ async def test_click_ref_out_of_range(store, handler, ref):
     assert "no element with ref" in out["error"]
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="BUG: ref is 1-based but ref<=0 is not range-checked; ref=0/-1 index "
-    "elements[-1]/[-2] and click the wrong element instead of failing",
-)
 @pytest.mark.parametrize("ref", [0, -1])
 async def test_click_ref_non_positive_is_rejected(store, handler, ref):
     await _find(store, handler, [{"selector": "#a"}, {"selector": "#b"}])
