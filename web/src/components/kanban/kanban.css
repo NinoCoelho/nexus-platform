@@ -71,8 +71,11 @@
 .kbx-botpick-btn { display: flex; align-items: center; gap: var(--space-2); height: 36px; padding: 0 var(--space-2) 0 var(--space-1); border: 1px solid var(--border-strong); background: var(--surface); border-radius: var(--radius-control); color: var(--text); font: inherit; text-align: left; cursor: pointer; }
 .kbx-botpick-btn svg { flex: none; }
 .kbx-botpick-btn > svg:last-child { color: var(--text-muted); }
-.kbx-botpick-btn:hover { border-color: var(--text-muted); }
+.kbx-botpick-btn:hover:not(:disabled) { border-color: var(--text-muted); }
 .kbx-botpick-btn:focus-visible { outline: none; border-color: var(--focus); box-shadow: 0 0 0 2px var(--accent-subtle); }
+.kbx-botpick-btn:disabled { opacity: .5; cursor: default; }
+/* hint "bot exige prompt": colado ao campo do picker, cancelando o gap do form */
+.kbx-field:has(> .kbx-botpick .kbx-botpick-btn:disabled) + .kbx-help { margin-top: calc(var(--space-1) - var(--space-3)); }
 .kbx-botpick-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-sm); }
 .kbx-botpick-scrim { position: fixed; inset: 0; z-index: 55; }
 .kbx-botpick-pop { position: absolute; top: calc(100% + 4px); left: 0; right: 0; z-index: 56; max-height: 260px; overflow-y: auto; display: flex; flex-direction: column; gap: 1px; padding: var(--space-1); background: var(--elevated); border: 1px solid var(--border); border-radius: var(--radius-menu); box-shadow: var(--shadow-2); animation: pop-in var(--motion-overlay) var(--ease-out); }
