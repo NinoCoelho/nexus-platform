@@ -16,6 +16,7 @@
 //! Protocol: see `core/src/platform_core/server/routes/meeting.py`. Listen-only: nothing comes back as audio.
 
 use crate::core::Core;
+use crate::localstt::pipeline::{Emit, Pipeline};
 use crate::sysaudio::{self, SysAudio};
 use crate::voice::{handshake_detail, json_event, ws_url};
 use futures_util::{SinkExt, StreamExt};
@@ -49,6 +50,8 @@ struct Meeting {
     tx: mpsc::Sender<Out>,
     abort: tokio::task::AbortHandle,
     sys: Option<SysAudio>,
+    /// Local transcription: the audio stays on this machine and only `utterance` text goes to the server.
+    local: Option<Arc<Pipeline>>,
 }
 
 // SAFETY: the ScreenCaptureKit stream is only ever started and stopped (never shared across threads concurrently):
@@ -89,6 +92,10 @@ pub struct Started {
     system: bool,
     /// Why it is not (permission, old macOS, unsupported system); empty when `system` is true.
     system_error: String,
+    /// The meeting is transcribed on this computer (no audio leaves it).
+    local: bool,
+    /// Why it is not, when the user asked for it (`model_missing`, `model: …`, `server_old`); empty otherwise.
+    local_error: String,
 }
 
 /// Starts a meeting. `events` gets `{type: ready|transcript|note|error|closed|end, ...}` as JSON. The system audio is
@@ -119,11 +126,47 @@ pub async fn meeting_start(
     let (mut sink, mut stream) = ws.split();
     let (tx, mut rx) = mpsc::channel::<Out>(QUEUE);
     let title: String = title.trim().chars().take(120).collect();
-    sink.send(Message::Text(
-        serde_json::json!({ "type": "start", "sample_rate": sysaudio::RATE, "title": title, "language": "auto" }).to_string().into(),
-    ))
-    .await
-    .map_err(|e| e.to_string())?;
+    // Local transcription when the user turned it on and the model is here; anything else goes to the server as before.
+    let (mut transcriber, mut local_error) = if core.settings().local_stt {
+        let c = core.clone();
+        match tauri::async_runtime::spawn_blocking(move || crate::localstt::load(&c, None)).await.map_err(|e| e.to_string())? {
+            Ok(t) => (Some(t), String::new()),
+            Err(e) => {
+                crate::warn!("meeting: local transcription unavailable: {e}");
+                (None, e)
+            }
+        }
+    } else {
+        (None, String::new())
+    };
+    let mut start = serde_json::json!({ "type": "start", "sample_rate": sysaudio::RATE, "title": title, "language": "auto" });
+    if transcriber.is_some() {
+        start["stt"] = "client".into();
+    }
+    sink.send(Message::Text(start.to_string().into())).await.map_err(|e| e.to_string())?;
+    // The server's `ready` says which mode it accepted (an old server ignores `stt` and wants audio).
+    let ready = match tokio::time::timeout(CONNECT_TIMEOUT, stream.next()).await {
+        Ok(Some(Ok(Message::Text(t)))) => t.to_string(),
+        Ok(Some(Ok(Message::Close(c)))) => {
+            let code = c.map(|c| u16::from(c.code)).unwrap_or(1005);
+            return Err(format!("closed:{}", close_reason(code)));
+        }
+        _ => return Err("no_ready".into()),
+    };
+    if transcriber.is_some() && serde_json::from_str::<serde_json::Value>(&ready).ok().and_then(|v| v["stt"].as_str().map(str::to_string)).as_deref() != Some("client") {
+        transcriber = None;
+        local_error = "server_old".into();
+    }
+    let _ = events.send(InvokeResponseBody::Json(ready));
+    let local = transcriber.map(|t| {
+        let tx = tx.clone();
+        let emit: Emit = Arc::new(move |ch, at, text| {
+            let channel = if ch == CH_SYSTEM { "others" } else { "me" };
+            let frame = serde_json::json!({ "type": "utterance", "channel": channel, "at": (at * 10.0).round() / 10.0, "text": text });
+            let _ = tx.blocking_send(Out::Text(frame.to_string()));
+        });
+        Pipeline::start(t, emit)
+    });
 
     let handle = tauri::async_runtime::spawn(async move {
         loop {
@@ -161,6 +204,10 @@ pub async fn meeting_start(
             if let Some(s) = m.sys {
                 s.stop();
             }
+            if let Some(p) = m.local {
+                crate::info!("meeting: local stt dropped {} utterance(s)", p.dropped());
+                let _ = tauri::async_runtime::spawn_blocking(move || p.finish(Duration::ZERO)).await;
+            }
         }
     });
 
@@ -172,6 +219,7 @@ pub async fn meeting_start(
             system_error = "screen_recording_permission_missing".into();
         } else {
             let tx2 = tx.clone();
+            let pipe = local.clone();
             let acc = Mutex::new(Vec::<u8>::new());
             let started = tauri::async_runtime::spawn_blocking(move || {
                 sysaudio::start(Box::new(move |pcm| {
@@ -179,8 +227,11 @@ pub async fn meeting_start(
                     a.extend_from_slice(&pcm);
                     while a.len() >= SYS_FRAME_BYTES {
                         let frame: Vec<u8> = a.drain(..SYS_FRAME_BYTES).collect();
+                        if let Some(p) = &pipe {
+                            p.feed(CH_SYSTEM, &frame);
+                            SYS_FRAMES.fetch_add(1, Ordering::Relaxed);
                         // a full queue = the socket is behind: drop (live beats complete)
-                        if tx2.try_send(Out::Audio(framed(CH_SYSTEM, &frame))).is_ok() {
+                        } else if tx2.try_send(Out::Audio(framed(CH_SYSTEM, &frame))).is_ok() {
                             SYS_FRAMES.fetch_add(1, Ordering::Relaxed);
                         }
                     }
@@ -198,8 +249,9 @@ pub async fn meeting_start(
         }
     }
     let system = sys.is_some();
-    *meeting() = Some(Meeting { tx, abort: handle.inner().abort_handle(), sys });
-    Ok(Started { system, system_error })
+    let is_local = local.is_some();
+    *meeting() = Some(Meeting { tx, abort: handle.inner().abort_handle(), sys, local });
+    Ok(Started { system, system_error, local: is_local, local_error })
 }
 
 /// One microphone frame (raw PCM16 mono 16 kHz) as the request body.
@@ -210,7 +262,10 @@ pub fn meeting_push(request: Request<'_>) -> Result<(), String> {
         return Err("bad_frame".into());
     }
     if let Some(m) = meeting().as_ref() {
-        if m.tx.try_send(Out::Audio(framed(CH_MIC, bytes))).is_ok() {
+        if let Some(p) = &m.local {
+            p.feed(CH_MIC, bytes);
+            MIC_FRAMES.fetch_add(1, Ordering::Relaxed);
+        } else if m.tx.try_send(Out::Audio(framed(CH_MIC, bytes))).is_ok() {
             MIC_FRAMES.fetch_add(1, Ordering::Relaxed);
         }
     }
@@ -268,7 +323,17 @@ pub fn meeting_stop() {
         if let Some(s) = m.sys.take() {
             s.stop();
         }
-        let _ = m.tx.try_send(Out::Text(serde_json::json!({ "type": "stop" }).to_string()));
+        let stop = Out::Text(serde_json::json!({ "type": "stop" }).to_string());
+        if let Some(p) = m.local.clone() {
+            // what is still being transcribed is sent first; only then does the server get `stop`
+            let tx = m.tx.clone();
+            tauri::async_runtime::spawn(async move {
+                let _ = tauri::async_runtime::spawn_blocking(move || p.finish(Duration::from_secs(30))).await;
+                let _ = tx.send(stop).await;
+            });
+        } else {
+            let _ = m.tx.try_send(stop);
+        }
         let abort = m.abort.clone();
         // The server drains and files the transcript, then writes the final report (a minute or two for a long meeting); a hung socket must not outlive that.
         tauri::async_runtime::spawn(async move {

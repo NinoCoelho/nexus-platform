@@ -72,6 +72,7 @@ if [ "$MAC" -eq 1 ]; then
     fi
     if [ -n "${APPLE_SIGNING_IDENTITY:-}" ]; then say "signing with: $APPLE_SIGNING_IDENTITY"
     else say "WARNING: no signing identity — macOS will ask for Accessibility/Screen Recording again on every version"; fi
+    command -v cmake >/dev/null || { echo "cmake is required (whisper.cpp for local meeting transcription): brew install cmake" >&2; exit 1; }
     say "building the Mac .app"
     (cd satellite && cargo tauri build --bundles app)
     DMG="$(bash satellite/scripts/make_dmg.sh)"

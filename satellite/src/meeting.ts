@@ -27,6 +27,8 @@ export interface MeetingState {
   since: number | null;
   /** system audio (the other participants) is being captured, not just the microphone */
   system: boolean;
+  /** transcribed on this computer (the audio never leaves it) */
+  local: boolean;
   folder: string;
   msgs: MeetingMsg[];
   /** every transcribed sentence so far ("Você: …"), and how many of them the agent has already been given */
@@ -34,7 +36,7 @@ export interface MeetingState {
   sent: number;
 }
 
-export const newMeeting = (): MeetingState => ({ phase: "idle", since: null, system: false, folder: "", msgs: [], lines: [], sent: 0, insights: newInsights() });
+export const newMeeting = (): MeetingState => ({ phase: "idle", since: null, system: false, local: false, folder: "", msgs: [], lines: [], sent: 0, insights: newInsights() });
 
 export interface MeetingEvent {
   type: string;

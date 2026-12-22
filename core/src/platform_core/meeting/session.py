@@ -26,16 +26,19 @@ Stt = Callable[[bytes, int], Awaitable[str]]
 Emit = Callable[[dict], Awaitable[None]]
 
 CHANNELS = ("me", "others")
+_MAX_TEXT = 4000
 _MAX_BACKLOG = 24  # utterances waiting for STT; past this the oldest are dropped (live beats complete)
 # Whisper invents these on near-silence; a meeting log full of them is worse than a gap.
 _JUNK = {"", ".", "...", "obrigado.", "obrigada.", "thank you.", "thanks for watching!", "legendas pela comunidade amara.org"}
 
 
 class MeetingSession:
-    def __init__(self, rate: int, stt: Stt, transcript: TranscriptFile, emit: Emit) -> None:
+    def __init__(self, rate: int, stt: Stt, transcript: TranscriptFile, emit: Emit, client_stt: bool = False) -> None:
         self.rate = rate
         self._stt, self._tf, self._emit = stt, transcript, emit
-        self._vad = {c: EnergyVad(sample_rate=rate, hangover_ms=700, max_utterance_ms=25000) for c in CHANNELS}
+        # client_stt: the satellite transcribes on the user's machine and sends text; no audio, no VAD here
+        self.client_stt = client_stt
+        self._vad = {} if client_stt else {c: EnergyVad(sample_rate=rate, hangover_ms=700, max_utterance_ms=25000) for c in CHANNELS}
         self._queue: asyncio.Queue[tuple[str, bytes, float] | None] = asyncio.Queue()
         self._t0 = time.monotonic()
         self._worker: asyncio.Task | None = None
@@ -81,10 +84,16 @@ class MeetingSession:
                 log.warning("[meeting] stt failed: %s", exc)
                 await self._emit({"type": "error", "text": "stt"})
                 continue
-            if text.lower() in _JUNK:
-                continue
-            who = self._tf.say(channel, text, at)
-            await self._emit({"type": "transcript", "channel": channel, "speaker": who, "text": text, "at": round(at, 1)})
+            await self.say(channel, text, at)
+
+    async def say(self, channel: str, text: str, at: float) -> None:
+        """Files one finished utterance (from our own STT or, in client_stt mode, from the satellite's)."""
+        text = (text or "").strip()[:_MAX_TEXT]
+        if channel not in CHANNELS or text.lower() in _JUNK:
+            return
+        at = min(max(0.0, float(at)), self.elapsed() + 5.0)
+        who = self._tf.say(channel, text, at)
+        await self._emit({"type": "transcript", "channel": channel, "speaker": who, "text": text, "at": round(at, 1)})
 
     async def close(self) -> None:
         """Drains what is already captured (the user pressed stop, not 'discard'), then files the transcript."""

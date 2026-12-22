@@ -29,16 +29,29 @@
 #     .github/workflows/release.yml), never an asset.
 #
 # Timestamped log: ~/nexus-platform/.update.log (and stdout → journald).
-# Overrides via environment variables: NEXUS_REPO, NEXUS_HEALTH_URL, NEXUS_UNIT,
-# NEXUS_HEALTH_WAIT, XDG_RUNTIME_DIR.
+# Overrides via environment variables: NEXUS_REPO, NEXUS_HEALTH_URL, NEXUS_UNIT, NEXUS_UNITS
+# (space-separated), NEXUS_UNIT_SCOPE (user|system), NEXUS_SYNC_EXTRAS, NEXUS_HEALTH_WAIT,
+# XDG_RUNTIME_DIR.
 
 set -eu
+
+# `git checkout` rewrites this very file mid-run; bash reads scripts incrementally, so run a
+# private copy (the rest of the flow must not change underneath the interpreter).
+if [ -z "${NEXUS_UPDATE_REEXEC:-}" ]; then
+  _self="$(mktemp)"
+  cp "$0" "$_self"
+  NEXUS_UPDATE_REEXEC=1 exec bash "$_self" "$@"
+fi
 
 REPO="${NEXUS_REPO:-$HOME/nexus-platform}"            # platform checkout on the server
 VERSION_FILE="$REPO/.deployed-version"                # version in production
 LOG_FILE="$REPO/.update.log"
 HEALTH_URL="${NEXUS_HEALTH_URL:-http://127.0.0.1:18900/health}"
 UNIT="${NEXUS_UNIT:-nexus-platform}"
+# Every unit restarted on deploy (space-separated), e.g. "nexus-platform nexus-platform-opex".
+UNITS="${NEXUS_UNITS:-$UNIT}"
+# user (Oracle: systemctl --user) | system (garoupa: system units; root, or sudo -n)
+UNIT_SCOPE="${NEXUS_UNIT_SCOPE:-user}"
 WAIT_SECS="${NEXUS_HEALTH_WAIT:-90}"                  # total health-check window
 # systemctl --user without an open loginctl session needs the uid runtime dir (opc = 1000 → /run/user/1000)
 export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
@@ -76,16 +89,38 @@ health_wait() {
   curl -fsS -m 5 "$HEALTH_URL" >/dev/null 2>&1
 }
 
-# Deploy a ref (v* tag or sha): checkout -f + uv sync --frozen + restart
-# of the unit. Does NOT do a health check or rollback — the caller decides.
-deploy_ref() {
+# Restart every configured unit in the configured scope.
+restart_units() {
+  local u
+  for u in $UNITS; do
+    case "$UNIT_SCOPE" in
+      system)
+        if [ "$(id -u)" -eq 0 ]; then systemctl restart "$u"; else sudo -n systemctl restart "$u"; fi ;;
+      *) systemctl --user restart "$u" ;;
+    esac || return 1
+  done
+}
+
+# Extras to sync for a ref. Default: `--extra tts` (piper-tts, GPL-3.0, optional) — but
+# only when that ref actually defines it (older tags do not, and uv errors out).
+# Override with NEXUS_SYNC_EXTRAS (empty = none).
+sync_extras() {
   local ref="$1"
+  if [ "${NEXUS_SYNC_EXTRAS+set}" = set ]; then printf '%s' "$NEXUS_SYNC_EXTRAS"; return 0; fi
+  if git show "$ref:core/pyproject.toml" 2>/dev/null | grep -qE '^tts[[:space:]]*='; then
+    printf '%s' "--extra tts"
+  fi
+}
+
+# Deploy a ref (v* tag or sha): checkout -f + uv sync --frozen + restart
+# of the units. Does NOT do a health check or rollback — the caller decides.
+deploy_ref() {
+  local ref="$1" extras
   git checkout -f "$ref"
-  # TTS (piper-tts, GPL-3.0) is an optional extra; keep it on this server by default.
-  # Opt out with NEXUS_SYNC_EXTRAS="" (empty) or choose other extras via the variable.
+  extras="$(sync_extras "$ref")"
   # shellcheck disable=SC2086
-  ( cd "$REPO" && "$UV" sync --frozen ${NEXUS_SYNC_EXTRAS---extra tts} )
-  systemctl --user restart "$UNIT"
+  ( cd "$REPO" && "$UV" sync --frozen $extras )
+  restart_units
 }
 
 # ── flow ────────────────────────────────────────────────────────────────────
@@ -107,6 +142,14 @@ if [ "$atual" = "$nova" ]; then
   exit 0
 fi
 
+# Never downgrade: a release tag is cut from a commit; if that commit's parent is already
+# contained in the running checkout (e.g. a host deployed from a newer main), the tag is older.
+if git rev-parse --verify --quiet "$tag^{commit}^" >/dev/null \
+   && git merge-base --is-ancestor "$tag^{commit}^" HEAD 2>/dev/null; then
+  log "skip $tag: the current checkout ($(git rev-parse --short HEAD)) already contains it — release a newer tag (workflow release.yml)"
+  exit 0
+fi
+
 # Previous ref for rollback: the recorded version (tag v<current>); with no record
 # (first deploy), goes back to the current checkout HEAD.
 if [ -n "$atual" ]; then
@@ -115,6 +158,7 @@ else
   ref_anterior="$(git rev-parse HEAD)"
 fi
 
+git branch -f "deploy/$(git rev-parse --short HEAD)-$(date +%F)" HEAD 2>/dev/null || true
 log "deploying $tag (recorded version: ${atual:-<none>}; rollback to $ref_anterior if health fails)"
 
 if ! deploy_ref "$tag"; then
