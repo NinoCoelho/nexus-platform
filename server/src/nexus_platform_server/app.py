@@ -38,6 +38,7 @@ from .routes_settings import router as settings_router
 from .routes_quota import router as quota_router
 from .routes_socket import admin_router as socket_admin_router
 from .enterprise import Enterprise
+from .m365_poller import M365Poller
 from .routes_identity import router as identity_admin_router
 from .routes_kb import router as kb_router
 from .routes_m365 import router as m365_router
@@ -132,6 +133,17 @@ def create_app(config: PlatformConfig | None = None) -> FastAPI:
         return int(resp.status_code)
 
     relay_hub.set_hook_forwarder(_forward_hook)
+
+    async def _deliver_m365(user_id: str, body: dict[str, Any]) -> int:
+        """Poller → owner's worker (``/workflows/events/m365``). Never wakes an offboarded one."""
+        try:
+            handle = await supervisor.ensure(user_id)
+        except OffboardedUserError:
+            return 403
+        resp = await handle.client.post("/workflows/events/m365", json=body, timeout=15.0)
+        return int(resp.status_code)
+
+    m365_poller = M365Poller(enterprise, _deliver_m365)
     upstream_client = httpx.AsyncClient(timeout=httpx.Timeout(600.0))
 
     @asynccontextmanager
@@ -153,9 +165,11 @@ def create_app(config: PlatformConfig | None = None) -> FastAPI:
                         await terminal_sandbox.sweep()
 
             sweep_task = asyncio.create_task(_terminal_sweep())
+        poll_task = asyncio.create_task(m365_poller.run_forever())
         try:
             yield
         finally:
+            poll_task.cancel()
             if sweep_task is not None:
                 sweep_task.cancel()
             if terminal_sandbox is not None:

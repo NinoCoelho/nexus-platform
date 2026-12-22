@@ -113,6 +113,7 @@ def start_workflows(app: Any, agent: Any, sessions: Any) -> WorkflowService | No
         app.state.workflow_service = svc
         agent._handlers.workflow_service_getter = get_service
 
+        _connect_m365_declaration(svc)
         _connect_kanban(svc)
         app.state.workflow_vault_task = _connect_vault(svc)
         try:
@@ -148,6 +149,46 @@ async def _notify_gate(sessions: Any, info: dict[str, Any]) -> None:
             await push_apns.fan_out_apns(store=sessions, session_id="__workflows__", request_data=data)
     except Exception:  # noqa: BLE001 — push is best-effort
         log.warning("workflow gate push failed", exc_info=True)
+
+
+def _connect_m365_declaration(svc: WorkflowService) -> None:
+    """Tell the gateway which Microsoft 365 events our enabled workflows need, so its
+    poller only watches mailboxes/calendars somebody asked for. Best-effort: the gateway
+    keeps the last declaration, and it re-checks the real state on every poll."""
+    import os
+
+    import httpx
+
+    base = os.environ.get("NEXUS_PLATFORM_GATEWAY_URL", "").strip().rstrip("/")
+    token = os.environ.get("NEXUS_INSTANCE_TOKEN", "").strip()
+    if not (base and token and os.environ.get("NEXUS_PLATFORM_M365") == "1"):
+        return
+    state: dict[str, Any] = {"task": None, "again": False}
+
+    async def push() -> None:
+        while True:
+            state["again"] = False
+            try:
+                async with httpx.AsyncClient(timeout=10.0) as http:
+                    await http.put(f"{base}/internal/m365/triggers",
+                                   json={"wants": svc.m365_wants()},
+                                   headers={"Authorization": f"Bearer {token}"})
+            except Exception:  # noqa: BLE001 — the next change or restart declares again
+                log.warning("m365 trigger declaration not delivered", exc_info=True)
+            if not state["again"]:
+                state["task"] = None
+                return
+
+    def declare() -> None:
+        state["again"] = True  # coalesce bursts of saves into one more push
+        if state["task"] is None:
+            try:
+                state["task"] = asyncio.get_running_loop().create_task(push())
+            except RuntimeError:
+                state["task"] = None
+
+    svc.on_triggers_changed = declare
+    declare()
 
 
 def _connect_kanban(svc: WorkflowService) -> None:

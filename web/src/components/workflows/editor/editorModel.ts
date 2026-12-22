@@ -139,7 +139,7 @@ export function renameStageClean(doc: WfDoc, from: string, to: string): WfDoc | 
 
 export const TRIGGER_DEFAULTS: Record<string, Record<string, unknown>> = {
   manual: {}, api: {}, webhook: {}, cron: { schedule: "0 9 * * *" }, kanban: { event: "moved" },
-  vault: { path: "inbox/*.md" }, flow: { workflow: "", on: "any" }, hook: { hook: "" }, satellite: { sensor: "", state: "fired" },
+  vault: { path: "inbox/*.md" }, flow: { workflow: "", on: "any" }, hook: { hook: "" }, satellite: { sensor: "", state: "fired" }, m365: { event: "mail.received" },
 };
 
 export function addTrigger(doc: WfDoc, type: string): WfDoc {
@@ -204,6 +204,9 @@ export function triggerSummary(t: { type: string; [k: string]: unknown }): strin
     case "flow": return [v("workflow"), v("on")].filter(Boolean).join(" · ");
     case "hook": return v("hook");
     case "satellite": return [v("sensor"), v("device"), v("state")].filter(Boolean).join(" · ");
+    case "m365": return t.event === "calendar.upcoming"
+      ? [v("event"), `${t.minutes_before ?? 10} min`].join(" · ")
+      : [v("event"), v("from") && `from ${v("from")}`, v("subject") && `subject ${v("subject")}`, v("importance")].filter(Boolean).join(" · ");
     default: return "";
   }
 }

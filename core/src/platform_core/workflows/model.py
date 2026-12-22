@@ -23,10 +23,12 @@ from .expr import ExprError, compile_expr, referenced_outputs
 STAGE_TYPES = {"tool", "agent", "gate", "branch", "wait", "subflow", "mcp_tool"}
 # Only triggers that actually fire. Accepting a type that nothing dispatches
 # would let a workflow validate, activate and then silently never run.
-TRIGGER_TYPES = {"manual", "api", "cron", "webhook", "kanban", "vault", "flow", "hook", "satellite"}
+TRIGGER_TYPES = {"manual", "api", "cron", "webhook", "kanban", "vault", "flow", "hook", "satellite", "m365"}
 PLANNED_TRIGGER_TYPES = {"calendar", "channel", "mcp"}
 SENSOR_HOOK_PREFIX = "sensor-"  # reserved for satellite sensors; plain `hook` triggers cannot use it
 KANBAN_EVENTS = {"created", "moved", "failed", "done"}
+M365_EVENTS = {"mail.received", "calendar.upcoming"}
+M365_MAX_MINUTES_BEFORE = 1440
 _ID_RE = re.compile(r"^[a-z][a-z0-9_-]{0,63}$")
 
 
@@ -180,6 +182,22 @@ def _ancestors(wf: Workflow, sid: str) -> set[str]:
     return seen
 
 
+def m365_config_error(cfg: dict[str, Any]) -> str | None:
+    """Shape check of an ``m365`` trigger's filters (events are matched in ``triggers.py``)."""
+    for key in ("from", "subject", "importance"):
+        if key in cfg and not isinstance(cfg[key], str):
+            return f"m365 trigger '{key}' must be a string"
+    if "has_attachments" in cfg and not isinstance(cfg["has_attachments"], bool):
+        return "m365 trigger 'has_attachments' must be true or false"
+    if cfg.get("importance") not in (None, "low", "normal", "high"):
+        return "m365 trigger 'importance' must be low, normal or high"
+    if cfg["event"] == "calendar.upcoming":
+        mb = cfg.get("minutes_before", 10)
+        if isinstance(mb, bool) or not isinstance(mb, int) or not 1 <= mb <= M365_MAX_MINUTES_BEFORE:
+            return f"m365 trigger 'minutes_before' must be an integer 1..{M365_MAX_MINUTES_BEFORE}"
+    return None
+
+
 def validate(wf: Workflow) -> list[str]:
     """Static checks (the ``dry_run``): ids, types, refs, cycles, expressions."""
     errs: list[str] = []
@@ -264,6 +282,10 @@ def validate(wf: Workflow) -> list[str]:
             errs.append("satellite trigger needs 'sensor' (the sensor name defined on the satellite)")
         elif t.type == "satellite" and t.config.get("state", "fired") not in ("fired", "cleared", "any"):
             errs.append("satellite trigger 'state' must be fired, cleared or any")
+        elif t.type == "m365" and t.config.get("event") not in M365_EVENTS:
+            errs.append(f"m365 trigger needs 'event': one of {sorted(M365_EVENTS)}")
+        elif t.type == "m365" and (msg := m365_config_error(t.config)):
+            errs.append(msg)
         elif t.type == "cron" and not t.config.get("schedule"):
             errs.append("cron trigger needs 'schedule'")
     if not errs and topo_order(wf) is None:

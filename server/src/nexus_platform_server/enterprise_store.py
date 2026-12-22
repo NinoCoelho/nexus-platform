@@ -68,6 +68,13 @@ CREATE TABLE IF NOT EXISTS m365_states(
   state TEXT PRIMARY KEY, user_id TEXT NOT NULL, verifier TEXT NOT NULL,
   redirect_uri TEXT NOT NULL, created_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS m365_wants(
+  user_id TEXT PRIMARY KEY, wants_json TEXT NOT NULL DEFAULT '[]', updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS m365_poll(
+  user_id TEXT NOT NULL, resource TEXT NOT NULL, cursor_json TEXT NOT NULL DEFAULT '{}',
+  updated_at TEXT NOT NULL, PRIMARY KEY(user_id, resource)
+);
 CREATE TABLE IF NOT EXISTS sp_drives(
   drive_id TEXT PRIMARY KEY, slug TEXT UNIQUE NOT NULL, site TEXT NOT NULL,
   library TEXT NOT NULL, delta_link TEXT NOT NULL DEFAULT '',
@@ -166,7 +173,55 @@ class EnterpriseStore:
     def m365_get_token(self, user_id: str) -> dict[str, Any] | None:
         return self._one("SELECT * FROM m365_tokens WHERE user_id=?", (user_id,))
 
+    # workflow-trigger polling (what the user's workflows want + per-resource cursors) -----
+    def m365_set_wants(self, user_id: str, wants: list[dict[str, Any]]) -> None:
+        if not wants:
+            self.m365_clear_polling(user_id)
+            return
+        self._exec(
+            "INSERT INTO m365_wants(user_id,wants_json,updated_at) VALUES(?,?,?)"
+            " ON CONFLICT(user_id) DO UPDATE SET wants_json=excluded.wants_json, updated_at=excluded.updated_at",
+            (user_id, json.dumps(wants), _iso()),
+        )
+
+    def m365_list_wants(self) -> list[tuple[str, list[dict[str, Any]]]]:
+        out: list[tuple[str, list[dict[str, Any]]]] = []
+        for r in self._all("SELECT user_id, wants_json FROM m365_wants ORDER BY user_id"):
+            try:
+                w = json.loads(r["wants_json"])
+            except ValueError:
+                continue
+            if isinstance(w, list) and w:
+                out.append((str(r["user_id"]), [x for x in w if isinstance(x, dict)]))
+        return out
+
+    def m365_get_cursor(self, user_id: str, resource: str) -> dict[str, Any] | None:
+        r = self._one("SELECT cursor_json FROM m365_poll WHERE user_id=? AND resource=?", (user_id, resource))
+        if not r:
+            return None
+        try:
+            c = json.loads(r["cursor_json"])
+        except ValueError:
+            return None
+        return c if isinstance(c, dict) else None
+
+    def m365_put_cursor(self, user_id: str, resource: str, cursor: dict[str, Any]) -> None:
+        self._exec(
+            "INSERT INTO m365_poll(user_id,resource,cursor_json,updated_at) VALUES(?,?,?,?)"
+            " ON CONFLICT(user_id,resource) DO UPDATE SET cursor_json=excluded.cursor_json,"
+            " updated_at=excluded.updated_at",
+            (user_id, resource, json.dumps(cursor), _iso()),
+        )
+
+    def m365_clear_polling(self, user_id: str) -> None:
+        """No workflow wants anything (or the account stopped being usable): forget the
+        cursors too, so a later re-enable starts from "now" instead of replaying old mail."""
+        self._exec("DELETE FROM m365_wants WHERE user_id=?", (user_id,))
+        self._exec("DELETE FROM m365_poll WHERE user_id=?", (user_id,))
+
     def m365_delete_token(self, user_id: str) -> bool:
+        # cursors go with the token: after a reconnect the poller restarts from "now"
+        self._exec("DELETE FROM m365_poll WHERE user_id=?", (user_id,))
         return self._exec("DELETE FROM m365_tokens WHERE user_id=?", (user_id,)) > 0
 
     # oidc state / handoff ----------------------------------------------------
@@ -280,6 +335,7 @@ class EnterpriseStore:
         if status != "active":
             # a long-lived refresh token must not outlive the account being usable
             self.m365_delete_token(user_id)
+            self.m365_clear_polling(user_id)
 
     # group map -----------------------------------------------------------
     def list_group_map(self) -> list[dict[str, Any]]:

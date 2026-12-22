@@ -84,6 +84,11 @@ export function TriggerDrawer({ doc, index, workflowId, triggerCatalog, all, web
   if (!trig || !def) return null;
   const set = (v: Record<string, unknown>) => onChange(setTrigger(doc, index, { type: trig.type, ...v }));
   const { type: _t, ...config } = trig;
+  // m365: show only the filters of the chosen event (and drop the other event's keys on switch)
+  const m365Keys = type === "m365" ? (config.event === "calendar.upcoming" ? ["event", "minutes_before"] : ["event", "from", "subject", "importance", "has_attachments"]) : null;
+  const schemaProps = def.config_schema.properties ?? {};
+  const formSchema = m365Keys ? { ...def.config_schema, properties: Object.fromEntries(Object.entries(schemaProps).filter(([k]) => m365Keys.includes(k))) } : def.config_schema;
+  const setForm = (v: Record<string, unknown>) => set(m365Keys ? Object.fromEntries(Object.entries(v).filter(([k]) => !(k in schemaProps) || m365Keys.includes(k))) : v);
 
   const sensorOptions = sensorChoices(devices, trig.device ? String(trig.device) : "");
 
@@ -148,6 +153,8 @@ export function TriggerDrawer({ doc, index, workflowId, triggerCatalog, all, web
     );
   } else if (type === "satellite") {
     extra = <p className="help">{t("workflows.ed.trig.sensorNote")}</p>;
+  } else if (type === "m365") {
+    extra = <p className="help">{t("workflows.ed.trig.m365Note")}</p>;
   } else if (type === "api" || type === "manual") {
     extra = <p className="help">{type === "api" ? t("workflows.ed.trig.apiNote", { id: workflowId }) : t("workflows.ed.trig.manualNote")}</p>;
   }
@@ -156,11 +163,11 @@ export function TriggerDrawer({ doc, index, workflowId, triggerCatalog, all, web
     <Drawer open modeless title={def.label} onClose={onClose} width={400}
       footer={<Button variant="destructive" size="compact" onClick={() => onRemove(index)}>{t("workflows.ed.trig.remove")}</Button>}>
       <p className="help">{def.description}</p>
-      <SchemaForm schema={def.config_schema} value={config} onChange={set} widgets={widgets} />
+      <SchemaForm schema={formSchema} value={config} onChange={setForm} widgets={widgets} />
       {extra}
       {events.length > 0 && (
         <div className="field"><span className="label">{t("workflows.ed.trig.available")}</span>
-          <ul className="trig-fields">{events.map(([k, ty]) => <li key={k}><code>{(type && ["kanban", "vault", "flow", "hook", "satellite"].includes(type) ? "trigger.event." : "trigger.") + k}</code> <small>{ty}</small></li>)}</ul></div>
+          <ul className="trig-fields">{events.map(([k, ty]) => <li key={k}><code>{(type && ["kanban", "vault", "flow", "hook", "satellite", "m365"].includes(type) ? "trigger.event." : "trigger.") + k}</code> <small>{ty}</small></li>)}</ul></div>
       )}
     </Drawer>
   );

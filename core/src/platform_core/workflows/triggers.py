@@ -19,6 +19,7 @@ from .model import Trigger
 
 VAULT_EVENT = "vault.changed"
 HOOK_EVENT = "hook.received"
+M365_EVENT = "m365.event"
 FLOW_EVENTS = ("flow.completed", "flow.failed")
 
 
@@ -66,6 +67,20 @@ def matches(trigger: Trigger, kind: str, payload: dict[str, Any]) -> bool:
             return False
         dev = cfg.get("device")
         return not dev or payload.get("source") == f"satellite:{dev}"
+    if trigger.type == "m365":
+        if kind != M365_EVENT or payload.get("event") != cfg.get("event"):
+            return False
+        if payload["event"] == "calendar.upcoming":
+            return int(payload.get("minutes_before", -1)) == int(cfg.get("minutes_before", 10))
+        sender = str(payload.get("from_address", "")).casefold()
+        if cfg.get("from") and not fnmatchcase(sender, str(cfg["from"]).casefold()):
+            return False
+        if cfg.get("subject") and not fnmatchcase(str(payload.get("subject", "")).casefold(),
+                                                   str(cfg["subject"]).casefold()):
+            return False
+        if cfg.get("importance") and payload.get("importance") != cfg["importance"]:
+            return False
+        return not ("has_attachments" in cfg and bool(payload.get("has_attachments")) != cfg["has_attachments"])
     if trigger.type == "flow":
         if kind not in FLOW_EVENTS or payload.get("workflow") != cfg.get("workflow"):
             return False

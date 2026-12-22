@@ -243,3 +243,18 @@ async def test_run_status_exposes_the_trigger_data(ctx):
     trig = c.get(f"/workflows/runs/{rid}").json()["trigger"]
     assert trig["event"] == {"title": "Hi"} and trig["input"] == {"q": 1}
     assert "depth" not in trig and "test" not in trig
+
+
+def test_m365_event_route_accepts_dedupes_and_validates(ctx):
+    c, allowed, svc = ctx
+    body = {"event": "mail.received", "idempotency_key": "mail:" + "a" * 40, "payload": {"subject": "Hi"}}
+    r = c.post("/workflows/events/m365", json=body)
+    assert r.status_code == 202 and r.json()["duplicate"] is False
+    assert c.post("/workflows/events/m365", json=body).json()["duplicate"] is True
+    ev = svc.store.pending_events()
+    assert len(ev) == 1 and ev[0]["kind"] == "m365.event" and ev[0]["payload"]["event"] == "mail.received"
+    for bad in ({**body, "event": "drive.changed"}, {**body, "idempotency_key": "no spaces allowed"},
+                {**body, "idempotency_key": "x" * 300}):
+        assert c.post("/workflows/events/m365", json=bad).status_code == 422
+    big = {**body, "idempotency_key": "mail:big", "payload": {"subject": "x" * 20000}}
+    assert c.post("/workflows/events/m365", json=big).status_code == 413

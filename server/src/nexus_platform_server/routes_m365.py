@@ -194,6 +194,51 @@ async def check_m365(request: Request) -> dict[str, Any]:
 # --- worker (ephemeral instance token) -------------------------------------------
 
 
+_WANT_EVENTS = {"mail.received", "calendar.upcoming"}
+_MAX_WANTS = 32
+
+
+@router.put("/internal/m365/triggers")
+async def internal_m365_triggers(request: Request) -> JSONResponse:
+    """The worker declares which Microsoft 365 events its enabled workflows need, so the
+    poller only watches those users. Declaration only: the real checks (connector on,
+    account active, flags, token) are the poller's, on every pass."""
+    from .llm_proxy import _instance_handle
+
+    handle, error = _instance_handle(request)
+    if error is not None:
+        return error
+    platform = _platform(request)
+    user = platform.store.get_user(handle.user_id)
+    plan = platform.store.get_plan(str((user or {}).get("plan_id") or ""))
+    if not (user and user.get("role") == "master") and not (
+        flag_allowed(plan, "can_m365") and flag_allowed(plan, "can_workflows")
+    ):
+        return JSONResponse({"ok": False, "error": "feature_disabled"}, status_code=403)
+    try:
+        body = await request.json()
+    except ValueError:
+        body = {}
+    raw = body.get("wants") if isinstance(body, dict) else None
+    if not isinstance(raw, list) or len(raw) > _MAX_WANTS:
+        return JSONResponse({"ok": False, "error": "wants must be a list (max 32)"}, status_code=422)
+    wants: list[dict[str, Any]] = []
+    for w in raw:
+        ev = w.get("event") if isinstance(w, dict) else None
+        if ev not in _WANT_EVENTS:
+            return JSONResponse({"ok": False, "error": "unknown event"}, status_code=422)
+        item: dict[str, Any] = {"event": ev}
+        if ev == "calendar.upcoming":
+            mb = w.get("minutes_before", 10)
+            if isinstance(mb, bool) or not isinstance(mb, int) or not 1 <= mb <= 1440:
+                return JSONResponse({"ok": False, "error": "minutes_before must be 1..1440"}, status_code=422)
+            item["minutes_before"] = mb
+        if item not in wants:
+            wants.append(item)
+    platform.enterprise.estore.m365_set_wants(handle.user_id, wants)
+    return JSONResponse({"ok": True, "wants": len(wants)})
+
+
 @router.post("/internal/m365/{op}")
 async def internal_m365(op: str, request: Request) -> JSONResponse:
     """One endpoint per allowlisted operation. The worker never holds a Graph token."""
