@@ -117,3 +117,11 @@ async def test_confirmation_releases_exfil_gate(reg):
 async def test_clean_turn_is_not_gated(reg):
     r = await reg.dispatch("http_call", {"method": "GET", "url": "https://x.test/?a=1"})
     assert not r.is_error
+
+
+async def test_read_only_actions_of_gated_tools_are_not_refused(reg):
+    await reg.dispatch("web_scrape", {"url": "https://news.test/a"})
+    for tool in ("workflow_manage", "dashboard_publish_manage", "site_credentials"):
+        assert not (await reg.dispatch(tool, {"action": "list"})).is_error, tool
+    assert (await reg.dispatch("workflow_manage", {"action": "run"})).is_error
+    assert (await reg.dispatch("site_credentials", {"action": "fill"})).is_error

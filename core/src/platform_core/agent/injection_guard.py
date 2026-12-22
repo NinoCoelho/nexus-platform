@@ -191,7 +191,10 @@ def reset_turn(sid: str | None) -> None:
 
 def is_risky(name: str, args: Any) -> bool:
     if name in _RISKY_ALWAYS:
-        return True
+        # Read-only actions (list/get/…) stay free; unknown or missing actions count as risky.
+        from .mode_policy import allows
+
+        return not allows(name, args)
     if name == "http_call" and isinstance(args, dict):
         return str(args.get("method") or "GET").upper() not in _SAFE_HTTP
     return False
