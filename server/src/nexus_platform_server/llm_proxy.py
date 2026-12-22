@@ -1210,8 +1210,12 @@ class _Turn:
     def res_for(self, att: Attempt) -> Resolution:
         # Reasoning resolved PER ATTEMPT (each model declares its own levels;
         # escalation goes up one level); `res` keeps the winner's for the header.
+        requested = att.reasoning_override or self.reasoning_req
         return _attempt_reasoning(
-            self.platform, self.body, att.entry, att.reasoning_override or self.reasoning_req
+            self.platform,
+            self.body,
+            att.entry,
+            _default_reasoning(self.strategy, requested),
         )
 
     def remember(self, outcome: str, effective: str) -> None:
@@ -1589,6 +1593,18 @@ async def chat_completions(request: Request) -> Response:
     if failure is not None:
         return failure
     return _streaming_response(t, run) if streamed else _buffered_success(t, run)
+
+
+# Strategy defaults: `auto`/absent reasoning would leave the model on ITS OWN default
+# (often thinking high), which made cheap models loop. Economy pins `medium`
+# instead; an explicit level from the client (including `off`) always wins.
+_STRATEGY_DEFAULT_REASONING = {"economy": "medium"}
+
+
+def _default_reasoning(strategy: str | None, requested: str | None) -> str | None:
+    if requested in (None, "auto"):
+        return _STRATEGY_DEFAULT_REASONING.get(strategy or "", requested)
+    return requested
 
 
 def _attempt_reasoning(

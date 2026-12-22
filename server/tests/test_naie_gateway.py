@@ -25,7 +25,7 @@ from pydantic import ValidationError
 from nexus_platform_server import routes_models
 from nexus_platform_server.config import ModelEntry
 from nexus_platform_server.db import PlatformStore
-from nexus_platform_server.llm_proxy import chat_completions
+from nexus_platform_server.llm_proxy import _default_reasoning, chat_completions
 from nexus_platform_server.reasoning import parse_reasoning, resolve_reasoning
 from nexus_platform_server.routes_models import ModelPatch, ModelPayload
 from test_models_router import (
@@ -189,6 +189,24 @@ def test_parse_reasoning() -> None:
     assert parse_reasoning("off") == "off"
     for bad in (None, "", "ultra", 3, {}):
         assert parse_reasoning(bad) is None
+
+
+def test_economy_defaults_auto_reasoning_to_medium() -> None:
+    # economy pins medium when the client leaves reasoning on auto/absent...
+    assert _default_reasoning("economy", None) == "medium"
+    assert _default_reasoning("economy", "auto") == "medium"
+    # ...but an explicit client level (even off) always wins,
+    for lvl in ("off", "low", "high", "max"):
+        assert _default_reasoning("economy", lvl) == lvl
+    # and other strategies keep the model default.
+    for strat in ("balanced", "performance", "local", "auto", None):
+        assert _default_reasoning(strat, None) is None
+        assert _default_reasoning(strat, "auto") == "auto"
+    # a model without declared levels still never receives the parameter
+    r = resolve_reasoning(_default_reasoning("economy", None), _entry(()), local=False)
+    assert r.effective == "unsupported" and r.payload_patch == {}
+    r = resolve_reasoning(_default_reasoning("economy", None), _entry(("low", "medium", "high")), local=False)
+    assert r.effective == "medium" and r.payload_patch == {"reasoning_effort": "medium"}
 
 
 def test_unsupported_never_sends() -> None:
