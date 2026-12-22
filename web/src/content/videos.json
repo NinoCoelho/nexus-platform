@@ -191,18 +191,8 @@
       "file": "nexus-demo-18-slides-dashboards.mp4"
     },
     {
-      "id": "nexus-demo-19-conhecimento-fica",
-      "number": 19,
-      "title": "Quando alguém sai, o conhecimento fica",
-      "description": "Uma pesquisadora vai embora: o agente propõe o que ela sabe como documento da base de conhecimento e vira uma skill da empresa.",
-      "category": "Agente em ação",
-      "duration_seconds": 140,
-      "youtube_id": null,
-      "file": "nexus-demo-19-conhecimento-fica.mp4"
-    },
-    {
       "id": "nexus-demo-19b-offboarding-handover",
-      "number": 20,
+      "number": 19,
       "title": "Offboarding e herança de contas",
       "description": "O administrador desativa a conta, faz o offboarding e entrega os arquivos e o histórico para o colega, com trilha de auditoria.",
       "category": "Admin & Segurança",
@@ -212,7 +202,7 @@
     },
     {
       "id": "nexus-demo-20-memoria-empresa",
-      "number": 21,
+      "number": 20,
       "title": "Memória que fica com a empresa",
       "description": "Conversas, notas e a base de conhecimento do time: o que o agente aprende hoje continua útil amanhã.",
       "category": "Agente em ação",
@@ -222,7 +212,7 @@
     },
     {
       "id": "nexus-demo-21-peca-um-crm",
-      "number": 22,
+      "number": 21,
       "title": "Peça um CRM",
       "description": "Um quadro, uma tabela e uma nota: o agente monta um CRM inteiro em arquivos simples que são seus.",
       "category": "Automação & Apps",
@@ -232,7 +222,7 @@
     },
     {
       "id": "nexus-demo-22-master-seu-idioma",
-      "number": 23,
+      "number": 22,
       "title": "O bot Master responde no seu idioma",
       "description": "Português, espanhol ou inglês: um único bot Master responde na língua em que você escreve.",
       "category": "Agente em ação",
@@ -242,7 +232,7 @@
     },
     {
       "id": "nexus-demo-23-aprove-e-receba-discurso",
-      "number": 24,
+      "number": 23,
       "title": "Aprove um lead, receba o discurso de vendas",
       "description": "O humano decide, o agente redige: ao aprovar um lead no quadro, o primeiro rascunho do discurso de vendas aparece pronto.",
       "category": "Automação & Apps",
@@ -252,7 +242,7 @@
     },
     {
       "id": "nexus-demo-24-sinais-viram-leads",
-      "number": 25,
+      "number": 24,
       "title": "Sinais que viram leads",
       "description": "Um workflow avalia cada novo sinal de mercado contra o perfil de cliente ideal e coloca os bons no quadro; você decide.",
       "category": "Automação & Apps",
@@ -262,7 +252,7 @@
     },
     {
       "id": "nexus-demo-25-paineis-no-iphone",
-      "number": 26,
+      "number": 25,
       "title": "Seus painéis no iPhone",
       "description": "Um painel com números do funil é publicado na web e aberto na aba Dashboards do app iOS do Nexus.",
       "category": "Em todo lugar",
@@ -272,7 +262,7 @@
     },
     {
       "id": "nexus-demo-26-colaboracao",
-      "number": 27,
+      "number": 26,
       "title": "Colaboração",
       "description": "Compartilhe uma pasta do vault, atribua um cartão e receba notificação; um terceiro pede acesso e é aprovado como leitor.",
       "category": "Admin & Segurança",
@@ -282,7 +272,7 @@
     },
     {
       "id": "nexus-demo-27-conexoes",
-      "number": 28,
+      "number": 27,
       "title": "Conexões: MCP e APIs REST",
       "description": "O admin conecta uma API REST uma única vez e libera para um grupo, sem distribuir credenciais.",
       "category": "Admin & Segurança",
