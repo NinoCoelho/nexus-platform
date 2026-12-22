@@ -312,23 +312,27 @@ body.win .msg { max-width: 78%; }
 .cicon.on { color: var(--accent, #7c6cf0); }
 
 /* meeting note window (artifact.html): a readable sticky note */
-body.note-win { margin: 0; height: 100%; overflow-y: auto; -webkit-user-select: text; user-select: text; cursor: auto; background: var(--bg, #15151b); color: var(--fg, #e8e8ee); font: 14px/1.5 "IBM Plex Sans Variable", system-ui, sans-serif; }
-@media (prefers-color-scheme: light) { body.note-win { background: #fff; color: #1b1b22; } }
-#note-head { position: sticky; top: 0; display: flex; flex-direction: column; padding: 28px 18px 8px; background: inherit; border-bottom: 1px solid rgba(128,128,128,.25); z-index: 2; }
-.note-title { font-weight: 600; font-size: 15px; } .note-path { font-size: 11px; opacity: .55; }
-#note-body { padding: 10px 18px 28px; }
-#note-body h1 { font-size: 20px; } #note-body h2 { font-size: 17px; } #note-body h3 { font-size: 15px; }
-#note-body table { border-collapse: collapse; margin: 8px 0; font-size: 13px; }
-#note-body th, #note-body td { border: 1px solid rgba(128,128,128,.35); padding: 4px 8px; text-align: left; vertical-align: top; }
-#note-body pre { background: rgba(128,128,128,.14); padding: 8px 10px; border-radius: 8px; overflow: auto; font-size: 12px; }
-#note-body code { font-family: "IBM Plex Mono", ui-monospace, monospace; }
-#note-body blockquote { margin: 6px 0; padding-left: 10px; border-left: 3px solid rgba(124,108,240,.6); opacity: .85; }
-#note-body pre.mermaid.done { background: none; text-align: center; padding: 0; }
+body.note-win { margin: 0; height: 100vh; display: flex; flex-direction: column; overflow: hidden; -webkit-user-select: text; user-select: text; cursor: auto; background: var(--bg); color: var(--text); font: var(--text-base)/var(--leading-ui, 1.45) var(--font-ui); }
+/* the header stays put and ONLY the body scrolls, so the page never grows past the window or shows another background */
+#note-head { position: relative; flex: none; display: flex; flex-direction: column; padding: 24px 18px 8px; border-bottom: 1px solid var(--border); }
+.note-title { font-family: var(--font-reading); font-weight: 600; font-size: var(--text-md); } .note-path { font-size: var(--text-xs); color: var(--text-muted); }
+#note-body { flex: 1; min-height: 0; overflow-y: auto; padding: 12px 18px 28px; font-family: var(--font-reading); font-size: var(--text-reading); line-height: var(--leading-reading); font-optical-sizing: auto; scrollbar-width: thin; }
+#note-body :is(h1, h2, h3, h4) { font-family: var(--font-reading); font-weight: 600; line-height: 1.25; margin: 1.1em 0 .4em; } #note-body h1 { font-size: 1.5em; margin-top: .3em; } #note-body h2 { font-size: 1.25em; } #note-body h3 { font-size: 1.08em; }
+#note-body p { margin: 0 0 .8em; } #note-body :is(ul, ol) { padding-left: 1.3em; } #note-body li { margin: .25em 0; }
+#note-body a { color: var(--accent); }
+#note-body table { border-collapse: collapse; margin: 8px 0; font-family: var(--font-ui); font-size: var(--text-sm); line-height: var(--leading-ui, 1.45); }
+#note-body th, #note-body td { border: none; border-bottom: 1px solid var(--border); padding: 6px 10px; text-align: left; vertical-align: top; }
+#note-body pre { background: var(--surface); border: 1px solid var(--border); padding: 8px 10px; border-radius: 10px; overflow: auto; font-size: var(--text-sm); line-height: 1.5; }
+#note-body code { font-family: var(--font-mono); font-size: .82em; }
+#note-body p code, #note-body li code { background: var(--accent-subtle); padding: 1px 5px; border-radius: 5px; }
+#note-body pre code { font-size: inherit; }
+#note-body blockquote { margin: .6em 0; padding-left: 1em; border-left: 3px solid var(--accent); color: var(--text-secondary, inherit); }
+#note-body pre.mermaid.done { background: none; border: none; text-align: center; padding: 0; font-family: var(--font-ui); }
 .ins-open { background: none; border: 0; padding: 0; color: var(--accent, #7c6cf0); text-decoration: underline; cursor: pointer; font: inherit; }
 .msg-links { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: 6px; }
 .note-bar { display: flex; align-items: center; gap: 8px; padding: 6px 18px; border-bottom: 1px solid rgba(128,128,128,.25); }
 .note-hint { flex: 1; font-size: 12px; opacity: .7; }
-.note-edit { display: block; box-sizing: border-box; width: calc(100% - 36px); min-height: 60vh; margin: 10px 18px; padding: 10px; font: 12px/1.5 "IBM Plex Mono", ui-monospace, monospace; background: rgba(128,128,128,.12); color: inherit; border: 1px solid rgba(128,128,128,.35); border-radius: 8px; resize: vertical; }
+.note-edit { display: block; box-sizing: border-box; flex: 1; width: calc(100% - 36px); min-height: 0; margin: 10px 18px; padding: 10px; font: 12px/1.5 "IBM Plex Mono", ui-monospace, monospace; background: rgba(128,128,128,.12); color: inherit; border: 1px solid rgba(128,128,128,.35); border-radius: 8px; resize: vertical; }
 
 /* meeting action items → board / calendar */
 .msg.todo { align-self: stretch; max-width: none; display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); color: var(--text); font-size: var(--text-sm); }
@@ -351,7 +355,6 @@ body.note-win { margin: 0; height: 100%; overflow-y: auto; -webkit-user-select: 
 .ins-chip.err { border-color: var(--danger, #b42318); background: var(--danger-bg, #fbe9e6); color: var(--danger, #b42318); }
 
 /* note window: tools in the header (copy, keep ✓, delete ✗) */
-#note-head { position: sticky; }
 .note-tools { position: absolute; top: 24px; right: 14px; display: flex; gap: 4px; }
 .note-ic { width: 28px; height: 28px; display: inline-flex; align-items: center; justify-content: center; border: 1px solid rgba(128,128,128,.35); border-radius: 8px; background: transparent; color: inherit; cursor: pointer; opacity: .75; }
 .note-ic:hover { opacity: 1; background: rgba(128,128,128,.15); }

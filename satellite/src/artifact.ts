@@ -7,6 +7,10 @@
 // kept open next to the meeting like a sticky note. The content comes from Rust (it holds the credentials).
 import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
+import "@fontsource-variable/newsreader/opsz.css";
+import "@fontsource-variable/newsreader/opsz-italic.css";
+import "@fontsource-variable/ibm-plex-sans";
+import "@fontsource/ibm-plex-mono/400.css";
 import "./styles.css";
 import { renderMarkdown, splitFrontmatter } from "./note-md.ts";
 
