@@ -226,3 +226,51 @@ def test_ws_client_stt_mode_takes_utterances(client, vault_root):
                 break
     assert [e["text"] for e in got if e["type"] == "transcript"] == ["bom dia"]
     assert got[-1]["lines"] == 1
+
+
+async def test_language_can_be_pinned_after_the_start(monkeypatch):
+    seen = []
+
+    async def fake(wav, mime, language=None, realtime=False):
+        seen.append(language)
+        return "x"
+
+    monkeypatch.setattr("platform_core.multimodal.transcribe_bytes", fake)
+    stt = meeting_route._stt_for("auto")
+    await stt(b"\x00\x00" * 160, 16000)
+    stt.pin("en")
+    await stt(b"\x00\x00" * 160, 16000)
+    stt.pin(None)
+    await stt(b"\x00\x00" * 160, 16000)
+    assert seen == [None, "en", None]
+
+
+def test_insight_engine_follows_a_language_change():
+    from platform_core.meeting.insights import InsightEngine
+
+    async def noop(*a, **k):
+        return ""
+
+    e = InsightEngine(noop, noop, "auto")
+    assert "mostly spoken" in e._lang
+    e.set_language("fr")
+    assert e._lang == "French"
+    e.set_language("xx")
+    assert "mostly spoken" in e._lang
+
+
+def test_ws_language_control_frames_are_accepted_and_junk_is_ignored(client, vault_root):
+    with client.websocket_connect("/meeting/ws") as ws:
+        ws.send_json({"type": "start", "sample_rate": RATE, "title": "L", "stt": "client"})
+        assert ws.receive_json()["type"] == "ready"
+        for lang in ("pt", "auto", "../etc", 7, "english"):
+            ws.send_json({"type": "language", "lang": lang})
+        ws.send_json({"type": "utterance", "channel": "me", "at": 1, "text": "ainda funciona"})
+        ws.send_text(json.dumps({"type": "stop"}))
+        got = []
+        while True:
+            ev = ws.receive_json()
+            got.append(ev)
+            if ev["type"] == "end":
+                break
+    assert [e["text"] for e in got if e["type"] == "transcript"] == ["ainda funciona"]

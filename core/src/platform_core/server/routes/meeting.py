@@ -24,6 +24,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import re
 from typing import Any
 
 from fastapi import APIRouter, HTTPException, WebSocket
@@ -36,6 +37,8 @@ from ... import vault
 from ...meeting import MeetingSession, TranscriptFile, new_meeting_id
 from ...meeting import actions as meeting_actions
 from ...meeting import report as meeting_report
+from ...meeting.kb import KbRetriever
+from ...meeting.profile import MeetingContext, build_context, list_profiles, vocabulary
 from ...meeting.insights import CATALOG, InsightEngine, make_complete, slugify
 from ...voice.audio import pcm_to_wav
 from .voice import _ALLOWED_RATES, _MAX_FRAME_BYTES, _START_TIMEOUT_S, ws_authorized
@@ -46,17 +49,22 @@ router = APIRouter()
 _NOTE_KINDS = ("text", "capture", "mark")
 _MAX_NOTE_CHARS = 4000
 _CHANNEL_IDS = {0: "me", 1: "others"}
+_LANG_CODE = re.compile(r"^[a-z]{2,3}$")
 
 
 def _stt_for(language: str):
     """``auto`` lets Whisper detect (meetings are long utterances, detection is reliable); anything else pins it."""
-    hint = None if language == "auto" else language
+    hint = [None if language == "auto" else language]  # a list: the user (or the satellite's detection) may pin it mid-meeting
 
     async def stt(pcm: bytes, rate: int) -> str:
         from ...multimodal import transcribe_bytes
 
-        return await transcribe_bytes(pcm_to_wav(pcm, rate), "audio/wav", language=hint, realtime=True)
+        return await transcribe_bytes(pcm_to_wav(pcm, rate), "audio/wav", language=hint[0], realtime=True)
 
+    def pin(code: "str | None") -> None:
+        hint[0] = code
+
+    stt.pin = pin  # type: ignore[attr-defined]
     return stt
 
 
@@ -105,7 +113,12 @@ async def meeting_ws(ws: WebSocket) -> None:
         except Exception:  # noqa: BLE001 — peer gone; the loop below notices
             pass
 
-    engine = InsightEngine(make_complete(getattr(ws.app.state, "agent", None)), emit, _start_language(start)[:2])
+    try:
+        mctx = build_context(start)
+    except Exception:  # noqa: BLE001 — a bad profile or context never keeps the meeting from starting
+        log.warning("[meeting] profile/context ignored", exc_info=True)
+        mctx = MeetingContext()
+    engine = InsightEngine(make_complete(getattr(ws.app.state, "agent", None)), emit, _start_language(start)[:2], context=mctx, kb=KbRetriever(mctx))
     jobs: set[asyncio.Task] = set()
     drafts: list[tuple[str, str]] = []  # (label, vault path) of what the user asked for during the meeting
     meeting_report.ensure_template()
@@ -139,10 +152,11 @@ async def meeting_ws(ws: WebSocket) -> None:
             by_id.pop(aid, None)
 
     client_stt = start.get("stt") == "client"
-    meeting = MeetingSession(rate, _stt_for(_start_language(start)), tf, emit_and_feed, client_stt=client_stt)
+    stt_fn = _stt_for(_start_language(start))
+    meeting = MeetingSession(rate, stt_fn, tf, emit_and_feed, client_stt=client_stt)
     meeting.start()
     engine.start()
-    await ws.send_json({"type": "ready", "meeting_id": tf.meeting_id, "folder": tf.folder, "sample_rate": rate, "stt": "client" if client_stt else "server"})
+    await ws.send_json({"type": "ready", "meeting_id": tf.meeting_id, "folder": tf.folder, "sample_rate": rate, "stt": "client" if client_stt else "server", "profile": mctx.name, "vocab": vocabulary(mctx, title)})
     try:
         while True:
             msg = await ws.receive()
@@ -173,6 +187,15 @@ async def meeting_ws(ws: WebSocket) -> None:
                 except (TypeError, ValueError):
                     continue
                 await meeting.say(str(ctl.get("channel") or ""), ctl.get("text") if isinstance(ctl.get("text"), str) else "", at)
+            elif kind == "language":
+                code = ctl.get("lang")
+                pin = getattr(stt_fn, "pin", None)
+                if isinstance(code, str) and _LANG_CODE.match(code):
+                    if pin:
+                        pin(code)
+                    engine.set_language(code)
+                elif code == "auto" and pin:
+                    pin(None)
             elif kind == "insights":
                 await engine.set_enabled(bool(ctl.get("enabled")))
             elif kind == "dismiss":
@@ -220,6 +243,7 @@ async def meeting_ws(ws: WebSocket) -> None:
                     lines=tf.lines,
                     elapsed=meeting.elapsed(),
                     artifacts=drafts,
+                    context=mctx,
                 ),
                 timeout=200,
             )
@@ -255,6 +279,13 @@ def meeting_targets() -> dict:
     """Boards (with lanes) and calendars an action item can be sent to."""
     _gate()
     return meeting_actions.targets()
+
+
+@router.get("/meetings/profiles")
+def meeting_profiles() -> dict:
+    """The meeting profiles in the vault (``meetings/_profiles/*.md``): who the user can be in a meeting."""
+    _gate()
+    return {"profiles": list_profiles()}
 
 
 class SendActions(BaseModel):

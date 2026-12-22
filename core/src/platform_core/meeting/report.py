@@ -19,6 +19,7 @@ import re
 from typing import Awaitable, Callable
 
 from .. import vault
+from .profile import MeetingContext, system_block
 
 log = logging.getLogger(__name__)
 Complete = Callable[[str, str, bool], Awaitable[str]]
@@ -90,7 +91,15 @@ def ensure_template() -> None:
         log.warning("[meeting] cannot create the report template", exc_info=True)
 
 
-def load_template() -> str:
+def load_template(path: str = "") -> str:
+    """The report template: the profile's when it exists, else the user's global one, else the built-in default."""
+    if path:
+        try:
+            own = re.sub(r"^---\n.*?\n---\n?", "", vault.resolve_path(path).read_text(encoding="utf-8"), count=1, flags=re.S).strip()
+            if own:
+                return own
+        except Exception:  # noqa: BLE001
+            log.info("[meeting] profile template %r unreadable; using the global one", path)
     try:
         raw = vault.resolve_path(TEMPLATE_PATH).read_text(encoding="utf-8")
     except Exception:  # noqa: BLE001
@@ -136,13 +145,14 @@ async def generate(
     elapsed: float,
     artifacts: list[tuple[str, str]],
     now: "_dt.datetime | None" = None,
+    context: "MeetingContext | None" = None,
 ) -> str | None:
     """Writes ``<folder>/note.md`` and returns its vault path (None when the meeting was too short to report on)."""
     if lines < MIN_LINES:
         return None
     now = now or _dt.datetime.now()
     template = fill(
-        load_template(),
+        load_template(context.report_template if context else ""),
         title=title or "Reunião",
         topic=topic or "",
         date=now.strftime("%Y-%m-%d"),
@@ -154,7 +164,7 @@ async def generate(
         f"Meeting: {title or meeting_id}\nTopic detected: {topic or 'unknown'}\nDuration: {duration_label(elapsed)}\n"
         f"Drafts written during the meeting:\n{listing}\n\nTRANSCRIPT AND NOTES:\n{body}"
     )
-    report = (await complete(_SYSTEM.replace("{template}", template), user, False)).strip()
+    report = (await complete(_SYSTEM.replace("{template}", template) + system_block(context), user, False)).strip()
     if not report:
         return None
     links = ["- [Transcrição](transcript.md)"] + [f"- [{label}](artifacts/{path.rsplit('/', 1)[-1]})" for label, path in artifacts]
@@ -162,7 +172,9 @@ async def generate(
         "---\ntype: meeting-note\n"
         f"meeting: {meeting_id}\ntitle: {_one(title or 'Reunião')}\n"
         f"topic: {_one(topic)}\ndate: {now.strftime('%Y-%m-%d')}\nduration: {duration_label(elapsed)}\n"
-        f"template: {TEMPLATE_PATH}\n---\n\n"
+        f"template: {context.report_template if context and context.report_template else TEMPLATE_PATH}\n"
+        + (f"profile: {_one(context.name)}\n" if context and context.name else "")
+        + "---\n\n"
     )
     rel = f"{folder}/note.md"
     vault.write_file(rel, head + report + "\n\n## Arquivos da reunião\n" + "\n".join(links) + "\n")

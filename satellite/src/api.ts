@@ -85,6 +85,7 @@ export interface Settings {
   onboarded: boolean;
   /** Meeting mode transcribes on this computer (needs the model). */
   local_stt: boolean;
+  meeting_language: string;
 }
 
 export interface AppInfo {
@@ -146,7 +147,7 @@ const mockSettings = (): Settings => ({
   allowed_dirs: ["/Users/ana/Projetos", "/Users/ana/Documentos/contratos"],
   trusted_dirs: ["/Users/ana/Projetos/nexus-api"],
   confirm_live_mutable: true, unattended: false, read_only: false, autostart: true, paused: false, lang: "pt-BR",
-  account_lang: params.get("lang"), onboarded: params.get("onb") !== "0", local_stt: false,
+  account_lang: params.get("lang"), onboarded: params.get("onb") !== "0", local_stt: false, meeting_language: "auto",
 });
 
 export async function call<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {

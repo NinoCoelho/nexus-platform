@@ -34,9 +34,17 @@ export interface MeetingState {
   /** every transcribed sentence so far ("Você: …"), and how many of them the agent has already been given */
   lines: string[];
   sent: number;
+  /** the microphone has been digitally silent for a while (wrong input, or a virtual device nobody feeds) */
+  micSilent: boolean;
+  /** label of the input device in use */
+  micName: string;
+  /** `auto` while the language is still being detected, else the language code in use (set by the user or detected) */
+  lang: string;
+  /** `lang` came from detection, not from the user */
+  langDetected: boolean;
 }
 
-export const newMeeting = (): MeetingState => ({ phase: "idle", since: null, system: false, local: false, folder: "", msgs: [], lines: [], sent: 0, insights: newInsights() });
+export const newMeeting = (): MeetingState => ({ phase: "idle", since: null, system: false, local: false, folder: "", msgs: [], lines: [], sent: 0, micSilent: false, micName: "", lang: "auto", langDetected: false, insights: newInsights() });
 
 export interface MeetingEvent {
   type: string;
@@ -59,6 +67,8 @@ export interface MeetingEvent {
   id?: string;
   label?: string;
   path?: string;
+  lang?: string;
+  detected?: boolean;
   files?: { transcript?: string; report?: string | null; template?: string; drafts?: { label: string; path: string }[] };
 }
 
@@ -112,6 +122,7 @@ export function applyMeetingEvent(
       if (e.actions) i.actions = e.actions; // the model returns the whole list it wants on screen
       break;
     }
+    case "language": if (typeof e.lang === "string" && e.lang) { s.lang = e.lang; s.langDetected = !!e.detected; } break;
     case "artifact_pending": if (!s.insights.arts.some((x) => x.id === e.id)) s.insights.arts.unshift({ id: e.id ?? "", label: e.label ?? "", state: "pending" }); break;
     case "artifact_cancelled": s.insights.arts = s.insights.arts.filter((x) => x.id !== e.id); break;
     case "artifact":
@@ -173,4 +184,53 @@ export function meetingContext(s: MeetingState, maxChars = 6000): string {
   let body = fresh.join("\n");
   if (body.length > maxChars) body = "…" + body.slice(body.length - maxChars);
   return `${head} Transcript since your last message:]\n${body}`;
+}
+
+// ---- microphone health ---------------------------------------------------------------------------------
+
+/** Peak at or below this over a whole second is digital silence (a live microphone always has a noise floor). */
+export const SILENT_PEAK = 8;
+/** Seconds of digital silence before warning. */
+export const SILENT_SECS = 10;
+
+/** Highest absolute sample of a PCM16 little-endian frame. */
+export function pcmPeak(buf: ArrayBuffer): number {
+  const v = new Int16Array(buf, 0, buf.byteLength >> 1);
+  let p = 0;
+  for (let i = 0; i < v.length; i++) { const a = Math.abs(v[i]); if (a > p) p = a; }
+  return p;
+}
+
+/** Turns one-second peaks into "went silent" / "has signal again" transitions. */
+export class SilenceWatch {
+  private quiet = 0;
+  private silent = false;
+  /** `true` the moment the input has been silent for `SILENT_SECS`; `false` when it recovers; `null` otherwise. */
+  tick(peak: number): boolean | null {
+    if (peak > SILENT_PEAK) {
+      this.quiet = 0;
+      if (this.silent) { this.silent = false; return false; }
+      return null;
+    }
+    this.quiet += 1;
+    if (this.quiet >= SILENT_SECS && !this.silent) { this.silent = true; return true; }
+    return null;
+  }
+  reset(): void { this.quiet = 0; this.silent = false; }
+}
+
+/** Devices that carry other apps' audio (or nothing at all), not a person's voice. */
+const VIRTUAL_MIC = /blackhole|loopback|soundflower|zoom|teams|aggregate|multi-?output|virtual|obs|krisp|vb-?cable|ndi|background music/i;
+export const isVirtualMic = (label: string): boolean => VIRTUAL_MIC.test(label);
+
+export interface MicInfo { id: string; label: string }
+
+/** The input to open: the saved one if it is still plugged in, else the default, unless the default is virtual
+ *  and a real one exists. `undefined` = let the browser pick. */
+export function chooseMic(mics: MicInfo[], saved: string | null, defaultId: string | null): string | undefined {
+  if (saved && mics.some((m) => m.id === saved)) return saved;
+  const def = mics.find((m) => m.id === "default") ?? mics.find((m) => m.id === defaultId);
+  if (def && !isVirtualMic(def.label)) return undefined;
+  const real = mics.find((m) => m.id !== "default" && m.id !== "communications" && !isVirtualMic(m.label));
+  return real?.id;
 }

@@ -4,12 +4,18 @@
 // Commercial use requires a separate license.
 
 //! Energy-based voice-activity detector: a port of `core/src/platform_core/voice/vad.py::EnergyVad` (same
-//! thresholds, same cuts), so a meeting is segmented the same way whether it is transcribed here or on the server.
-//! Input is PCM16 little-endian mono; output is whole utterances.
+//! thresholds) plus an optional SOFT CUT: once an utterance is longer than `soft`, the first short pause (`gap`)
+//! ends it instead of waiting for the full hangover or the hard cap. Whisper is fast, so what makes text arrive late
+//! in a monologue is the wait for the cut, not the recognition. Input is PCM16 little-endian mono; output is whole
+//! utterances.
 
 pub struct EnergyVad {
+    rate: u32,
     threshold: f64,
     max: usize,
+    /// soft cut: past this many bytes the first pause of `gap` bytes ends the utterance (0 = off)
+    soft: usize,
+    gap: f64,
     hangover: f64,
     min_speech: f64,
     preroll_max: usize,
@@ -34,8 +40,11 @@ impl EnergyVad {
     pub fn new(sample_rate: u32, hangover_ms: u32, max_utterance_ms: u32) -> Self {
         let bpm = f64::from(sample_rate) * 2.0 / 1000.0;
         EnergyVad {
+            rate: sample_rate,
             threshold: 500.0,
             max: (f64::from(max_utterance_ms) * bpm) as usize,
+            soft: 0,
+            gap: 0.0,
             hangover: f64::from(hangover_ms) * bpm,
             min_speech: 150.0 * bpm,
             preroll_max: (200.0 * bpm) as usize,
@@ -45,6 +54,14 @@ impl EnergyVad {
             voiced: 0.0,
             quiet: 0.0,
         }
+    }
+
+    /// Past `soft_ms` of speech, a pause of `gap_ms` already ends the utterance.
+    pub fn with_soft_cut(mut self, soft_ms: u32, gap_ms: u32) -> Self {
+        let bpm = f64::from(self.rate) * 2.0 / 1000.0;
+        self.soft = (f64::from(soft_ms) * bpm) as usize;
+        self.gap = f64::from(gap_ms) * bpm;
+        self
     }
 
     /// Feeds one chunk; returns the utterances that ended with it (zero or one).
@@ -76,6 +93,12 @@ impl EnergyVad {
             return None;
         }
         self.quiet += chunk.len() as f64;
+        if self.soft > 0 && self.buf.len() >= self.soft && self.quiet >= self.gap && self.quiet < self.hangover && self.voiced >= self.min_speech {
+            // a natural pause in a long stretch of speech: send what was said and keep listening for the rest
+            self.voiced = 0.0;
+            self.quiet = 0.0;
+            return Some(std::mem::take(&mut self.buf));
+        }
         if self.quiet >= self.hangover {
             self.speaking = false;
             self.preroll.clear();
@@ -128,6 +151,29 @@ mod tests {
         let mut pcm = tone(40);
         pcm.extend(silence(1000));
         assert!(run(&mut v, &pcm).is_empty());
+    }
+
+    #[test]
+    fn a_long_utterance_is_cut_at_its_first_short_pause_and_the_rest_is_kept() {
+        let mut v = EnergyVad::new(RATE, 450, 10000).with_soft_cut(2000, 200);
+        let mut pcm = tone(2500);
+        pcm.extend(silence(250)); // a breath: shorter than the hangover, longer than the gap
+        pcm.extend(tone(1500));
+        pcm.extend(silence(800));
+        let got = run(&mut v, &pcm);
+        assert_eq!(got.len(), 2, "cut at the breath, then the tail at the end");
+        assert!(got[0].len() >= tone(2500).len() && got[0].len() < tone(3000).len());
+        assert!(got[1].len() >= tone(1500).len());
+    }
+
+    #[test]
+    fn a_short_utterance_never_soft_cuts() {
+        let mut v = EnergyVad::new(RATE, 450, 10000).with_soft_cut(2000, 200);
+        let mut pcm = tone(800);
+        pcm.extend(silence(250));
+        pcm.extend(tone(800));
+        pcm.extend(silence(800));
+        assert_eq!(run(&mut v, &pcm).len(), 1, "one sentence with a breath stays whole");
     }
 
     #[test]
