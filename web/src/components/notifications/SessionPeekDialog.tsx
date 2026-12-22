@@ -101,7 +101,12 @@ export function SessionPeekDialog({
   }, [sessionId, loadPending]);
 
   const current = queue?.[0] ?? null;
-  const drop = (rid: string) => setQueue((q) => (q ?? []).filter((x) => x.request_id !== rid));
+  // Answered/cancelled/expired: advance to the next request; close when that was the last one.
+  const drop = (rid: string) => {
+    const rest = (queue ?? []).filter((x) => x.request_id !== rid);
+    if (rest.length === 0) onClose();
+    else setQueue(rest);
+  };
 
   const answer = async (value: string | Record<string, unknown>) => {
     if (!current || inflight.current) return;
