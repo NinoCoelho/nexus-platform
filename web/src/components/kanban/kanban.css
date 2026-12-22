@@ -45,8 +45,10 @@
 .kbx-filters .input { width: auto; min-width: 130px; flex: 1 1 130px; max-width: 220px; height: 32px; font-size: var(--text-sm); }
 
 /* colunas */
+.kbx-board { display: flex; flex-direction: column; flex: 1; min-height: 0; }
 .kbx-columns { overflow-x: auto; }
 .kbx-lane { border-top: 3px solid var(--border-strong); }
+.kbx-lane-list { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
 .kbx-lane.c-accent { background: color-mix(in srgb, var(--accent) 7%, var(--bg)); border-color: color-mix(in srgb, var(--accent) 25%, var(--bg)); border-top-color: var(--accent); }
 .kbx-lane.c-success { background: color-mix(in srgb, var(--success) 7%, var(--bg)); border-color: color-mix(in srgb, var(--success) 25%, var(--bg)); border-top-color: var(--success); }
 .kbx-lane.c-warning { background: color-mix(in srgb, var(--warning) 7%, var(--bg)); border-color: color-mix(in srgb, var(--warning) 25%, var(--bg)); border-top-color: var(--warning); }
@@ -71,8 +73,11 @@
 .kbx-botpick-btn { display: flex; align-items: center; gap: var(--space-2); height: 36px; padding: 0 var(--space-2) 0 var(--space-1); border: 1px solid var(--border-strong); background: var(--surface); border-radius: var(--radius-control); color: var(--text); font: inherit; text-align: left; cursor: pointer; }
 .kbx-botpick-btn svg { flex: none; }
 .kbx-botpick-btn > svg:last-child { color: var(--text-muted); }
-.kbx-botpick-btn:hover { border-color: var(--text-muted); }
+.kbx-botpick-btn:hover:not(:disabled) { border-color: var(--text-muted); }
 .kbx-botpick-btn:focus-visible { outline: none; border-color: var(--focus); box-shadow: 0 0 0 2px var(--accent-subtle); }
+.kbx-botpick-btn:disabled { opacity: .5; cursor: default; }
+/* hint "bot exige prompt": colado ao campo do picker, cancelando o gap do form */
+.kbx-field:has(> .kbx-botpick .kbx-botpick-btn:disabled) + .kbx-help { margin-top: calc(var(--space-1) - var(--space-3)); }
 .kbx-botpick-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-sm); }
 .kbx-botpick-scrim { position: fixed; inset: 0; z-index: 55; }
 .kbx-botpick-pop { position: absolute; top: calc(100% + 4px); left: 0; right: 0; z-index: 56; max-height: 260px; overflow-y: auto; display: flex; flex-direction: column; gap: 1px; padding: var(--space-1); background: var(--elevated); border: 1px solid var(--border); border-radius: var(--radius-menu); box-shadow: var(--shadow-2); animation: pop-in var(--motion-overlay) var(--ease-out); }

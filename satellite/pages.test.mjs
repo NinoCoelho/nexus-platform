@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync, writeFileSync, mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { spawnSync } from "node:child_process";
 
 const dir = new URL("./public/", import.meta.url);
@@ -24,7 +25,7 @@ for (const f of readdirSync(dir).filter((n) => n.endsWith(".html"))) {
 
 for (const f of readdirSync(dir).filter((n) => n.endsWith(".js"))) {
   test(`${f}: parses`, () => {
-    const r = spawnSync(process.execPath, ["--check", new URL(f, dir).pathname], { encoding: "utf8" });
+    const r = spawnSync(process.execPath, ["--check", fileURLToPath(new URL(f, dir))], { encoding: "utf8" });
     assert.equal(r.status, 0, `${f}: ${r.stderr}`);
   });
 }

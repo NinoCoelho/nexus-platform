@@ -134,6 +134,7 @@
   "kanban.dialog.bot": "Bot executor",
   "kanban.dialog.botDefault": "agente principal",
   "kanban.dialog.botRequired": "Um prompt de automação exige um bot executor.",
+  "kanban.dialog.botNeedsPrompt": "Escolher um bot executor exige um prompt de automação.",
   "kanban.dialog.automationHelp": "Quando um card é solto nesta coluna, o agente roda com o prompt acima (e este modelo, se houver).",
   "kanban.dialog.webhook": "Webhook",
   "kanban.dialog.disable": "Desativar",
