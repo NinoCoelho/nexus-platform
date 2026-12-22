@@ -147,7 +147,7 @@ class CascadedBackend:
             )
         except asyncio.CancelledError:
             raise
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 — a failed turn is reported to the caller, never a crash
             log.warning("[voice] cascaded turn failed: %s", exc)
             await self._q.put(VoiceEvent("error", text=str(exc)))
         finally:

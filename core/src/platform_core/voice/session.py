@@ -74,7 +74,7 @@ class VoiceSession:
     async def _handle_tool(self, ev: VoiceEvent) -> None:
         try:
             text, is_error = await self._dispatch(ev.name, ev.args)
-        except Exception as exc:  # a tool failure must not kill the call
+        except Exception as exc:  # noqa: BLE001 — a tool failure must not kill the call
             log.warning("[voice] tool %s failed: %s", ev.name, exc)
             text, is_error = f"Tool failed: {exc}", True
         await self._backend.submit_tool_result(ev.call_id, text, is_error)

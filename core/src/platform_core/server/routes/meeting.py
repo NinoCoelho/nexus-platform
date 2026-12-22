@@ -231,7 +231,7 @@ async def meeting_ws(ws: WebSocket) -> None:
     try:
         await ws.send_json({
             "type": "end", "meeting_id": tf.meeting_id, "folder": tf.folder, "lines": tf.lines, "action_items": action_items,
-            "files": {"transcript": tf.rel, "report": note_rel, "template": meeting_report.TEMPLATE_PATH, "drafts": [{"label": l, "path": p} for l, p in drafts]},
+            "files": {"transcript": tf.rel, "report": note_rel, "template": meeting_report.TEMPLATE_PATH, "drafts": [{"label": lab, "path": pth} for lab, pth in drafts]},
         })
         await ws.close()
     except Exception:  # noqa: BLE001
