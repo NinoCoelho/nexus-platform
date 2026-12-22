@@ -44,6 +44,10 @@ import { OPEN_DASHBOARD_EVENT } from "./components/dashboards/PublishWidgetDialo
 import { featureAllowed, type EngineConfig } from "./components/settings/common";
 import Calendar from "./screens/Calendar";
 // Apps (panel, charts, tables) is heavy: only downloaded when the user opens the screen.
+// How long the sidebar update notice waits for the version to change before it gives up
+// ("failed"). server-update.sh health-waits up to 120 s, plus a possible rollback of the same size.
+const UPDATE_TIMEOUT_MS = 6 * 60 * 1000;
+
 const Apps = lazy(() => import("./screens/Apps"));
 const Dashboards = lazy(() => import("./screens/Dashboards"));
 const Handover = lazy(() => import("./screens/Handover"));
@@ -228,6 +232,15 @@ function Shell() {
     if (!seenUpdating.current && !changed) return;
     setUpdateState(changed || !versionInfo.update_available ? "done" : "failed");
   }, [updateState, versionInfo]);
+  // Deploys run in a separate unit (POST /admin/update returns at once and the server-side
+  // "updating" flag clears immediately), so a failed/rolled-back deploy never changes the
+  // version nor raises the flag: without a deadline the notice would say "running" forever.
+  // A successful deploy flips the state to "done" via the version effect above, well before this.
+  useEffect(() => {
+    if (updateState !== "running") return;
+    const id = window.setTimeout(() => setUpdateState("failed"), UPDATE_TIMEOUT_MS);
+    return () => window.clearTimeout(id);
+  }, [updateState]);
   // Terminal statuses auto-dismiss so the notice goes back to its idle form.
   useEffect(() => {
     if (updateState !== "done" && updateState !== "failed") return;
