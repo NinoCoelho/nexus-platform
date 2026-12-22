@@ -199,7 +199,9 @@ def file_lock(rel: str):
                 break
             except OSError:
                 if time.monotonic() >= deadline:
-                    raise TimeoutError(f"Shared/{name}/{rest} is being edited by someone else; try again")
+                    raise TimeoutError(
+                        f"Shared/{name}/{rest} is being edited by someone else; try again"
+                    ) from None
                 time.sleep(0.05)
         held.add(key)
         try:

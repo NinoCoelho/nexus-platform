@@ -33,6 +33,6 @@ async def notify(
         if rows:
             await sender.send(rows, title=title, body="",
                               data={"kind": kind, "inbox_id": nid, **(ref or {})})
-    except Exception:
+    except Exception:  # noqa: BLE001 — push is best-effort; the inbox row is already stored
         log.warning("notify: push failed (user %s, kind %s)", user_id, kind, exc_info=True)
     return nid

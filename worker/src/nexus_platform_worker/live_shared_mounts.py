@@ -25,7 +25,7 @@ def _reindex_in_background() -> None:
             from platform_core import vault_search
 
             vault_search.rebuild_from_disk()
-        except Exception:
+        except Exception:  # noqa: BLE001 — reindex runs in a background thread; log and move on
             import logging
 
             logging.getLogger(__name__).warning("shared mounts: reindex failed", exc_info=True)

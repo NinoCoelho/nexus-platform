@@ -63,7 +63,7 @@ def required_folders(owner_home: str, name: str) -> list[dict[str, str]]:
         if not text.startswith("---"):
             return []
         meta = yaml.safe_load(text.split("---", 2)[1]) or {}
-    except Exception:
+    except Exception:  # noqa: BLE001 — a missing/garbled SKILL.md just means no shared folders
         return []
     out = []
     for item in meta.get("shared_folders") or []:
