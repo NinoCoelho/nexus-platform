@@ -8,7 +8,8 @@
 # triggered by the systemd --user timer nexus-updater.timer every 15 min).
 #
 # Flow:
-#   git fetch origin --tags --prune
+#   # --force: a release tag that was deleted and re-created on origin must replace the stale local one
+git fetch origin --tags --force --prune
 #   → newest v* tag (git tag --list 'v*' --sort=-v:refname | head -1)
 #   → same as the version in .deployed-version? exit 0 SILENTLY (timer no-op)
 #   → new: checkout -f of the tag → uv sync --frozen → systemctl --user restart
