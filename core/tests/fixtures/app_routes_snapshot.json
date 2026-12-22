@@ -2011,6 +2011,26 @@
    "APIRoute"
   ],
   [
+   "-",
+   "/voice/ws",
+   "APIWebSocketRoute"
+  ],
+  [
+   "-",
+   "/meeting/ws",
+   "APIWebSocketRoute"
+  ],
+  [
+   "GET",
+   "/meetings/targets",
+   "APIRoute"
+  ],
+  [
+   "POST",
+   "/meetings/actions",
+   "APIRoute"
+  ],
+  [
    "POST",
    "/transcribe",
    "APIRoute"

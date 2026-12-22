@@ -641,6 +641,7 @@ pub fn run() {
             crate::pointchat::pick_log,
             crate::pointchat::pointchat_pending,
             crate::pointchat::pointchat_clear_ctx,
+            crate::pointchat::pointchat_ctx_to_meeting,
             crate::pointchat::pointchat_send,
             crate::pointchat::pointchat_forward,
             crate::pointchat::pointchat_files,
@@ -648,7 +649,28 @@ pub fn run() {
             crate::pointchat::pointchat_stop,
             crate::pointchat::pointchat_repick,
             crate::panel::panel_hide,
+            crate::panel::panel_expand,
+            crate::panel::panel_is_expanded,
+            crate::dock::dock_state,
+            crate::dock::dock_get,
+            crate::dock::dock_action,
             crate::pointchat::pointchat_bots,
+            crate::voice::voice_start,
+            crate::voice::voice_push,
+            crate::voice::voice_control,
+            crate::voice::voice_text,
+            crate::meeting::meeting_start,
+            crate::meeting::meeting_push,
+            crate::meeting::meeting_note,
+            crate::meeting::meeting_ctl,
+            crate::artifact::artifact_open,
+            crate::artifact::artifact_content,
+            crate::artifact::artifact_save,
+            crate::artifact::artifact_delete,
+            crate::artifact::meeting_targets,
+            crate::artifact::meeting_send_actions,
+            crate::meeting::meeting_stop,
+            crate::voice::voice_stop,
             desktop_toggle,
             quit_app,
             cursor_snapshot,
@@ -695,7 +717,7 @@ pub fn run() {
                     WindowEvent::Focused(false) => crate::panel::on_blur(window.app_handle()),
                     WindowEvent::CloseRequested { api, .. } => {
                         api.prevent_close();
-                        let _ = window.hide();
+                        crate::panel::on_close(window.app_handle());
                     }
                     _ => {}
                 }

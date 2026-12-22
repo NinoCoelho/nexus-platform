@@ -47,6 +47,11 @@ except ImportError:
 # flag and makes ``ask_user`` fail fast instead of waiting for nobody.
 UNATTENDED: ContextVar[bool] = ContextVar("nexus_unattended", default=False)
 
+# Extra request fields for the current turn's LLM calls (e.g. ``{"reasoning_effort": "low"}`` for
+# voice calls). Task-local like the others. OpenAI-compatible provider only; a 400 drops them and
+# retries plain, so a model that rejects the field still answers.
+LLM_EXTRA_PAYLOAD: ContextVar[dict | None] = ContextVar("nexus_llm_extra_payload", default=None)
+
 # Total iteration budget for the current unattended turn (``None`` → use
 # ``agent.max_iterations_scheduled``). Set by ``run_background_turn``.
 TURN_MAX_ITERATIONS: ContextVar[int | None] = ContextVar(

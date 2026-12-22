@@ -9,7 +9,7 @@
 
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
-use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
+use tauri::{AppHandle, Emitter, LogicalSize, Manager, PhysicalPosition, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 
 pub const LABEL: &str = crate::pointchat::PANEL;
 /// The popover is the whole UI (chat + tabs): one size.
@@ -34,6 +34,27 @@ static BLURRED_AT: Mutex<Option<Instant>> = Mutex::new(None);
 static GRACE_UNTIL: Mutex<Option<Instant>> = Mutex::new(None);
 
 static PINNED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// The same window, turned into a normal resizable one (the "maximized" chat). One WebView means one
+/// conversation and one voice call: nothing to keep in sync between a popover and a second window.
+static EXPANDED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+const EXPANDED_DEFAULT: (f64, f64) = (980.0, 720.0);
+const EXPANDED_MIN: (f64, f64) = (460.0, 420.0);
+
+pub fn expanded() -> bool {
+    EXPANDED.load(std::sync::atomic::Ordering::SeqCst)
+}
+
+fn size_file() -> std::path::PathBuf {
+    crate::config::default_data_dir().join("chat_window_size")
+}
+
+/// `WxH` in logical pixels; anything outside a sane range falls back to the default.
+fn parse_size(t: &str) -> Option<(f64, f64)> {
+    let (w, h) = t.trim().split_once('x')?;
+    let (w, h) = (w.parse::<f64>().ok()?, h.parse::<f64>().ok()?);
+    ((EXPANDED_MIN.0..=8000.0).contains(&w) && (EXPANDED_MIN.1..=8000.0).contains(&h)).then_some((w, h))
+}
 
 pub fn set_pinned(on: bool) {
     PINNED.store(on, std::sync::atomic::Ordering::SeqCst);
@@ -159,7 +180,10 @@ pub fn show_view(app: &AppHandle, view: &str) {
 
 fn reveal(app: &AppHandle, view: Option<&str>) {
     let Some(w) = app.get_webview_window(LABEL).or_else(|| create(app, view)) else { return };
-    position(app, &w);
+    crate::dock::hide(app);
+    if !expanded() {
+        position(app, &w);
+    }
     let _ = w.show();
     let _ = w.set_focus();
     if let Some(v) = view {
@@ -182,7 +206,8 @@ pub fn hide(app: &AppHandle) {
 
 /// Called for `Focused(false)` on the panel window: acts like a menu and goes away.
 pub fn on_blur(app: &AppHandle) {
-    if PINNED.load(std::sync::atomic::Ordering::SeqCst) {
+    // A maximized chat is a normal window: it keeps its place when another app takes focus.
+    if PINNED.load(std::sync::atomic::Ordering::SeqCst) || expanded() {
         return;
     }
     if GRACE_UNTIL.lock().unwrap_or_else(|e| e.into_inner()).is_some_and(|t| Instant::now() < t) {
@@ -193,13 +218,91 @@ pub fn on_blur(app: &AppHandle) {
         if w.is_visible().unwrap_or(false) {
             *BLURRED_AT.lock().unwrap_or_else(|e| e.into_inner()) = Some(Instant::now());
             let _ = w.hide();
+            // Not gone: the chat stays around as a small pill (when the chat view was the one showing).
+            crate::dock::show(app);
         }
     }
+}
+
+/// macOS: an Accessory (menu-bar) app has no Dock icon, so the expanded window would get lost behind the others.
+/// While it is expanded the app is a regular one (Dock icon + Cmd-Tab); back in the popover it is a menu-bar app again.
+fn dock_icon(app: &AppHandle, on: bool) {
+    #[cfg(target_os = "macos")]
+    let _ = app.set_activation_policy(if on { tauri::ActivationPolicy::Regular } else { tauri::ActivationPolicy::Accessory });
+    #[cfg(not(target_os = "macos"))]
+    let _ = (app, on);
+}
+
+/// Maximize / restore. Returns whether the chat is now maximized.
+#[tauri::command]
+pub fn panel_expand(app: AppHandle, on: bool) -> bool {
+    let Some(w) = app.get_webview_window(LABEL) else { return false };
+    if on == expanded() {
+        return on;
+    }
+    if on {
+        let (ww, hh) = std::fs::read_to_string(size_file()).ok().and_then(|t| parse_size(&t)).unwrap_or(EXPANDED_DEFAULT);
+        EXPANDED.store(true, std::sync::atomic::Ordering::SeqCst);
+        let _ = w.set_always_on_top(false);
+        let _ = w.set_skip_taskbar(false);
+        dock_icon(&app, true);
+        let _ = w.set_decorations(true);
+        let _ = w.set_resizable(true);
+        let _ = w.set_min_size(Some(LogicalSize::new(EXPANDED_MIN.0, EXPANDED_MIN.1)));
+        let _ = w.set_size(LogicalSize::new(ww, hh));
+        let _ = w.center();
+        crate::dock::hide(&app);
+        let _ = w.show();
+        let _ = w.set_focus();
+    } else {
+        remember_size(&w);
+        EXPANDED.store(false, std::sync::atomic::Ordering::SeqCst);
+        let _ = w.set_min_size(None::<LogicalSize<f64>>);
+        let _ = w.set_resizable(false);
+        let _ = w.set_decorations(false);
+        let _ = w.set_skip_taskbar(true);
+        dock_icon(&app, false);
+        let _ = w.set_always_on_top(true);
+        let _ = w.set_size(LogicalSize::new(SIZE.0, SIZE.1));
+        position(&app, &w);
+    }
+    let _ = app.emit_to(LABEL, "panel-mode", if on { "window" } else { "popover" });
+    on
+}
+
+#[tauri::command]
+pub fn panel_is_expanded() -> bool {
+    expanded()
+}
+
+fn remember_size(w: &WebviewWindow) {
+    let sf = w.scale_factor().unwrap_or(1.0).max(0.1);
+    if let Ok(s) = w.inner_size() {
+        let (lw, lh) = (s.width as f64 / sf, s.height as f64 / sf);
+        let _ = std::fs::write(size_file(), format!("{}x{}", lw.round(), lh.round()));
+    }
+}
+
+/// The window's close button: a maximized chat goes back to being the popover, and hides.
+pub fn on_close(app: &AppHandle) {
+    if expanded() {
+        panel_expand(app.clone(), false);
+    }
+    hide(app);
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn saved_window_size_is_validated() {
+        assert_eq!(parse_size("980x720"), Some((980.0, 720.0)));
+        assert_eq!(parse_size(" 1200x800\n"), Some((1200.0, 800.0)));
+        assert_eq!(parse_size("10x10"), None);
+        assert_eq!(parse_size("99999x800"), None);
+        assert_eq!(parse_size("abc"), None);
+    }
 
     const A: fn(f64, f64) -> Anchor = |x, y| Anchor { x, y, w: 30.0, h: 24.0 };
     const MON: (f64, f64, f64, f64) = (0.0, 0.0, 2000.0, 1200.0);

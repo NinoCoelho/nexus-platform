@@ -463,15 +463,32 @@ class OpenAIProvider(LLMProvider):
         tools: list[ToolSpec] | None = None,
         model: str | None = None,
         max_tokens: int | None = None,
+        extra_payload: dict[str, Any] | None = None,
     ) -> AsyncIterator[StreamEvent]:
         resolved_model = resolve_model(model, self._model)
         max_tokens = clamp_with_learned(resolved_model, max_tokens)
+        from ..context import LLM_EXTRA_PAYLOAD
+
+        ctx_extra = LLM_EXTRA_PAYLOAD.get() if extra_payload is None else None
+        if ctx_extra:
+            extra_payload = ctx_extra
         try:
             async for ev in self._chat_stream_impl(
                 messages, tools=tools, model=model, max_tokens=max_tokens,
+                extra_payload=extra_payload,
             ):
                 yield ev
         except LLMTransportError as exc:
+            if ctx_extra and getattr(exc, "status_code", None) == 400 and not _image_rejected(exc):
+                log.warning(
+                    "openai.chat_stream: %s rejected turn extras %s — retrying plain",
+                    resolved_model, list(ctx_extra),
+                )
+                async for ev in self._chat_stream_impl(
+                    messages, tools=tools, model=model, max_tokens=max_tokens,
+                ):
+                    yield ev
+                return
             # Output-cap fallback (see chat()): learn the server's ceiling
             # from the rejection body and retry once clamped.
             stated = parse_rejected_max_tokens(
@@ -500,6 +517,7 @@ class OpenAIProvider(LLMProvider):
             downgraded = await _downgrade_images(messages)
             async for ev in self._chat_stream_impl(
                 downgraded, tools=tools, model=model, max_tokens=max_tokens,
+                extra_payload=extra_payload,
             ):
                 yield ev
 
@@ -510,11 +528,13 @@ class OpenAIProvider(LLMProvider):
         tools: list[ToolSpec] | None = None,
         model: str | None = None,
         max_tokens: int | None = None,
+        extra_payload: dict[str, Any] | None = None,
     ) -> AsyncIterator[StreamEvent]:
         resolved_model = resolve_model(model, self._model)
         prepared = await prepare_messages(resolved_model, messages)
         payload = self._build_payload(
             resolved_model, prepared, max_tokens, tools, stream=True,
+            extra_payload=extra_payload,
         )
 
         try:

@@ -78,6 +78,8 @@ from .routes_extension import router as extension_router
 from .routes_mobile import router as mobile_router
 from .routes_offboarding import admin_router as offboarding_admin_router
 from .routes_offboarding import user_router as handover_router
+from .routes_meeting import router as meeting_router
+from .routes_voice import router as voice_router
 from .supervisor import OffboardedUserError, WorkerSupervisor
 
 
@@ -235,6 +237,8 @@ def create_app(config: PlatformConfig | None = None) -> FastAPI:
     app.include_router(offboarding_admin_router)  # /admin/offboarding/*
     app.include_router(handover_router)  # /api/handover/* — before the catch-all /api
     app.include_router(dashboards_pub_router)  # /dashboards-pub/*, /d/{slug} — before the SPA fallback
+    app.include_router(voice_router)  # /api/voice/ws (WebSocket) — before the catch-all /api
+    app.include_router(meeting_router)  # /api/meeting/ws (WebSocket) — same
     install_ext_cors(app)
     # catch-all /api LAST — everything left over goes to the user's worker
     app.include_router(api_proxy_router)

@@ -26,6 +26,16 @@ pub mod cursor;
 pub mod pointchat;
 #[cfg(feature = "gui")]
 pub mod panel;
+#[cfg(feature = "gui")]
+pub mod artifact;
+#[cfg(feature = "gui")]
+pub mod dock;
+#[cfg(feature = "gui")]
+pub mod voice;
+#[cfg(feature = "gui")]
+pub mod sysaudio;
+#[cfg(feature = "gui")]
+pub mod meeting;
 pub mod crypto;
 pub mod headless;
 pub mod hooks;

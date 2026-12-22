@@ -62,6 +62,7 @@ _ROUTER_MODULES: tuple[str, ...] = (
     "workflows", "dashboards", "cookies", "dream", "plans", "mcp", "jobs",
     # platform surface
     "update", "ext", "ext_delegate", "bootstrap", "projects", "bots", "browser", "pair",
+    "voice", "meeting",
 )
 
 

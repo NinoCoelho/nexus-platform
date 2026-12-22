@@ -3,14 +3,18 @@
 // See LICENSE for details.
 // Commercial use requires a separate license.
 
-import "@fontsource-variable/newsreader";
-import "@fontsource-variable/newsreader/wght-italic.css";
+import "@fontsource-variable/newsreader/opsz.css";
+import "@fontsource-variable/newsreader/opsz-italic.css";
 import "@fontsource-variable/ibm-plex-sans";
 import "@fontsource/ibm-plex-mono/400.css";
 import "./styles.css";
 import { LANG_LABELS, LOCALES, getLang, matchLang, rich, setLanguage, t, type Key } from "./i18n";
-import { applyEvent, beginTurn, classifyError, newChat, type ChatEvent, type PendingCtx } from "./chat.ts";
+import { applyEvent, beginTurn, classifyError, clearQueue, newChat, queueTurn, type ChatEvent, type PendingCtx, type TodoCard } from "./chat.ts";
 import { renderMd } from "./md.ts";
+import { VoiceCall } from "./voice-call.ts";
+import { MeetingCall } from "./meeting-call.ts";
+import { classifyMeetingError, elapsedLabel, meetingContext, type Artifact } from "./meeting.ts";
+import { classifyVoiceError } from "./voice.ts";
 import { applyPick, botLabel, botMatches, fileInsert, pickTrigger, route, type Bot } from "./route.ts";
 import { call, on, mockMode, type Activity, type AppInfo, type Confirm, type AwayStatus, type DesktopPerms, type Identity, type PolicyStatus, type ScriptsData, type Settings, type Status } from "./api";
 
@@ -19,6 +23,12 @@ type View = "chat" | "status" | "confirm" | "activity" | "settings";
 const state = {
   view: "chat" as View,
   chat: newChat(),
+  voice: null as VoiceCall | null,
+  meeting: null as MeetingCall | null,
+  /** first use: the consent notice is showing in the meeting bar */
+  meetingAsk: false,
+  /** the chat window is the maximized (resizable) one, not the tray popover */
+  expanded: false,
   status: null as Status | null,
   confirms: [] as Confirm[],
   activity: [] as Activity[],
@@ -247,6 +257,25 @@ function wizardView(st: Settings): string {
 }
 
 // ---- render -------------------------------------------------------------------------------------
+let lastDock = "";
+/** Tells the minimized pill (dock) what to show; only when something changed. */
+function pushDock(): void {
+  const v = state.voice;
+  const d = {
+    enabled: state.view === "chat" && state.status?.state !== "unpaired",
+    phase: meetingOn() ? "idle" : v?.state.phase ?? "idle",
+    muted: micMuted(),
+    busy: state.chat.busy,
+    voice: voiceOn(),
+    meeting: meetingOn(),
+    since: state.meeting?.state.since ?? null,
+  };
+  const key = JSON.stringify(d);
+  if (key === lastDock) return;
+  lastDock = key;
+  void call("dock_state", { state: d }).catch(() => {});
+}
+
 function render(): void {
   const s = state.status;
   if (!s || !state.settings) return;
@@ -282,6 +311,8 @@ function render(): void {
     <button class="link" data-act="panel-logs">${esc(t("panel.logs"))}</button>
     <button class="link" data-act="panel-quit">${esc(t("panel.quit"))}</button></footer>`;
   app.innerHTML = `<div class="page"><header class="masthead"><span class="wordmark"><span class="dot ${dot}"></span>${esc(t("brand"))}</span>${nav}</header>${body}${foot}</div>`;
+  document.body.classList.toggle("win", state.expanded);
+  pushDock();
   if (same) app.querySelector("main")?.setAttribute("style", "animation:none");
   const m2 = document.getElementById("chat-msgs");
   if (m2) m2.scrollTop = atBottom ? m2.scrollHeight : keepScroll;
@@ -355,13 +386,36 @@ function routeLine(): string {
   return r ? t("chat.to", { bot: botLabel(r) }) : t("chat.quickTo");
 }
 
+function todoHtml(td: TodoCard, i: number): string {
+  const rows = td.items.map((x, n) => `<label class="todo-row"><input type="checkbox" data-todo="chk" data-i="${i}" data-n="${n}"${x.on ? " checked" : ""}${td.state === "done" ? " disabled" : ""}><span><b>${esc(x.title)}</b><small>${esc([x.owner, x.due ?? t("meeting.todo.nodate")].filter(Boolean).join(" · "))}</small></span></label>`).join("");
+  let dest = "";
+  if (td.state === "idle") dest = `<button type="button" class="chip" data-act="todo-open" data-i="${i}">${esc(t("meeting.todo.send"))}</button>`;
+  else if (td.state === "loading") dest = `<small>${esc(t("meeting.todo.loading"))}</small>`;
+  else if (td.state === "done") dest = `<small>${esc(td.result ?? "")}</small>`;
+  else if (!td.boards.length && !td.calendars.length) dest = `<small>${esc(t("meeting.todo.noTargets"))}</small>`;
+  else {
+    const opt = (v: string, label: string, cur: string) => `<option value="${esc(v)}"${v === cur ? " selected" : ""}>${esc(label)}</option>`;
+    const b = td.boards.find((x) => x.path === td.board);
+    dest = `<div class="todo-dest">
+      <select data-todo="board" data-i="${i}" aria-label="${esc(t("meeting.todo.board"))}">${opt("", `${t("meeting.todo.board")}: ${t("meeting.todo.none")}`, td.board)}${td.boards.map((x) => opt(x.path, x.title, td.board)).join("")}</select>
+      ${b ? `<select data-todo="lane" data-i="${i}" aria-label="${esc(t("meeting.todo.lane"))}">${b.lanes.map((x) => opt(x.id, x.title, td.lane)).join("")}</select>` : ""}
+      <select data-todo="cal" data-i="${i}" aria-label="${esc(t("meeting.todo.cal"))}">${opt("", `${t("meeting.todo.cal")}: ${t("meeting.todo.none")}`, td.calendar)}${td.calendars.map((x) => opt(x.path, x.title, td.calendar)).join("")}</select>
+      <button type="button" class="chip" data-act="todo-send" data-i="${i}"${td.state === "sending" ? " disabled" : ""}>${esc(t("meeting.todo.go"))}</button>
+      ${td.result ? `<small>${esc(td.result)}</small>` : ""}</div>`;
+  }
+  return `<div class="todo-title">${esc(t("meeting.todo.title"))}</div>${rows}${dest}`;
+}
+
 function chatMsgsHtml(): string {
   const c = state.chat;
   if (!c.msgs.length) return `<div class="empty"><p>${esc(t("chat.empty"))}</p></div>`;
   return c.msgs.map((m, i) => {
     const sugs = (m.suggestions ?? []).map((s, j) =>
       `<button type="button" class="chip" data-act="chat-suggest" data-i="${i}" data-j="${j}">${esc(t("chat.sug", { bot: s.bot, label: s.label }))}</button>`).join("");
-    return `<div class="msg ${m.role}${m.empty ? " wait" : ""}">${m.empty ? '<span class="dots"></span>' : m.role === "a" ? `<div class="md">${renderMd(m.text)}</div>` : esc(m.text)}${sugs ? `<div class="sugs">${sugs}</div>` : ""}</div>`;
+    const links = (m.links ?? []).map((l) => `<button type="button" class="ins-open" data-act="ins-open" data-path="${esc(l.path)}" title="${esc(l.path)}">📄 ${esc(l.label)}</button>`).join("");
+    if (m.role === "m") return `<div class="msg m"><b>${esc(m.who ?? "")}</b> ${esc(m.text)}</div>`;
+    if (m.todo) return `<div class="msg t todo">${todoHtml(m.todo, i)}</div>`;
+    return `<div class="msg ${m.role}${m.empty ? " wait" : ""}">${m.empty ? '<span class="dots"></span>' : m.role === "a" ? `<div class="md">${renderMd(m.text)}</div>` : esc(m.text)}${links ? `<div class="msg-links">${links}</div>` : ""}${sugs ? `<div class="sugs">${sugs}</div>` : ""}</div>`;
   }).join("");
 }
 
@@ -424,16 +478,228 @@ function ctxCard(x: PendingCtx | null): string {
     <button type="button" class="link" data-act="chat-clear-ctx" title="${esc(t("chat.ctxRemove"))}" aria-label="${esc(t("chat.ctxRemove"))}">×</button></div>`;
 }
 
+// ---- voice call -------------------------------------------------------------------------------------
+// The socket lives in Rust (src-tauri/src/voice.rs); VoiceCall is the mic/playback glue. Its transcripts are
+// appended to the same message list as the chat.
+function fmtVoiceErr(detail: string): string {
+  const k = classifyVoiceError(detail);
+  return k === "other" ? t("voice.err.other", { detail }) : t(`voice.err.${k}` as Key);
+}
+
+const voiceOn = (): boolean => !!state.voice?.active;
+
+const AUTOMUTE_KEY = "nexus.voice.automute";
+const loadAutoMute = (): boolean => { try { return localStorage.getItem(AUTOMUTE_KEY) === "1"; } catch { return false; } };
+
+function voiceBarHtml(): string {
+  const v = state.voice;
+  const ph = v?.state.phase ?? "idle";
+  if (ph === "idle") return "";
+  const manual = !!v?.muted;
+  const label = manual ? t("voice.muted") : v?.micMuted ? t("voice.autoMuted") : t(`voice.${ph}` as Key);
+  return `<span class="pulse ${manual || v?.micMuted ? "muted" : ph}"></span><span class="vlabel">${esc(label)}</span>
+    <label class="small check"><input type="checkbox" data-act="voice-automute"${v?.autoMute ? " checked" : ""}> ${esc(t("voice.automute"))}</label>`;
+}
+
+function ensureVoice(): VoiceCall {
+  if (!state.voice) { state.voice = new VoiceCall(() => {
+    // transcripts/errors produced by the call join the chat list, then repaint the bits that changed
+    const v = state.voice;
+    if (v) for (const m of v.state.msgs.splice(0)) state.chat.msgs.push({ role: m.role, text: m.text });
+    patchChat();
+    const icons = document.getElementById("chat-icons");
+    if (icons) icons.innerHTML = chatIconsHtml();
+    const bar = document.getElementById("voice-bar");
+    if (bar) { bar.innerHTML = voiceBarHtml(); bar.hidden = !voiceOn(); }
+  }, fmtVoiceErr);
+    state.voice.autoMute = loadAutoMute();
+  }
+  return state.voice;
+}
+
+// ---- meeting mode -----------------------------------------------------------------------------------
+// The socket and the system audio live in Rust (src-tauri/src/meeting.rs, sysaudio.rs); MeetingCall is the microphone glue.
+const CONSENT_KEY = "nexus.meeting.consent";
+const hasConsent = (): boolean => { try { return localStorage.getItem(CONSENT_KEY) === "1"; } catch { return false; } };
+
+function fmtMeetingErr(detail: string): string {
+  const k = classifyMeetingError(detail);
+  return k === "other" ? t("meeting.err.other", { detail }) : t(`meeting.err.${k}` as Key);
+}
+
+function meetingBarHtml(): string {
+  const m = state.meeting;
+  if (!m?.active) {
+    if (!state.meetingAsk) return "";
+    return `<span class="vlabel">${esc(t("meeting.consent"))}</span>
+      <button type="button" class="btn small primary" data-act="meeting-consent-ok">${esc(t("meeting.consent.ok"))}</button>
+      <button type="button" class="btn small" data-act="meeting-consent-no">${esc(t("meeting.consent.cancel"))}</button>`;
+  }
+  const st = m.state;
+  const clock = st.since ? ` · ${elapsedLabel(st.since, Date.now())}` : "";
+  const label = st.phase === "connecting" ? t("meeting.connecting")
+    : st.phase === "saving" ? t("meeting.saving")
+    : `${t(m.muted ? "meeting.mutedMic" : "meeting.live")}${clock} · ${t(st.system ? "meeting.system.on" : "meeting.system.off")}`;
+  return `<span class="pulse ${st.phase === "live" && !m.muted ? "rec" : st.phase === "live" ? "muted" : "connecting"}"></span><span class="vlabel">${esc(label)}</span>
+    ${st.phase === "live" ? `<button type="button" class="ins-toggle${st.insights.on ? " on" : ""}" data-act="ins-toggle" title="${esc(t(st.insights.on ? "meeting.hint.ins.off" : "meeting.hint.ins.on"))}">${IC.spark} ${esc(t("meeting.ins.title"))}</button>` + iconBtn("ins-open-tpl", t("meeting.hint.template"), IC.doc) + iconBtn("meeting-mark", t("meeting.hint.mark"), IC.flag) : ""}`;
+}
+
+function insightsHtml(): string {
+  const m = state.meeting;
+  if (!m?.live) return "";
+  const i = m.state.insights;
+  if (!i.on) return "";
+  const topic = i.topic ? `<div class="ins-topic"><b>${esc(t("meeting.ins.topic"))}:</b> ${esc(i.topic)}${i.locked ? ` <span class="ins-lock">· ${esc(t("meeting.ins.topicLocked"))}</span>` : ""}</div>` : "";
+  const cards = i.cards.length
+    ? i.cards.map((c) => `<div class="ins-card k-${esc(c.kind)}"><div><b>${esc(c.title)}</b><button type="button" class="ins-x" data-act="ins-dismiss" data-id="${c.id}" title="${esc(t("meeting.ins.dismiss"))}" aria-label="${esc(t("meeting.ins.dismiss"))}">×</button></div><p>${esc(c.body)}</p></div>`).join("")
+    : `<p class="ins-wait">${esc(t("meeting.ins.waiting"))}</p>`;
+  return `${topic}<div class="ins-cards">${cards}</div>`;
+}
+
+/** The support buttons the assistant thinks fit the conversation NOW; they sit right above the message box. */
+/** A support button that was clicked: the SAME button now spins while the draft is written (hover → cancel),
+ *  changes colour when ready (click → opens it) and can be dropped if it failed. */
+function artChipHtml(a: Artifact): string {
+  const x = (act: string, title: string, glyph: string) => `<button type="button" class="ins-x art-x" data-act="${act}" data-id="${esc(a.id)}" title="${esc(title)}" aria-label="${esc(title)}">${glyph}</button>`;
+  if (a.state === "pending") return `<span class="ins-chip run"><span class="ins-go"><i class="ins-spin"></i>${esc(a.label)}</span>${x("art-cancel", t("meeting.ins.art.cancel"), "×")}</span>`;
+  if (a.state === "ready" && a.path) return `<span class="ins-chip ready"><button type="button" class="ins-go" data-act="ins-open" data-path="${esc(a.path)}" title="${esc(t("meeting.ins.art.open"))}">✓ ${esc(a.label)}</button></span>`;
+  return `<span class="ins-chip err"><span class="ins-go">${esc(a.label)} — ${esc(t("meeting.ins.art.error"))}</span>${x("art-drop", t("meeting.ins.dismiss"), "×")}</span>`;
+}
+
+function actionsHtml(): string {
+  const m = state.meeting;
+  if (!m?.live || !m.state.insights.on) return "";
+  const a = m.state.insights.actions;
+  const arts = m.state.insights.arts.map((x) => artChipHtml(x)).join("");
+  const chips = arts + a.map((x, n) => `<span class="ins-chip"><button type="button" class="ins-go" data-act="ins-act" data-n="${n}" title="${esc(x.prompt)}">${esc(x.label)}</button><button type="button" class="ins-x" data-act="ins-act-x" data-n="${n}" title="${esc(t("meeting.ins.dismiss"))}" aria-label="${esc(t("meeting.ins.dismiss"))}">×</button></span>`).join("");
+  const more = `<button type="button" class="ins-more" data-act="ins-refresh" title="${esc(t("meeting.ins.more.hint"))}">↻ ${esc(t("meeting.ins.more"))}</button>`;
+  return `${chips || `<span class="ins-wait">${esc(t("meeting.ins.noActions"))}</span>`}${more}`;
+}
+
+function paintInsights(): void {
+  const el = document.getElementById("ins-panel");
+  if (!el) return;
+  const html = insightsHtml();
+  el.hidden = !html;
+  if (el.innerHTML !== html) el.innerHTML = html;
+  const ac = document.getElementById("ins-actions");
+  if (ac) {
+    const h = actionsHtml();
+    ac.hidden = !h;
+    if (ac.innerHTML !== h) ac.innerHTML = h;
+  }
+}
+
+function paintMeeting(): void {
+  paintInsights();
+  const icons = document.getElementById("chat-icons");
+  if (icons) icons.innerHTML = chatIconsHtml();
+  const bar = document.getElementById("meeting-bar");
+  if (bar) { bar.innerHTML = meetingBarHtml(); bar.hidden = !meetingOn() && !state.meetingAsk; }
+  const ta = app.querySelector<HTMLTextAreaElement>('textarea[name="chatq"]');
+  if (ta) ta.placeholder = t(meetingLive() ? "meeting.placeholder" : "chat.placeholder");
+  pushDock();
+}
+
+function ensureMeeting(): MeetingCall {
+  if (!state.meeting) {
+    state.meeting = new MeetingCall(() => {
+      // sentences and notes produced by the meeting join the chat list, then repaint the bits that changed
+      const m = state.meeting;
+      if (m) for (const x of m.state.msgs.splice(0)) state.chat.msgs.push({ role: x.role, text: x.text, who: x.who, links: x.links, todo: x.todo });
+      patchChat();
+      paintMeeting();
+    }, fmtMeetingErr,
+    (path, lines) => t("meeting.saved", { path, n: String(lines) }),
+    (kind, detail) => (kind === "screen" ? t("meeting.sysErr.screen") : t("meeting.sysErr.other", { detail })),
+    (k) => t(`meeting.lab.${k}` as Key));
+  }
+  return state.meeting;
+}
+
+async function toggleMeeting(): Promise<void> {
+  const m = ensureMeeting();
+  if (m.active) { await m.stop(); return; }
+  if (!hasConsent()) { state.meetingAsk = true; paintMeeting(); return; }
+  await startMeeting();
+}
+
+async function startMeeting(): Promise<void> {
+  state.meetingAsk = false;
+  // both capture the microphone: a meeting replaces a running voice call
+  if (state.voice?.active) await state.voice.stop();
+  await ensureMeeting().start();
+}
+
+// the elapsed time in the bar
+window.setInterval(() => {
+  if (!meetingLive()) return;
+  const bar = document.getElementById("meeting-bar");
+  if (bar) bar.innerHTML = meetingBarHtml();
+}, 1000);
+
+// Stroke icons (18px, currentColor): same visual language as the web composer's icon buttons.
+const svg = (d: string): string => `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
+const IC = {
+  send: svg('<path d="M12 19V5M5 12l7-7 7 7"/>'),
+  stop: svg('<rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor"/>'),
+  point: svg('<circle cx="12" cy="12" r="3"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/>'),
+  mic: svg('<rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/>'),
+  micOff: svg('<rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3M4 4l16 16"/>'),
+  call: svg('<path d="M3 12h2M7 8v8M11 5v14M15 8v8M19 10v4"/>'),
+  rec: svg('<circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3" fill="currentColor"/>'),
+  doc: svg('<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h6"/>'),
+  spark: svg('<path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/><path d="M19 16l.7 2 2 .7-2 .7-.7 2-.7-2-2-.7 2-.7z"/>'),
+  flag: svg('<path d="M5 21V4M5 4h11l-2 4 2 4H5"/>'),
+  plus: svg('<path d="M12 5v14M5 12h14"/>'),
+  expand: svg('<path d="M14 4h6v6M10 20H4v-6M20 4l-7 7M4 20l7-7"/>'),
+  collapse: svg('<path d="M20 10h-6V4M4 14h6v6M14 10l7-7M3 21l7-7"/>'),
+};
+
+/** Icon button with an instant tooltip (`data-tip`; the native `title` shows up too late in a popover). */
+function iconBtn(act: string, tip: string, icon: string, cls = "", extra = ""): string {
+  return `<button type="button" class="cicon ${cls}" data-act="${act}" data-tip="${esc(tip)}" aria-label="${esc(tip)}"${extra}>${icon}</button>`;
+}
+
+const meetingOn = (): boolean => !!state.meeting?.active;
+const meetingLive = (): boolean => !!state.meeting?.live;
+const micLive = (): boolean => voiceOn() || meetingOn();
+/** Manual mute of whichever of the two is running (they never run together: both own the microphone). */
+const micMuted = (): boolean => (meetingOn() ? !!state.meeting?.muted : !!state.voice?.muted);
+
+/** The buttons inside the message box (right side). Repainted whenever busy/voice/expanded change. */
+function chatIconsHtml(): string {
+  const c = state.chat;
+  const v = voiceOn();
+  return [
+    iconBtn("chat-point", t("chat.hint.point"), IC.point),
+    iconBtn("voice-toggle", t(v ? "voice.hint.stop" : "voice.hint.start"), v ? IC.stop : IC.call, v ? "live" : "", ` aria-pressed="${v}" id="voice-btn"`),
+    iconBtn("meeting-toggle", t(meetingOn() ? "meeting.hint.stop" : "meeting.hint.start"), meetingOn() ? IC.stop : IC.rec, meetingOn() ? "rec" : ""),
+    // The mute sits right next to the call/meeting buttons while one is live: it is the control you reach for first.
+    micLive() ? iconBtn("voice-mute", t(micMuted() ? "voice.unmute" : "voice.mute"), micMuted() ? IC.micOff : IC.mic, micMuted() ? "danger" : "", ` aria-pressed="${micMuted()}"`) : "",
+    iconBtn("chat-new", t("chat.new"), IC.plus),
+    iconBtn("chat-expand", t(state.expanded ? "chat.hint.collapse" : "chat.hint.expand"), state.expanded ? IC.collapse : IC.expand),
+    c.busy ? iconBtn("chat-stop", t("chat.hint.stop"), IC.stop, "stop") : "",
+    `<button class="cicon send" id="chat-send" type="submit" data-tip="${esc(t("chat.hint.send"))}" aria-label="${esc(t("chat.send"))}">${IC.send}</button>`,
+  ].join("");
+}
+
+function queueHtml(): string {
+  return state.chat.queue.map((q) => `<span class="qchip" title="${esc(q)}"><i>${esc(t("chat.queued"))}</i> ${esc(q)}</span>`).join("");
+}
+
 function chatView(): string {
   const c = state.chat;
   return `<main class="chat"><div id="chat-msgs" class="msgs">${chatMsgsHtml()}</div>
     <form id="chat-form" autocomplete="off">${ctxCard(c.ctx)}
-      <div class="routebar"><div class="route" id="chat-route">${esc(routeLine())}</div>
-        <button type="button" class="link" data-act="chat-new">${esc(t("chat.new"))}</button></div>
+      <div class="qchips" id="chat-queue">${queueHtml()}</div>
       <div class="pickwrap" id="chat-pick">${pickHtml()}</div>
-      <div class="composer"><textarea name="chatq" rows="2" placeholder="${esc(t("chat.placeholder"))}">${esc(c.draft)}</textarea>
-        <div class="cbtns"><button class="btn primary" id="chat-send" type="submit">${esc(t(c.busy ? "chat.stop" : "chat.send"))}</button>
-        <button class="btn" type="button" data-act="chat-point">⌖ ${esc(t("chat.point"))}</button></div></div></form></main>`;
+      <div class="ins-actions" id="ins-actions"${meetingLive() && state.meeting?.state.insights.on ? "" : " hidden"}>${actionsHtml()}</div>
+      <div class="composer-box"><textarea name="chatq" rows="2" placeholder="${esc(t(meetingLive() ? "meeting.placeholder" : "chat.placeholder"))}">${esc(c.draft)}</textarea>
+        <div class="cicons" id="chat-icons">${chatIconsHtml()}</div></div>
+      <div class="route" id="chat-route">${esc(routeLine())}</div>
+      <div class="voicebar" id="voice-bar" role="status" aria-live="polite"${voiceOn() ? "" : " hidden"}>${voiceBarHtml()}</div>
+      <div class="voicebar meetingbar" id="meeting-bar" role="status" aria-live="polite"${meetingOn() || state.meetingAsk ? "" : " hidden"}>${meetingBarHtml()}</div></form><div class="ins-panel" id="ins-panel"${meetingLive() && state.meeting?.state.insights.on ? "" : " hidden"}>${insightsHtml()}</div></main>`;
 }
 
 /** Streaming update without re-rendering the page (keeps focus, caret and scroll). */
@@ -443,28 +709,57 @@ function patchChat(): void {
   const atBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 40;
   box.innerHTML = chatMsgsHtml();
   if (atBottom) box.scrollTop = box.scrollHeight;
-  const b = document.getElementById("chat-send");
-  if (b) b.textContent = t(state.chat.busy ? "chat.stop" : "chat.send");
+  const icons = document.getElementById("chat-icons");
+  if (icons) icons.innerHTML = chatIconsHtml();
+  const qc = document.getElementById("chat-queue");
+  if (qc) qc.innerHTML = queueHtml();
   const r = document.getElementById("chat-route");
   if (r) r.textContent = routeLine();
+  pushDock();
 }
 
+async function stopChat(): Promise<void> {
+  const c = state.chat;
+  await call("pointchat_stop");
+  clearQueue(c);
+  applyEvent(c, { ev: "end", data: {} }, fmtErr, fmtNote);
+  patchChat();
+}
+
+/** Enter / send button. While an answer is running the message is queued instead of dropped; during a voice call the
+ *  text goes to the call (the agent treats it like something just said). */
 async function sendChat(): Promise<void> {
   const c = state.chat;
-  if (c.busy) {
-    await call("pointchat_stop");
-    applyEvent(c, { ev: "end", data: {} }, fmtErr, fmtNote);
-    patchChat();
-    return;
-  }
   const text = c.draft.trim();
-  if (!text) return;
+  const inMeeting = meetingLive();
+  // In a meeting, pointing at something and pressing Enter with nothing typed just adds the capture to the transcript.
+  if (!text && !(inMeeting && c.ctx)) return;
   c.draft = "";
   const ta = app.querySelector<HTMLTextAreaElement>('textarea[name="chatq"]');
   if (ta) ta.value = "";
-  beginTurn(c, text);
+  const r = document.getElementById("chat-route");
+  if (r) r.textContent = routeLine();
+  if (inMeeting) {
+    // What was pointed at is part of the meeting record either way; it only stays pending when it also goes to the agent.
+    if (c.ctx) {
+      const label = await call<string | null>("pointchat_ctx_to_meeting", { consume: !text }).catch(() => null);
+      if (!text) c.ctx = null;
+      if (label) c.msgs.push({ role: "t", text: t("meeting.captureAdded", { label }) });
+    }
+    if (!text) { render(); return; }
+    state.meeting?.note("text", text); // the record stays complete: what you wrote is part of the meeting
+  }
+  if (voiceOn()) {
+    await call("voice_text", { text }).catch(() => {});
+    return;
+  }
+  // Every message is answered by the same quick-chat agent (one conversation, its earlier messages are its memory); in a
+  // meeting it also gets the transcript: its path, and what was said since its last message.
+  const context = inMeeting && state.meeting ? meetingContext(state.meeting.state) : null;
+  if (c.busy) queueTurn(c, text);
+  else beginTurn(c, text);
   patchChat();
-  void call("pointchat_send", { text });
+  void call("pointchat_send", { text, context });
 }
 
 async function refreshCtx(): Promise<void> {
@@ -500,6 +795,62 @@ async function act(name: string, el: HTMLElement): Promise<void> {
   switch (name) {
     case "pause": await call("set_paused", { paused: state.status!.state !== "paused" }); break;
     case "chat-point": await call("pointchat_repick"); return;
+    case "voice-mute": if (meetingOn()) state.meeting?.toggleMute(); else state.voice?.toggleMute(); return;
+    case "voice-toggle": {
+      if (meetingOn()) { state.chat.msgs.push({ role: "t", text: t("meeting.busyForVoice") }); patchChat(); return; }
+      const v = ensureVoice();
+      if (v.active) await v.stop(); else await v.start();
+      return;
+    }
+    case "todo-open": {
+      const td = state.chat.msgs[Number(el.dataset.i)]?.todo; if (!td) return;
+      td.state = "loading"; patchChat();
+      try {
+        const r = await call<{ boards: TodoCard["boards"]; calendars: TodoCard["calendars"] }>("meeting_targets");
+        td.boards = r.boards; td.calendars = r.calendars; td.state = "open";
+      } catch { td.state = "idle"; td.result = t("meeting.todo.fail"); }
+      patchChat(); return;
+    }
+    case "todo-send": {
+      const td = state.chat.msgs[Number(el.dataset.i)]?.todo; if (!td || td.state === "sending") return;
+      const board = td.board && td.lane ? td.board : null;
+      if (!board && !td.calendar) { td.result = t("meeting.todo.pick"); patchChat(); return; }
+      const items = td.items.filter((x) => x.on).map(({ title, owner, due, context }) => ({ title, owner, due, context }));
+      if (!items.length) return;
+      td.state = "sending"; td.result = ""; patchChat();
+      try {
+        const r = await call<{ cards: number; events: number; errors: string[] }>("meeting_send_actions", { meetingId: td.meetingId, items, board, lane: board ? td.lane : null, calendar: td.calendar || null });
+        td.result = t("meeting.todo.done", { c: r.cards, e: r.events }); td.state = r.errors.length ? "open" : "done";
+        if (r.errors.length) td.result += ` (${r.errors.length} ✗)`;
+      } catch { td.state = "open"; td.result = t("meeting.todo.fail"); }
+      patchChat(); return;
+    }
+    case "meeting-toggle": await toggleMeeting(); return;
+    case "meeting-consent-ok": try { localStorage.setItem(CONSENT_KEY, "1"); } catch { /* private mode: asks again next time */ } await startMeeting(); return;
+    case "meeting-consent-no": state.meetingAsk = false; paintMeeting(); return;
+    case "ins-toggle": { const m = state.meeting; if (m?.live) { m.setInsights(!m.state.insights.on); m.state.insights.on = !m.state.insights.on; paintMeeting(); } return; }
+    case "ins-dismiss": { const i = state.meeting?.state.insights; if (i) { const c = i.cards.find((x) => x.id === Number(el.dataset.id)); if (c) state.meeting?.dismiss(c.title); i.cards = i.cards.filter((x) => x.id !== Number(el.dataset.id)); paintInsights(); } return; }
+    case "ins-act": { const m = state.meeting; const a = m?.state.insights.actions[Number(el.dataset.n)]; if (m && a) {
+      const id = `a${Date.now().toString(36)}${(++m.state.insights.seq).toString(36)}`;
+      m.runAction(id, a.label, a.prompt);
+      m.state.insights.arts.unshift({ id, label: a.label, state: "pending" });
+      m.state.insights.actions = m.state.insights.actions.filter((y) => y !== a); paintInsights();
+    } return; }
+    case "art-cancel": { const m = state.meeting; if (m) { m.cancel(el.dataset.id ?? ""); m.state.insights.arts = m.state.insights.arts.filter((x) => x.id !== el.dataset.id); paintInsights(); } return; }
+    case "art-drop": { const m = state.meeting; if (m) { m.state.insights.arts = m.state.insights.arts.filter((x) => x.id !== el.dataset.id); paintInsights(); } return; }
+    case "ins-act-x": { const m = state.meeting; const i = m?.state.insights; const x = i?.actions[Number(el.dataset.n)]; if (m && i && x) { m.dismiss(x.label); i.actions = i.actions.filter((y) => y !== x); paintInsights(); } return; }
+    case "ins-open": await call("artifact_open", { path: el.dataset.path }).catch(() => { state.chat.msgs.push({ role: "e", text: t("meeting.ins.art.openFail") }); patchChat(); }); return;
+    case "ins-open-tpl": await call("artifact_open", { path: "meetings/report-template.md" }).catch(() => { state.chat.msgs.push({ role: "e", text: t("meeting.ins.art.openFail") }); patchChat(); }); return;
+    case "ins-refresh": state.meeting?.refresh(); return;
+    case "meeting-mark": state.meeting?.note("mark", ""); state.chat.msgs.push({ role: "t", text: t("meeting.marked") }); patchChat(); return;
+    case "voice-automute": {
+      const on = (el as HTMLInputElement).checked;
+      try { localStorage.setItem(AUTOMUTE_KEY, on ? "1" : "0"); } catch { /* private mode: session only */ }
+      state.voice?.setAutoMute(on);
+      return;
+    }
+    case "chat-stop": await stopChat(); return;
+    case "chat-expand": state.expanded = await call<boolean>("panel_expand", { on: !state.expanded }).catch(() => state.expanded); render(); return;
     case "chat-new": await call("pointchat_new_quick"); state.chat.msgs = []; state.chat.pick = null; render(); return;
     case "chat-pick": choosePick(Number(el.dataset.i)); return;
     case "chat-suggest": {
@@ -620,10 +971,21 @@ app.addEventListener("keydown", (ev) => {
   if (pk && ev.key === "Escape") { ev.stopPropagation(); state.chat.pick = null; patchPick(); return; }
   if (ev.key === "Enter" && !ev.shiftKey && !ev.isComposing) { ev.preventDefault(); void sendChat(); }
 });
-addEventListener("keydown", (ev) => { if (ev.key === "Escape") void call("panel_hide"); });
+addEventListener("keydown", (ev) => { if (ev.key === "Escape" && !state.expanded) void call("panel_hide"); });
 addEventListener("focus", loadBots);
 app.addEventListener("change", (ev) => {
   const i = ev.target as HTMLInputElement;
+  const tk = i.dataset?.todo;
+  if (tk) {
+    const td = state.chat.msgs[Number(i.dataset.i)]?.todo;
+    if (td) {
+      if (tk === "chk") td.items[Number(i.dataset.n)].on = i.checked;
+      else if (tk === "board") { td.board = i.value; td.lane = td.boards.find((b) => b.path === i.value)?.lanes[0]?.id ?? ""; patchChat(); }
+      else if (tk === "lane") td.lane = i.value;
+      else if (tk === "cal") td.calendar = i.value;
+    }
+    return;
+  }
   if (i.name === "device_name") void call("set_device_name", { name: i.value }).then(refresh);
 });
 app.addEventListener("submit", async (ev) => {
@@ -639,15 +1001,29 @@ app.addEventListener("submit", async (ev) => {
 
 on<Status>("status", (s) => { state.status = s; render(); void call<Settings>("get_settings").then((x) => { state.settings = x; setLanguage(x.account_lang); render(); }); });
 on<Confirm[]>("confirms", (c) => { state.confirms = c; if (c.length) state.view = "confirm"; render(); });
+on<{ path: string }>("note-deleted", (e) => {
+  const m = state.meeting;
+  if (m) { m.state.insights.arts = m.state.insights.arts.filter((x) => x.path !== e.path); paintInsights(); }
+  for (const msg of state.chat.msgs) if (msg.links) msg.links = msg.links.filter((l) => l.path !== e.path);
+  patchChat();
+});
 on<ChatEvent>("pointchat-event", (e) => { applyEvent(state.chat, e, fmtErr, fmtNote); patchChat(); });
 on<null>("pointchat-context", () => void refreshCtx());
+window.addEventListener("pagehide", () => { void state.voice?.stop(); void state.meeting?.stop(); });
 on<string>("panel-view", (v) => { state.view = v as View; render(); });
+on<string>("panel-mode", (m) => { state.expanded = m === "window"; render(); });
+// The pill (src/../public/dock.html) asks for mute/stop here: this page owns the call and the conversation.
+on<string>("dock-action", (a) => {
+  if (a === "mute") { if (meetingOn()) state.meeting?.toggleMute(); else state.voice?.toggleMute(); }
+  else if (a === "stop") void (meetingOn() ? state.meeting?.stop() : voiceOn() ? state.voice?.stop() : state.chat.busy ? stopChat() : undefined);
+});
 on<Activity>("activity", (a) => { state.activity = [a, ...state.activity].slice(0, 100); if (state.view === "activity") render(); });
 on<{ server: string }>("pair_link", (p) => { state.link = p.server; render(); });
 
 setLanguage(null); // until settings arrive: device language
 void (async () => {
   state.info = await call<AppInfo>("app_info");
+  state.expanded = await call<boolean>("panel_is_expanded").catch(() => false);
   await refresh();
   loadBots();
   void refreshCtx();

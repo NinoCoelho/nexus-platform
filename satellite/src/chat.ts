@@ -11,10 +11,27 @@ import type { Bot } from "./route.ts";
 /** A bot the quick chat suggests handing the question to (validated by the Rust side). */
 export interface Suggestion { bot: string; label: string; message: string }
 
+/** Action items proposed after a meeting; nothing is created until the user picks a destination and sends. */
+export interface TodoCard {
+  meetingId: string;
+  items: { title: string; owner: string | null; due: string | null; context: string; on: boolean }[];
+  state: "idle" | "loading" | "open" | "sending" | "done" | "error";
+  boards: { path: string; title: string; lanes: { id: string; title: string }[] }[];
+  calendars: { path: string; title: string }[];
+  board: string; lane: string; calendar: string;
+  result?: string;
+}
+
 export interface ChatMsg {
-  /** u = user, a = assistant, t = small note (tool / routing), e = error */
-  role: "u" | "a" | "t" | "e";
+  /** u = user, a = assistant, t = small note (tool / routing), e = error, m = a sentence of the meeting transcript */
+  role: "u" | "a" | "t" | "e" | "m";
   text: string;
+  /** t: files to open (the meeting report, transcript, drafts) */
+  links?: { label: string; path: string }[];
+  /** t: action items found in the meeting, to send to a board / calendar */
+  todo?: TodoCard;
+  /** m: who said it */
+  who?: string;
   /** assistant placeholder waiting for the first token */
   empty?: boolean;
   /** quick-chat answer: bots it proposes (the user decides by clicking) */
@@ -52,9 +69,11 @@ export interface ChatState {
   bots: Bot[];
   draft: string;
   pick: PickList | null;
+  /** messages sent while a turn runs, in order: shown as chips above the composer until their turn starts */
+  queue: string[];
 }
 
-export const newChat = (): ChatState => ({ msgs: [], busy: false, ctx: null, bots: [], draft: "", pick: null });
+export const newChat = (): ChatState => ({ msgs: [], busy: false, ctx: null, bots: [], draft: "", pick: null, queue: [] });
 
 export type ErrKind = "unpaired" | "expired" | "novision" | "other";
 
@@ -83,6 +102,16 @@ export function beginTurn(c: ChatState, text: string): void {
   c.msgs.push({ role: "u", text });
   c.msgs.push({ role: "a", text: "", empty: true });
   c.busy = true;
+}
+
+/** A message sent while a turn is running: it waits as a chip and starts when its turn comes (`next` event). */
+export function queueTurn(c: ChatState, text: string): void {
+  c.queue.push(text);
+}
+
+/** Stop: whatever was waiting is dropped together with the running turn (the Rust side does the same). */
+export function clearQueue(c: ChatState): void {
+  c.queue = [];
 }
 
 /** Applies one streamed event. `fmtErr` turns the raw error detail into the text shown. */
@@ -144,6 +173,12 @@ export function applyEvent(c: ChatState, e: ChatEvent, fmtErr: (detail: string) 
     case "end": {
       dropEmptyPlaceholder(c);
       c.busy = false;
+      break;
+    }
+    case "next": {
+      // the Rust side started the oldest queued message
+      const text = c.queue.shift();
+      if (text !== undefined) beginTurn(c, text);
       break;
     }
   }
