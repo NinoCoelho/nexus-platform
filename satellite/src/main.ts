@@ -12,7 +12,7 @@ import { LANG_LABELS, LOCALES, getLang, matchLang, rich, setLanguage, t, type Ke
 import { applyEvent, beginTurn, classifyError, clearQueue, newChat, queueTurn, type ChatEvent, type PendingCtx, type TodoCard } from "./chat.ts";
 import { renderMd } from "./md.ts";
 import { VoiceCall } from "./voice-call.ts";
-import { MeetingCall } from "./meeting-call.ts";
+import { MeetingCall, type MeetingWho } from "./meeting-call.ts";
 import { classifyMeetingError, elapsedLabel, meetingContext, type Artifact } from "./meeting.ts";
 import { classifyVoiceError } from "./voice.ts";
 import { applyPick, botLabel, botMatches, fileInsert, pickTrigger, route, type Bot } from "./route.ts";
@@ -28,6 +28,8 @@ const state = {
   meeting: null as MeetingCall | null,
   /** first use: the consent notice is showing in the meeting bar */
   meetingAsk: false,
+  /** the "who am I in this meeting" panel before a meeting starts (only when the vault has profiles) */
+  meetingPick: null as null | { profiles: { id: string; name: string }[]; profile: string; context: string; paths: string },
   /** local transcription: the switch + model of this machine, and the download in progress (pct, or an error) */
   stt: null as SttStatus | null,
   sttDl: null as { pct: number } | { err: string } | null,
@@ -195,6 +197,7 @@ function sttBlock(st: Settings): string {
   else right = `<span class="muted">${esc(t("settings.stt.missing"))}</span> <button class="link" data-act="stt-download">${esc(t("settings.stt.download"))}</button>`;
   const err = dl && "err" in dl ? `<p class="hint">${esc(t("settings.stt.err", { detail: dl.err }))}</p>` : "";
   return `<h2>${esc(t("settings.stt.title"))}</h2>
+    <div class="row"><div class="v"><div>${esc(t("meeting.lang.title"))}</div><p class="hint">${esc(t("meeting.lang.hint"))}</p></div><select name="meeting_language" aria-label="${esc(t("meeting.lang.title"))}">${langOptionsHtml(st.meeting_language || "auto", false, false)}</select></div>
     <div class="row"><div class="v"><div>${esc(t("settings.stt.toggle"))}</div><p class="hint">${esc(t("settings.stt.hint"))}</p></div><button class="toggle end" role="switch" aria-checked="${st.local_stt}" aria-label="${esc(t("settings.stt.toggle"))}" data-toggle="local_stt"></button></div>
     <div class="row"><div class="k">${esc(t("settings.stt.model", { id: s.model.id, mb: String(mb) }))}</div><div class="v">${right}</div></div>${err}`;
 }
@@ -548,9 +551,42 @@ function fmtMeetingErr(detail: string): string {
   return k === "other" ? t("meeting.err.other", { detail }) : t(`meeting.err.${k}` as Key);
 }
 
+/** The input picker (always there while live) and, when the microphone has gone quiet, the warning next to it. */
+function micPickHtml(m: MeetingCall): string {
+  const warn = m.state.micSilent ? `<span class="mic-warn" role="alert">${esc(t("meeting.mic.silent"))}</span>` : "";
+  if (m.mics.length < 2) return warn;
+  const opts = m.mics.map((d) => `<option value="${esc(d.id)}"${d.id === m.micId ? " selected" : ""}>${esc(d.label)}</option>`).join("");
+  return `${warn}<select class="mic-pick${m.state.micSilent ? " warn" : ""}" data-mic title="${esc(t("meeting.mic.pick"))}" aria-label="${esc(t("meeting.mic.pick"))}">${opts}</select>`;
+}
+
+const PROFILE_KEY = "nexus.meeting.profile";
+const MEETING_LANGS = ["pt", "en", "es", "fr", "de", "it"];
+
+/** The meeting language box: "detect" first, then the language found (or the one the user chose). */
+function langOptionsHtml(sel: string, detected: boolean, live: boolean): string {
+  const names = new Intl.DisplayNames([getLang()], { type: "language" });
+  const nameOf = (c: string): string => { try { return names.of(c) ?? c; } catch { return c; } };
+  const codes = MEETING_LANGS.includes(sel) || sel === "auto" ? MEETING_LANGS : [...MEETING_LANGS, sel];
+  const auto = live && sel === "auto" ? t("meeting.lang.detecting") : t("meeting.lang.auto");
+  return [`<option value="auto"${sel === "auto" ? " selected" : ""}>${esc(auto)}</option>`,
+    ...codes.map((c) => `<option value="${c}"${c === sel ? " selected" : ""}>${esc(nameOf(c))}${c === sel && detected ? ` · ${esc(t("meeting.lang.detected"))}` : ""}</option>`)].join("");
+}
+
+/** Profile, background text and vault documents the assistant should know before the meeting starts. */
+function startPanelHtml(p: NonNullable<typeof state.meetingPick>): string {
+  const opts = [`<option value="">${esc(t("meeting.start.none"))}</option>`, ...p.profiles.map((x) => `<option value="${esc(x.id)}"${x.id === p.profile ? " selected" : ""}>${esc(x.name)}</option>`)].join("");
+  return `<div class="start-panel">
+    <label>${esc(t("meeting.start.profile"))}<select name="mp-profile">${opts}</select></label>
+    <label>${esc(t("meeting.start.context"))}<textarea name="mp-context" rows="3" maxlength="60000" placeholder="${esc(t("meeting.start.context.ph"))}">${esc(p.context)}</textarea></label>
+    <label>${esc(t("meeting.start.paths"))}<input name="mp-paths" value="${esc(p.paths)}" placeholder="${esc(t("meeting.start.paths.ph"))}" autocomplete="off"></label>
+    <div class="start-actions"><button type="button" class="btn small primary" data-act="meeting-go">${esc(t("meeting.start.go"))}</button>
+    <button type="button" class="btn small" data-act="meeting-pick-no">${esc(t("meeting.consent.cancel"))}</button></div></div>`;
+}
+
 function meetingBarHtml(): string {
   const m = state.meeting;
   if (!m?.active) {
+    if (state.meetingPick) return startPanelHtml(state.meetingPick);
     if (!state.meetingAsk) return "";
     return `<span class="vlabel">${esc(t("meeting.consent"))}</span>
       <button type="button" class="btn small primary" data-act="meeting-consent-ok">${esc(t("meeting.consent.ok"))}</button>
@@ -562,6 +598,8 @@ function meetingBarHtml(): string {
     : st.phase === "saving" ? t("meeting.saving")
     : `${t(m.muted ? "meeting.mutedMic" : "meeting.live")}${clock} · ${t(st.system ? "meeting.system.on" : "meeting.system.off")} · ${t(st.local ? "meeting.stt.local" : "meeting.stt.server")}`;
   return `<span class="pulse ${st.phase === "live" && !m.muted ? "rec" : st.phase === "live" ? "muted" : "connecting"}"></span><span class="vlabel">${esc(label)}</span>
+    ${st.phase === "live" ? micPickHtml(m) : ""}
+    ${st.phase === "live" ? `<select class="lang-pick" data-lang title="${esc(t("meeting.lang.title"))}" aria-label="${esc(t("meeting.lang.title"))}">${langOptionsHtml(st.lang, st.langDetected, true)}</select>` : ""}
     ${st.phase === "live" ? `<button type="button" class="ins-toggle${st.insights.on ? " on" : ""}" data-act="ins-toggle" title="${esc(t(st.insights.on ? "meeting.hint.ins.off" : "meeting.hint.ins.on"))}">${IC.spark} ${esc(t("meeting.ins.title"))}</button>` + iconBtn("ins-open-tpl", t("meeting.hint.template"), IC.doc) + iconBtn("meeting-mark", t("meeting.hint.mark"), IC.flag) : ""}`;
 }
 
@@ -616,7 +654,10 @@ function paintMeeting(): void {
   const icons = document.getElementById("chat-icons");
   if (icons) icons.innerHTML = chatIconsHtml();
   const bar = document.getElementById("meeting-bar");
-  if (bar) { bar.innerHTML = meetingBarHtml(); bar.hidden = !meetingOn() && !state.meetingAsk; }
+  // never rewrite the panel under the user's hands: typed text and focus would be lost
+  const typing = !!bar && bar.contains(document.activeElement) && !!(document.activeElement as HTMLElement | null)?.closest?.(".start-panel");
+  if (bar && !typing) { bar.innerHTML = meetingBarHtml(); }
+  if (bar) bar.hidden = !meetingOn() && !state.meetingAsk && !state.meetingPick;
   const ta = app.querySelector<HTMLTextAreaElement>('textarea[name="chatq"]');
   if (ta) ta.placeholder = t(meetingLive() ? "meeting.placeholder" : "chat.placeholder");
   pushDock();
@@ -643,19 +684,33 @@ async function toggleMeeting(): Promise<void> {
   const m = ensureMeeting();
   if (m.active) { await m.stop(); return; }
   if (!hasConsent()) { state.meetingAsk = true; paintMeeting(); return; }
-  await startMeeting();
+  await beginMeeting();
 }
 
-async function startMeeting(): Promise<void> {
+/** With profiles in the vault the user says who they are first; without any, the meeting starts at once as before. */
+async function beginMeeting(): Promise<void> {
   state.meetingAsk = false;
+  let profiles: { id: string; name: string }[] = [];
+  try { profiles = (await call<{ profiles: { id: string; name: string }[] }>("meeting_profiles")).profiles ?? []; } catch { /* old server or offline: no panel */ }
+  if (!profiles.length) { await startMeeting(); return; }
+  let last = ""; try { last = localStorage.getItem(PROFILE_KEY) ?? ""; } catch { /* private mode */ }
+  state.meetingPick = { profiles, profile: profiles.some((x) => x.id === last) ? last : "", context: "", paths: "" };
+  paintMeeting();
+}
+
+async function startMeeting(who: MeetingWho = {}): Promise<void> {
+  state.meetingAsk = false;
+  state.meetingPick = null;
   // both capture the microphone: a meeting replaces a running voice call
   if (state.voice?.active) await state.voice.stop();
-  await ensureMeeting().start();
+  await ensureMeeting().start("", who);
 }
 
 // the elapsed time in the bar
 window.setInterval(() => {
   if (!meetingLive()) return;
+  // repainting would close an open dropdown
+  if (document.activeElement instanceof HTMLSelectElement && (document.activeElement.hasAttribute("data-mic") || document.activeElement.hasAttribute("data-lang"))) return;
   const bar = document.getElementById("meeting-bar");
   if (bar) bar.innerHTML = meetingBarHtml();
 }, 1000);
@@ -721,7 +776,7 @@ function chatView(): string {
         <div class="cicons" id="chat-icons">${chatIconsHtml()}</div></div>
       <div class="route" id="chat-route">${esc(routeLine())}</div>
       <div class="voicebar" id="voice-bar" role="status" aria-live="polite"${voiceOn() ? "" : " hidden"}>${voiceBarHtml()}</div>
-      <div class="voicebar meetingbar" id="meeting-bar" role="status" aria-live="polite"${meetingOn() || state.meetingAsk ? "" : " hidden"}>${meetingBarHtml()}</div></form><div class="ins-panel" id="ins-panel"${meetingLive() && state.meeting?.state.insights.on ? "" : " hidden"}>${insightsHtml()}</div></main>`;
+      <div class="voicebar meetingbar" id="meeting-bar" role="status" aria-live="polite"${meetingOn() || state.meetingAsk || state.meetingPick ? "" : " hidden"}>${meetingBarHtml()}</div></form><div class="ins-panel" id="ins-panel"${meetingLive() && state.meeting?.state.insights.on ? "" : " hidden"}>${insightsHtml()}</div></main>`;
 }
 
 /** Streaming update without re-rendering the page (keeps focus, caret and scroll). */
@@ -849,7 +904,15 @@ async function act(name: string, el: HTMLElement): Promise<void> {
       patchChat(); return;
     }
     case "meeting-toggle": await toggleMeeting(); return;
-    case "meeting-consent-ok": try { localStorage.setItem(CONSENT_KEY, "1"); } catch { /* private mode: asks again next time */ } await startMeeting(); return;
+    case "meeting-consent-ok": try { localStorage.setItem(CONSENT_KEY, "1"); } catch { /* private mode: asks again next time */ } await beginMeeting(); return;
+    case "meeting-pick-no": state.meetingPick = null; paintMeeting(); return;
+    case "meeting-go": {
+      const p = state.meetingPick;
+      if (!p) return;
+      try { localStorage.setItem(PROFILE_KEY, p.profile); } catch { /* private mode */ }
+      await startMeeting({ profile: p.profile, context: p.context, paths: p.paths.split(/[,\n]/).map((x) => x.trim()).filter(Boolean) });
+      return;
+    }
     case "meeting-consent-no": state.meetingAsk = false; paintMeeting(); return;
     case "ins-toggle": { const m = state.meeting; if (m?.live) { m.setInsights(!m.state.insights.on); m.state.insights.on = !m.state.insights.on; paintMeeting(); } return; }
     case "ins-dismiss": { const i = state.meeting?.state.insights; if (i) { const c = i.cards.find((x) => x.id === Number(el.dataset.id)); if (c) state.meeting?.dismiss(c.title); i.cards = i.cards.filter((x) => x.id !== Number(el.dataset.id)); paintInsights(); } return; }
@@ -989,6 +1052,10 @@ app.addEventListener("input", (ev) => {
   const i = ev.target as HTMLInputElement;
   if (i.name === "server") state.form.server = i.value;
   if (i.name === "code") state.form.code = i.value;
+  if (state.meetingPick) {
+    if (i.name === "mp-context") state.meetingPick.context = i.value;
+    if (i.name === "mp-paths") state.meetingPick.paths = i.value;
+  }
   if (i.name === "chatq") {
     state.chat.draft = i.value;
     const r = document.getElementById("chat-route");
@@ -1013,6 +1080,10 @@ addEventListener("keydown", (ev) => { if (ev.key === "Escape" && !state.expanded
 addEventListener("focus", loadBots);
 app.addEventListener("change", (ev) => {
   const i = ev.target as HTMLInputElement;
+  if (i.dataset && "lang" in i.dataset) { void state.meeting?.setLanguage(i.value); return; }
+  if (i.name === "meeting_language") { void call<string>("meeting_language", { lang: i.value }).then((c) => { if (state.settings) state.settings.meeting_language = c; }).catch(() => {}); return; }
+  if (i.dataset && "mic" in i.dataset) { void state.meeting?.switchMic(i.value); return; }
+  if (i.name === "mp-profile" && state.meetingPick) { state.meetingPick.profile = i.value; return; }
   const tk = i.dataset?.todo;
   if (tk) {
     const td = state.chat.msgs[Number(i.dataset.i)]?.todo;

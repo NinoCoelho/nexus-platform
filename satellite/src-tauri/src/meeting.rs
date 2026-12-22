@@ -52,6 +52,8 @@ struct Meeting {
     sys: Option<SysAudio>,
     /// Local transcription: the audio stays on this machine and only `utterance` text goes to the server.
     local: Option<Arc<Pipeline>>,
+    /// The language of the local transcription (pinned or being detected); `None` when the server transcribes.
+    lang: Option<Arc<crate::localstt::lang::LangCtl>>,
 }
 
 // SAFETY: the ScreenCaptureKit stream is only ever started and stopped (never shared across threads concurrently):
@@ -96,6 +98,8 @@ pub struct Started {
     local: bool,
     /// Why it is not, when the user asked for it (`model_missing`, `model: …`, `server_old`); empty otherwise.
     local_error: String,
+    /// The language the user set (`pt`, `en`…), or `auto` while it is still to be detected.
+    language: String,
 }
 
 /// Starts a meeting. `events` gets `{type: ready|transcript|note|error|closed|end, ...}` as JSON. The system audio is
@@ -106,6 +110,9 @@ pub async fn meeting_start(
     core: State<'_, Arc<Core>>,
     title: String,
     system_audio: bool,
+    profile: Option<String>,
+    context: Option<String>,
+    context_paths: Option<Vec<String>>,
     events: Channel<InvokeResponseBody>,
 ) -> Result<Started, String> {
     if meeting().is_some() {
@@ -127,9 +134,21 @@ pub async fn meeting_start(
     let (tx, mut rx) = mpsc::channel::<Out>(QUEUE);
     let title: String = title.trim().chars().take(120).collect();
     // Local transcription when the user turned it on and the model is here; anything else goes to the server as before.
+    let preset = core.settings().meeting_language;
+    let lang = crate::localstt::lang::LangCtl::new(&preset);
+    // Whisper detected the language and the vote locked it: tell the page (the box shows it) and the server (cards and report follow it).
+    let on_lang: Arc<dyn Fn(String) + Send + Sync> = {
+        let (ev, tx) = (events.clone(), tx.clone());
+        Arc::new(move |code: String| {
+            let _ = ev.send(json_event("language", serde_json::json!({ "lang": code, "detected": true })));
+            let _ = tx.blocking_send(Out::Text(serde_json::json!({ "type": "language", "lang": code }).to_string()));
+        })
+    };
+    let vocab = crate::localstt::prompt::new_vocab();
     let (mut transcriber, mut local_error) = if core.settings().local_stt {
         let c = core.clone();
-        match tauri::async_runtime::spawn_blocking(move || crate::localstt::load(&c, None)).await.map_err(|e| e.to_string())? {
+        let (l, cb, vc) = (lang.clone(), on_lang.clone(), vocab.clone());
+        match tauri::async_runtime::spawn_blocking(move || crate::localstt::load(&c, l, cb, vc)).await.map_err(|e| e.to_string())? {
             Ok(t) => (Some(t), String::new()),
             Err(e) => {
                 crate::warn!("meeting: local transcription unavailable: {e}");
@@ -139,9 +158,20 @@ pub async fn meeting_start(
     } else {
         (None, String::new())
     };
-    let mut start = serde_json::json!({ "type": "start", "sample_rate": sysaudio::RATE, "title": title, "language": "auto" });
+    let mut start = serde_json::json!({ "type": "start", "sample_rate": sysaudio::RATE, "title": title, "language": if matches!(preset.as_str(), "pt" | "en" | "es") { preset.as_str() } else { "auto" } });
     if transcriber.is_some() {
         start["stt"] = "client".into();
+    }
+    // Who I am in this meeting and what the assistant should know (the server ignores what it does not know).
+    if let Some(p) = profile.map(|p| p.trim().to_string()).filter(|p| !p.is_empty()) {
+        start["profile"] = p.into();
+    }
+    if let Some(c) = context.map(|c| c.trim().chars().take(60_000).collect::<String>()).filter(|c| !c.is_empty()) {
+        start["context"] = c.into();
+    }
+    let paths: Vec<String> = context_paths.unwrap_or_default().into_iter().map(|p| p.trim().to_string()).filter(|p| !p.is_empty()).take(6).collect();
+    if !paths.is_empty() {
+        start["context_paths"] = paths.into();
     }
     sink.send(Message::Text(start.to_string().into())).await.map_err(|e| e.to_string())?;
     // The server's `ready` says which mode it accepted (an old server ignores `stt` and wants audio).
@@ -156,6 +186,10 @@ pub async fn meeting_start(
     if transcriber.is_some() && serde_json::from_str::<serde_json::Value>(&ready).ok().and_then(|v| v["stt"].as_str().map(str::to_string)).as_deref() != Some("client") {
         transcriber = None;
         local_error = "server_old".into();
+    }
+    // The server read the profile/context: the names and acronyms in it go to the transcriber's prompt.
+    if let Some(v) = serde_json::from_str::<serde_json::Value>(&ready).ok().and_then(|v| v["vocab"].as_str().map(str::to_string)) {
+        crate::localstt::prompt::set_vocab(&vocab, &v);
     }
     let _ = events.send(InvokeResponseBody::Json(ready));
     let local = transcriber.map(|t| {
@@ -250,8 +284,8 @@ pub async fn meeting_start(
     }
     let system = sys.is_some();
     let is_local = local.is_some();
-    *meeting() = Some(Meeting { tx, abort: handle.inner().abort_handle(), sys, local });
-    Ok(Started { system, system_error, local: is_local, local_error })
+    *meeting() = Some(Meeting { tx, abort: handle.inner().abort_handle(), sys, local, lang: is_local.then_some(lang.clone()) });
+    Ok(Started { system, system_error, local: is_local, local_error, language: lang.current().unwrap_or_else(|| "auto".into()) })
 }
 
 /// One microphone frame (raw PCM16 mono 16 kHz) as the request body.
@@ -357,4 +391,19 @@ mod tests {
     fn system_frame_is_about_80ms_of_16k_mono() {
         assert_eq!(SYS_FRAME_BYTES, 2560);
     }
+}
+
+/// The user picked the meeting language (`auto` = detect). Saved for the next meetings; applied to the one running, if any:
+/// the local transcriber and the server (transcription hint, cards and report) both follow.
+#[tauri::command]
+pub fn meeting_language(core: State<'_, Arc<Core>>, lang: String) -> Result<String, String> {
+    let code = if lang.trim().eq_ignore_ascii_case("auto") { "auto".to_string() } else { crate::localstt::lang::normalize(&lang).ok_or("bad_language")? };
+    core.update_settings(|s| s.meeting_language = code.clone());
+    if let Some(m) = meeting().as_ref() {
+        if let Some(l) = &m.lang {
+            l.set(&code);
+        }
+        let _ = m.tx.try_send(Out::Text(serde_json::json!({ "type": "language", "lang": code }).to_string()));
+    }
+    Ok(code)
 }

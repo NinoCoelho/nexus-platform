@@ -61,6 +61,8 @@ pub struct Settings {
     pub onboarded: bool,
     /// Meeting mode: transcribe on this computer (whisper.cpp) instead of on the server. Needs the model downloaded.
     pub local_stt: bool,
+    /// Meeting language: `auto` (detect from the first utterances, then keep it) or a Whisper code (`pt`, `en`…).
+    pub meeting_language: String,
 }
 
 impl Default for Settings {
@@ -92,6 +94,7 @@ impl Default for Settings {
             max_concurrent_calls: 8,
             onboarded: false,
             local_stt: false,
+            meeting_language: "auto".into(),
         }
     }
 }
