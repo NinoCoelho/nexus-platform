@@ -401,7 +401,8 @@ async def test_share_skill_overlay_points_at_the_source_and_follows_grants(app) 
                         json={"subject_type": "group", "subject_id": "ops"})
         assert r.status_code == 200 and r.json()["folder_access"] == []
         ov = SS.source_overlay(p.store, g)
-        assert ov == {"status-diario": {"path": str(src), "owner": "c@x.com"}}
+        assert ov == {"status-diario": {"path": str(src), "owner": "c@x.com", "v": ov["status-diario"]["v"]}}
+        assert ov["status-diario"]["v"]  # content stamp: owner edits must change the fingerprint
         # the owner never gets their own skill back as a reference
         assert SS.source_overlay(p.store, p.store.get_user(_uid(app, "c@x.com"))) == {}
         other = (await c.get("/api/shared-skills", headers=_h(app, "g@x.com"))).json()

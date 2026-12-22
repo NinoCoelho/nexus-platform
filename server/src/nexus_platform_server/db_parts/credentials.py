@@ -201,7 +201,8 @@ class CredentialsMixin(StoreBase):
 
     def resolve_credentials_for_user(self, user: dict[str, Any]) -> list[dict[str, Any]]:
         """Entitled set of a user (§7.1): own private ones ∪ org
-        concedidas a ele (direto/plano) ∪ org concedidas a skills."""
+        concedidas a ele (direto/plano) ∪ org concedidas a skills (catalog,
+        grupo ou compartilhadas por referência)."""
         uid = str(user["id"])
         plan_id = str(user.get("plan_id") or "")
         with self.write_lock:
@@ -216,11 +217,18 @@ class CredentialsMixin(StoreBase):
                 "           OR (subject_type='skill' AND subject_id IN ("
                 "               SELECT skill FROM skill_grants WHERE user_id=?"
                 "               UNION SELECT skill FROM org_skill_access"
-                "                WHERE group_id='*' OR group_id=?)))))"
+                "                WHERE group_id='*' OR group_id=?"
+                # skills delivered by sharing (shared_skills_for_user's rule)
+                "               UNION SELECT s.name FROM shared_skills s"
+                "                WHERE s.owner_user_id<>? AND EXISTS ("
+                "                 SELECT 1 FROM shared_skill_grants g WHERE g.skill_id=s.id AND ("
+                "                  (g.subject_type='user' AND g.subject_id=?) OR"
+                "                  (g.subject_type='group' AND g.subject_id=?)"
+                "                  OR g.subject_type='*')))))))"
                 # org first, user last: the user's OWN credential
                 # wins over the corporate one of the same name when injected into the env.
                 " ORDER BY CASE scope WHEN 'org' THEN 0 ELSE 1 END",
-                (uid, uid, plan_id, uid, plan_id),
+                (uid, uid, plan_id, uid, plan_id, uid, uid, plan_id),
             ).fetchall()
         return [dict(r) for r in rows]
 

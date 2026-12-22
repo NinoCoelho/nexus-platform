@@ -46,8 +46,19 @@ def source_overlay(store: Any, user: dict[str, Any]) -> dict[str, dict[str, str]
             continue
         if not shareable(str(owner["home_path"]), s["name"]):
             continue
-        out[s["name"]] = {"path": str(skill_dir(str(owner["home_path"]), s["name"])), "owner": owner["email"]}
+        src = skill_dir(str(owner["home_path"]), s["name"])
+        out[s["name"]] = {"path": str(src), "owner": owner["email"], "v": _content_stamp(src)}
     return out
+
+
+def _content_stamp(src: Path) -> str:
+    """Changes whenever the owner edits SKILL.md, so the fingerprint (and the consumer's
+    registry reload) follows the owner's edits instead of only the share itself."""
+    try:
+        st = (src / "SKILL.md").stat()
+    except OSError:
+        return ""
+    return f"{st.st_mtime_ns}-{st.st_size}"
 
 
 def fingerprint(overlay: dict[str, dict[str, str]]) -> str:
