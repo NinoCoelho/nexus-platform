@@ -2026,6 +2026,11 @@
    "APIRoute"
   ],
   [
+   "GET",
+   "/meetings/profiles",
+   "APIRoute"
+  ],
+  [
    "POST",
    "/meetings/actions",
    "APIRoute"
