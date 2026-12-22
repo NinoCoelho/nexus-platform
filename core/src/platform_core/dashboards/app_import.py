@@ -37,8 +37,12 @@ def app_root(vault_root: Path, folder: Any) -> tuple[str, Path]:
     if not rel or "\0" in rel or ".." in rel.replace("\\", "/").split("/"):
         raise DashboardError([f"pasta do app inválida: {folder!r}"])
     root = Path(os.path.realpath(vault_root))
-    real = Path(os.path.realpath(root / rel))
-    if real == root or root not in real.parents:
+    try:
+        # resolve_path also maps ``Shared/<name>/...`` onto the mounted shared folder
+        real = Path(os.path.realpath(vault.resolve_path(rel)))
+    except ValueError:
+        raise DashboardError([f"pasta do app fora do vault: {folder!r}"]) from None
+    if real == root or not _inside_allowed(root, real):
         raise DashboardError([f"pasta do app fora do vault: {folder!r}"])
     if not real.is_dir():
         raise FileNotFoundError(f"app folder not found: {rel}")
@@ -62,10 +66,28 @@ def read_app_widgets(vault_root: Path, folder: Any) -> tuple[str, list[dict[str,
     return rel, out
 
 
+def _inside_allowed(root: Path, real: Path) -> bool:
+    """Inside the vault or inside a shared folder mounted for this user."""
+    from .. import shared_mounts
+
+    bases = [root] + [Path(os.path.realpath(m["path"])) for m in shared_mounts.mounts().values()]
+    return any(real == b or b in real.parents for b in bases)
+
+
 def root_escape(vault_root: Path, p: Path) -> bool:
     root = Path(os.path.realpath(vault_root))
-    real = Path(os.path.realpath(p))
-    return root != real and root not in real.parents
+    return not _inside_allowed(root, Path(os.path.realpath(p)))
+
+
+def _vault_file(vault_root: Path, rel: str) -> Path:
+    """Real file for a vault path (``Shared/<name>/..`` -> its mount). A path that
+    resolves outside is returned lexically so ``root_escape`` reports it."""
+    from .. import vault
+
+    try:
+        return vault.resolve_path(rel)
+    except ValueError:
+        return vault_root / rel
 
 
 TABLE_EXTS = (".csv", ".tsv", ".md")  # what widget_query._derive_table_name / the engine loads
@@ -79,7 +101,7 @@ def _resolve_table(vault_root: Path, folder: str, parts: list[str]) -> str:
     """
     base = f"{folder}/{'/'.join(parts)}"
     tried = [base] if base.lower().endswith(TABLE_EXTS) else [base + e for e in TABLE_EXTS]
-    found = [t for t in tried if (vault_root / t).is_file()]
+    found = [t for t in tried if _vault_file(vault_root, t).is_file()]
     if not found:
         raise DashboardError([f"tabela {'/'.join(parts)!r} não encontrada no app; tentei: {', '.join(tried)}"])
     if len(found) > 1:
@@ -159,7 +181,7 @@ def convert_widget(vault_root: Path, folder: str, w: dict[str, Any]) -> dict[str
         renames[old.lower()] = new
         news.add(new)
     for path, _ in pairs:
-        p = vault_root / path
+        p = _vault_file(vault_root, path)
         if p.exists() and root_escape(vault_root, p):
             raise DashboardError([f"tabela fora do vault: {path!r}"])
     query = rewrite_query(str(w["query"]), renames)
