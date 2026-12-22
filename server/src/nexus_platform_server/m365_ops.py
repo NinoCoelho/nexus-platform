@@ -1,0 +1,401 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
+"""Microsoft 365 operations as the signed-in user (Graph delegated): mail, calendar,
+SharePoint. ``READ_OPS`` are read-only; ``WRITE_OPS`` change data (each one needs the admin's
+``allow_write`` and the matching scope in the user's grant — enforced by the route — and
+the human's approval, asked by the worker before it calls).
+
+Every result is shaped for an LLM: small ``$select``, plain-text bodies, truncated.
+Graph error bodies are never forwarded (only the HTTP status → a stable message).
+Authorization is Graph's own: the user's token can only reach what the user can.
+"""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Awaitable, Callable
+from typing import Any
+from urllib.parse import quote
+
+from .graph import GraphClient, GraphError
+from .kb_extractors import SUPPORTED, ExtractError, extract_markdown
+
+MAX_TEXT_CHARS = 24_000
+_MAIL_SELECT = "id,subject,from,receivedDateTime,bodyPreview,isRead,hasAttachments,webLink,conversationId"
+_EVENT_SELECT = "id,subject,start,end,location,organizer,attendees,isAllDay,isCancelled,webLink,bodyPreview"
+_ID_RE = re.compile(r"^[A-Za-z0-9_\-=+/.!,:$@ ]{1,2048}$")
+
+
+class OpError(Exception):
+    def __init__(self, message: str, status: int = 400) -> None:
+        super().__init__(message)
+        self.status = status
+
+
+def _id(value: Any, field: str) -> str:
+    v = str(value or "").strip()
+    if not v or not _ID_RE.match(v):
+        raise OpError(f"{field} is required or invalid")
+    return quote(v, safe="")  # an id can never add path segments/query
+
+
+def _limit(value: Any, default: int, hi: int) -> int:
+    try:
+        return max(1, min(hi, int(value)))
+    except (TypeError, ValueError):
+        return default
+
+
+def _odata_str(value: str) -> str:
+    return value.replace("'", "''")
+
+
+def _text(value: Any, cap: int = MAX_TEXT_CHARS) -> tuple[str, bool]:
+    s = str(value or "")
+    return (s[:cap], True) if len(s) > cap else (s, False)
+
+
+async def _get(graph: GraphClient, url: str, headers: dict[str, str] | None = None) -> dict[str, Any]:
+    resp = await graph.request("GET", url, headers=headers, retry_429=True)
+    _check(resp.status_code)
+    data = resp.json()
+    return data if isinstance(data, dict) else {}
+
+
+def _check(status: int) -> None:
+    if status in (200, 201, 202, 204):
+        return
+    msg = {
+        400: "Graph rejected the request (check the arguments)",
+        401: "Microsoft 365 session invalid; reconnect",
+        403: "not allowed by Microsoft 365 (missing consent/permission)",
+        404: "not found (or no access)",
+        429: "Microsoft 365 is throttling; try again shortly",
+    }.get(status, f"Microsoft 365 error (HTTP {status})")
+    raise OpError(msg, 502 if status >= 500 else status)
+
+
+def _addr(entry: Any) -> dict[str, str]:
+    ea = (entry or {}).get("emailAddress") or {}
+    return {"name": str(ea.get("name") or ""), "email": str(ea.get("address") or "")}
+
+
+# --- mail ----------------------------------------------------------------------
+
+
+async def mail_search(graph: GraphClient, a: dict[str, Any]) -> dict[str, Any]:
+    top = _limit(a.get("limit"), 10, 25)
+    folder = str(a.get("folder") or "").strip().lower()
+    base = {"inbox": "/me/mailFolders/inbox/messages", "sent": "/me/mailFolders/sentitems/messages",
+            "drafts": "/me/mailFolders/drafts/messages"}.get(folder, "/me/messages")
+    q = f"$select={_MAIL_SELECT}&$top={top}"
+    query = str(a.get("query") or "").strip()
+    headers = None
+    if query:
+        # $search cannot be combined with $orderby/$filter in Graph
+        q += f'&$search="{quote(query.replace(chr(34), " "), safe="")}"'
+        headers = {"ConsistencyLevel": "eventual"}
+    else:
+        q += "&$orderby=receivedDateTime desc"
+        filters = []
+        if a.get("since"):
+            filters.append(f"receivedDateTime ge {_odata_str(str(a['since']))}")
+        if a.get("unread_only"):
+            filters.append("isRead eq false")
+        if filters:
+            q += "&$filter=" + quote(" and ".join(filters), safe="")
+    data = await _get(graph, f"{base}?{q.replace(' ', '%20')}", headers)
+    return {"messages": [
+        {
+            "id": m.get("id"), "subject": m.get("subject"), "from": _addr(m.get("from")),
+            "received": m.get("receivedDateTime"), "preview": _text(m.get("bodyPreview"), 300)[0],
+            "unread": m.get("isRead") is False, "has_attachments": bool(m.get("hasAttachments")),
+            "link": m.get("webLink"),
+        } for m in data.get("value", [])
+    ]}
+
+
+async def mail_read(graph: GraphClient, a: dict[str, Any]) -> dict[str, Any]:
+    mid = _id(a.get("id"), "id")
+    m = await _get(
+        graph,
+        f"/me/messages/{mid}?$select=id,subject,from,toRecipients,ccRecipients,receivedDateTime,"
+        "body,hasAttachments,webLink,conversationId",
+        {"Prefer": 'outlook.body-content-type="text"'},
+    )
+    body, truncated = _text((m.get("body") or {}).get("content"))
+    atts: list[dict[str, Any]] = []
+    if m.get("hasAttachments"):
+        att = await _get(graph, f"/me/messages/{mid}/attachments?$select=id,name,size,contentType&$top=50")
+        atts = [{"id": x.get("id"), "name": x.get("name"), "size": x.get("size"),
+                 "content_type": x.get("contentType")} for x in att.get("value", [])]
+    return {
+        "id": m.get("id"), "subject": m.get("subject"), "from": _addr(m.get("from")),
+        "to": [_addr(r) for r in m.get("toRecipients", [])],
+        "cc": [_addr(r) for r in m.get("ccRecipients", [])],
+        "received": m.get("receivedDateTime"), "body": body, "truncated": truncated,
+        "attachments": atts, "link": m.get("webLink"),
+    }
+
+
+# --- calendar --------------------------------------------------------------------
+
+
+def _event(e: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "id": e.get("id"), "subject": e.get("subject"),
+        "start": (e.get("start") or {}).get("dateTime"), "end": (e.get("end") or {}).get("dateTime"),
+        "timezone": (e.get("start") or {}).get("timeZone"), "all_day": bool(e.get("isAllDay")),
+        "cancelled": bool(e.get("isCancelled")),
+        "location": (e.get("location") or {}).get("displayName"),
+        "organizer": _addr(e.get("organizer")),
+        "attendees": [{**_addr(x), "response": ((x.get("status") or {}).get("response"))}
+                      for x in e.get("attendees", [])][:30],
+        "preview": _text(e.get("bodyPreview"), 500)[0], "link": e.get("webLink"),
+    }
+
+
+async def cal_list(graph: GraphClient, a: dict[str, Any]) -> dict[str, Any]:
+    start, end = str(a.get("start") or "").strip(), str(a.get("end") or "").strip()
+    if not start or not end:
+        raise OpError("start and end (ISO 8601) are required")
+    tz = str(a.get("timezone") or "UTC").strip()
+    top = _limit(a.get("limit"), 25, 100)
+    url = (f"/me/calendarView?startDateTime={quote(start, safe='')}&endDateTime={quote(end, safe='')}"
+           f"&$select={_EVENT_SELECT}&$orderby=start/dateTime&$top={top}")
+    data = await _get(graph, url, {"Prefer": f'outlook.timezone="{tz.replace(chr(34), "")}"'})
+    return {"events": [_event(e) for e in data.get("value", [])]}
+
+
+async def cal_get(graph: GraphClient, a: dict[str, Any]) -> dict[str, Any]:
+    tz = str(a.get("timezone") or "UTC").strip()
+    e = await _get(graph, f"/me/events/{_id(a.get('id'), 'id')}?$select={_EVENT_SELECT},body",
+                   {"Prefer": f'outlook.timezone="{tz.replace(chr(34), "")}", outlook.body-content-type="text"'})
+    out = _event(e)
+    out["body"], out["truncated"] = _text((e.get("body") or {}).get("content"))
+    return {"event": out}
+
+
+# --- SharePoint / OneDrive ---------------------------------------------------------
+
+
+def _item(it: dict[str, Any]) -> dict[str, Any]:
+    ref = it.get("parentReference") or {}
+    return {
+        "name": it.get("name"), "item_id": it.get("id"), "drive_id": ref.get("driveId"),
+        "site_id": ref.get("siteId"), "size": it.get("size"), "folder": "folder" in it,
+        "modified": it.get("lastModifiedDateTime"), "link": it.get("webUrl"),
+    }
+
+
+async def sp_search(graph: GraphClient, a: dict[str, Any]) -> dict[str, Any]:
+    query = str(a.get("query") or "").strip()
+    if not query:
+        raise OpError("query is required")
+    body = {"requests": [{"entityTypes": ["driveItem"], "query": {"queryString": query[:300]},
+                          "from": 0, "size": _limit(a.get("limit"), 10, 25)}]}
+    resp = await graph.request("POST", "/search/query", json=body, retry_429=True)
+    _check(resp.status_code)
+    out: list[dict[str, Any]] = []
+    for resp_item in (resp.json() or {}).get("value", []):
+        for cont in resp_item.get("hitsContainers", []):
+            for hit in cont.get("hits", []):
+                res = hit.get("resource") or {}
+                if res:
+                    out.append({**_item(res), "summary": _text(hit.get("summary"), 300)[0]})
+    return {"results": out}
+
+
+async def sp_list(graph: GraphClient, a: dict[str, Any]) -> dict[str, Any]:
+    top = _limit(a.get("limit"), 50, 200)
+    if a.get("drive_id"):
+        drive = _id(a["drive_id"], "drive_id")
+        where = f"/items/{_id(a['item_id'], 'item_id')}" if a.get("item_id") else "/root"
+        data = await _get(graph, f"/drives/{drive}{where}/children?$top={top}")
+        return {"items": [_item(i) for i in data.get("value", [])]}
+    if a.get("site_id"):
+        data = await _get(graph, f"/sites/{_id(a['site_id'], 'site_id')}/drives?$select=id,name,webUrl")
+        return {"drives": [{"drive_id": d.get("id"), "name": d.get("name"), "link": d.get("webUrl")}
+                           for d in data.get("value", [])]}
+    q = str(a.get("site_search") or "").strip()
+    if not q:
+        raise OpError("give drive_id (+item_id), site_id or site_search")
+    data = await _get(graph, f"/sites?search={quote(q, safe='')}&$top={min(top, 25)}")
+    return {"sites": [{"site_id": s.get("id"), "name": s.get("displayName"), "link": s.get("webUrl")}
+                      for s in data.get("value", [])]}
+
+
+async def sp_read(graph: GraphClient, a: dict[str, Any], max_bytes: int) -> dict[str, Any]:
+    drive, item = _id(a.get("drive_id"), "drive_id"), _id(a.get("item_id"), "item_id")
+    meta = await _get(graph, f"/drives/{drive}/items/{item}?$select=id,name,size,webUrl,file,folder")
+    name = str(meta.get("name") or "")
+    if "folder" in meta:
+        raise OpError("that item is a folder; use sp_list")
+    if not name.lower().endswith(SUPPORTED):
+        raise OpError(f"unsupported file type (supported: {', '.join(SUPPORTED)})")
+    if int(meta.get("size") or 0) > max_bytes:
+        raise OpError("file above the size limit", 413)
+    try:
+        data = await graph.download(f"/drives/{drive}/items/{item}/content", max_bytes)
+        text = extract_markdown(name, data)
+    except GraphError as exc:
+        _check(exc.status or 502)
+        raise OpError(str(exc), 502) from exc
+    except ExtractError as exc:
+        raise OpError(f"could not extract text: {exc}", 422) from exc
+    content, truncated = _text(text)
+    return {"name": name, "content": content, "truncated": truncated, "link": meta.get("webUrl")}
+
+
+READ_OPS: dict[str, Callable[..., Awaitable[dict[str, Any]]]] = {
+    "mail_search": mail_search, "mail_read": mail_read,
+    "cal_list": cal_list, "cal_get": cal_get,
+    "sp_search": sp_search, "sp_list": sp_list, "sp_read": sp_read,
+}
+
+
+# --- writes ---------------------------------------------------------------------
+# op -> delegated scope the user must have granted
+WRITE_SCOPES = {
+    "mail_draft": "Mail.ReadWrite", "mail_send": "Mail.Send",
+    "cal_create": "Calendars.ReadWrite", "cal_update": "Calendars.ReadWrite",
+    "cal_delete": "Calendars.ReadWrite", "sp_upload": "Files.ReadWrite.All",
+}
+MAX_RECIPIENTS = 50
+MAX_UPLOAD_BYTES = 4 * 1_048_576  # simple upload limit of Graph
+_EMAIL_RE = re.compile(r"^[^@\s<>,;\"']{1,64}@[A-Za-z0-9.-]{1,255}\.[A-Za-z]{2,}$")
+_BAD_NAME = re.compile(r'[\\/:*?"<>|\x00-\x1f]')
+
+
+def _emails(value: Any, field: str) -> list[str]:
+    if value is None or value == "":
+        return []
+    items = value if isinstance(value, list) else [value]
+    out = []
+    for it in items:
+        addr = str(it or "").strip()
+        if not _EMAIL_RE.match(addr):
+            raise OpError(f"{field}: invalid e-mail address")
+        out.append(addr)
+    return out
+
+
+def _recips(addrs: list[str]) -> list[dict[str, Any]]:
+    return [{"emailAddress": {"address": a}} for a in addrs]
+
+
+def _message(a: dict[str, Any]) -> tuple[dict[str, Any], list[str]]:
+    to, cc, bcc = (_emails(a.get(k), k) for k in ("to", "cc", "bcc"))
+    if len(to) + len(cc) + len(bcc) > MAX_RECIPIENTS:
+        raise OpError(f"at most {MAX_RECIPIENTS} recipients")
+    body = str(a.get("body") or "")
+    if len(body) > 200_000:
+        raise OpError("body too large")
+    return {
+        "subject": str(a.get("subject") or "")[:255],
+        "body": {"contentType": "HTML" if a.get("html") else "Text", "content": body},
+        "toRecipients": _recips(to), "ccRecipients": _recips(cc), "bccRecipients": _recips(bcc),
+    }, to
+
+
+async def _send(graph: GraphClient, method: str, url: str, body: Any = None, **kw: Any) -> Any:
+    resp = await graph.request(method, url, json=body, **kw)  # writes are not retried blindly
+    _check(resp.status_code)
+    try:
+        return resp.json() if resp.content else {}
+    except ValueError:
+        return {}
+
+
+async def mail_draft(graph: GraphClient, a: dict[str, Any]) -> dict[str, Any]:
+    msg, _ = _message(a)
+    d = await _send(graph, "POST", "/me/messages", msg)
+    return {"draft_id": d.get("id"), "link": d.get("webLink"), "saved_in": "Drafts (not sent)"}
+
+
+async def mail_send(graph: GraphClient, a: dict[str, Any]) -> dict[str, Any]:
+    reply_to = a.get("reply_to_id")
+    if reply_to:
+        action = "replyAll" if a.get("reply_all") else "reply"
+        await _send(graph, "POST", f"/me/messages/{_id(reply_to, 'reply_to_id')}/{action}",
+                    {"comment": str(a.get("body") or "")[:200_000]})
+        return {"sent": True, "reply": action}
+    msg, to = _message(a)
+    if not to:
+        raise OpError("to is required")
+    await _send(graph, "POST", "/me/sendMail", {"message": msg, "saveToSentItems": True})
+    return {"sent": True}
+
+
+def _event_body(a: dict[str, Any], *, creating: bool) -> dict[str, Any]:
+    out: dict[str, Any] = {}
+    tz = str(a.get("timezone") or "UTC")[:64]
+    if "subject" in a:
+        out["subject"] = str(a["subject"] or "")[:255]
+    for k in ("start", "end"):
+        if a.get(k):
+            out[k] = {"dateTime": str(a[k])[:40], "timeZone": tz}
+    if creating and not (out.get("subject") and out.get("start") and out.get("end")):
+        raise OpError("subject, start and end are required")
+    if "location" in a:
+        out["location"] = {"displayName": str(a["location"] or "")[:255]}
+    if "body" in a:
+        out["body"] = {"contentType": "Text", "content": str(a["body"] or "")[:100_000]}
+    if "all_day" in a:
+        out["isAllDay"] = bool(a["all_day"])
+    if "attendees" in a:
+        att = _emails(a["attendees"], "attendees")
+        if len(att) > MAX_RECIPIENTS:
+            raise OpError(f"at most {MAX_RECIPIENTS} attendees")
+        out["attendees"] = [{**r, "type": "required"} for r in _recips(att)]
+    if not out:
+        raise OpError("nothing to change")
+    return out
+
+
+async def cal_create(graph: GraphClient, a: dict[str, Any]) -> dict[str, Any]:
+    e = await _send(graph, "POST", "/me/events", _event_body(a, creating=True))
+    return {"event_id": e.get("id"), "link": e.get("webLink")}
+
+
+async def cal_update(graph: GraphClient, a: dict[str, Any]) -> dict[str, Any]:
+    body = _event_body({k: v for k, v in a.items() if k != "id"}, creating=False)
+    e = await _send(graph, "PATCH", f"/me/events/{_id(a.get('id'), 'id')}", body)
+    return {"event_id": e.get("id") or a.get("id"), "updated": sorted(body)}
+
+
+async def cal_delete(graph: GraphClient, a: dict[str, Any]) -> dict[str, Any]:
+    await _send(graph, "DELETE", f"/me/events/{_id(a.get('id'), 'id')}")
+    return {"deleted": True}
+
+
+async def sp_upload(graph: GraphClient, a: dict[str, Any]) -> dict[str, Any]:
+    name = str(a.get("name") or "").strip()
+    if not name or name in (".", "..") or _BAD_NAME.search(name) or len(name) > 200:
+        raise OpError("name must be a plain file name (no / \\ : * ? \" < > |)")
+    content = str(a.get("content") or "").encode("utf-8")
+    if len(content) > MAX_UPLOAD_BYTES:
+        raise OpError("content above the 4 MB upload limit", 413)
+    drive = _id(a.get("drive_id"), "drive_id")
+    parent = f"/items/{_id(a['parent_id'], 'parent_id')}" if a.get("parent_id") else "/root"
+    behavior = "replace" if a.get("overwrite") else "fail"  # never overwrite unless asked
+    resp = await graph.request(
+        "PUT",
+        f"/drives/{drive}{parent}:/{quote(name, safe='')}:/content?@microsoft.graph.conflictBehavior={behavior}",
+        content=content, headers={"Content-Type": "application/octet-stream"},
+    )
+    if resp.status_code == 409:
+        raise OpError("a file with that name already exists (set overwrite to replace it)", 409)
+    _check(resp.status_code)
+    item = resp.json() if resp.content else {}
+    return {"item_id": item.get("id"), "link": item.get("webUrl"), "size": len(content)}
+
+
+WRITE_OPS: dict[str, Callable[..., Awaitable[dict[str, Any]]]] = {
+    "mail_draft": mail_draft, "mail_send": mail_send,
+    "cal_create": cal_create, "cal_update": cal_update, "cal_delete": cal_delete,
+    "sp_upload": sp_upload,
+}

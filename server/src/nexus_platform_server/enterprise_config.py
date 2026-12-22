@@ -132,6 +132,59 @@ class SharepointConfig:
 
 
 @dataclass(frozen=True)
+class M365Config:
+    """[m365] — per-user (delegated) Microsoft 365 connector: mail, calendar, SharePoint.
+
+    The refresh tokens live encrypted on the gateway; the worker never sees them.
+    ``allow_write`` also requests the *ReadWrite/Send scopes (every write is still
+    approved by the human in the worker).
+    """
+
+    enabled: bool = False
+    tenant: str = ""
+    client_id: str = ""
+    client_secret_credential: str = "m365-client-secret"  # NAME of the org credential
+    redirect_uri: str = ""  # empty = <gateway base>/m365/callback
+    allow_write: bool = False
+    max_attachment_mb: int = 10
+    login_host: str = LOGIN_HOST
+    graph_base: str = GRAPH_BASE
+
+    READ_SCOPES = (
+        "offline_access", "User.Read", "Mail.Read", "Calendars.Read",
+        "Files.Read.All", "Sites.Read.All",
+    )
+    WRITE_SCOPES = ("Mail.ReadWrite", "Mail.Send", "Calendars.ReadWrite", "Files.ReadWrite.All")
+
+    @property
+    def ready(self) -> bool:
+        return bool(self.enabled and self.tenant and self.client_id)
+
+    @property
+    def scopes(self) -> tuple[str, ...]:
+        return self.READ_SCOPES + (self.WRITE_SCOPES if self.allow_write else ())
+
+    @classmethod
+    def from_raw(cls, raw: Any) -> "M365Config":
+        if not isinstance(raw, dict):
+            return cls()
+        d = cls()
+        return cls(
+            enabled=raw.get("enabled", False) is True,
+            tenant=str(raw.get("tenant", "") or "").strip(),
+            client_id=str(raw.get("client_id", "") or "").strip(),
+            client_secret_credential=str(
+                raw.get("client_secret_credential") or d.client_secret_credential
+            ).strip(),
+            redirect_uri=str(raw.get("redirect_uri", "") or "").strip(),
+            allow_write=raw.get("allow_write", False) is True,
+            max_attachment_mb=_int(raw.get("max_attachment_mb"), d.max_attachment_mb, 1, 100),
+            login_host=str(raw.get("login_host") or LOGIN_HOST).rstrip("/"),
+            graph_base=str(raw.get("graph_base") or GRAPH_BASE).rstrip("/"),
+        )
+
+
+@dataclass(frozen=True)
 class KbConfig:
     """[kb] — global Knowledge Base."""
 
@@ -153,6 +206,7 @@ class EnterpriseConfig:
     oidc: OidcConfig = field(default_factory=OidcConfig)
     sharepoint: SharepointConfig = field(default_factory=SharepointConfig)
     kb: KbConfig = field(default_factory=KbConfig)
+    m365: M365Config = field(default_factory=M365Config)
 
     @classmethod
     def from_toml(cls, raw: dict[str, Any]) -> "EnterpriseConfig":
@@ -161,6 +215,7 @@ class EnterpriseConfig:
             oidc=OidcConfig.from_raw(auth.get("oidc") if isinstance(auth, dict) else None),
             sharepoint=SharepointConfig.from_raw(raw.get("sharepoint")),
             kb=KbConfig.from_raw(raw.get("kb")),
+            m365=M365Config.from_raw(raw.get("m365")),
         )
 
 

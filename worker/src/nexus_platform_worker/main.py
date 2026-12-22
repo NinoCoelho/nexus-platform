@@ -98,6 +98,13 @@ def main() -> int:
                     registry, gateway_url=gateway_url, instance_token=instance_token
                 ):
                     bridged.append("kb")
+            if os.environ.get("NEXUS_PLATFORM_M365") == "1":
+                from nexus_platform_worker.m365_tools import register_m365_tools
+
+                if register_m365_tools(
+                    registry, gateway_url=gateway_url, instance_token=instance_token
+                ):
+                    bridged.append("m365")
             from nexus_platform_worker.shared_tools import register_shared_tools
 
             if register_shared_tools(registry, gateway_url=gateway_url, instance_token=instance_token):

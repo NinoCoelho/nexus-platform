@@ -24,6 +24,7 @@ import BrandingSection from "../components/admin/BrandingSection";
 import VoiceSection from "../components/admin/VoiceSection";
 import PlatformDefaultsSection from "../components/admin/PlatformDefaultsSection";
 import IdentitySection from "../components/admin/IdentitySection";
+import M365AdminSection from "../components/admin/M365Section";
 import OffboardingSection from "../components/admin/OffboardingSection";
 import SharepointSection from "../components/admin/SharepointSection";
 import AdminSearch, { revealSetting } from "../components/admin/AdminSearch";
@@ -67,6 +68,7 @@ const NAV_GROUPS = [
     tabs: [
       { id: "identity", label: "org.nav.identity" },
       { id: "sharepoint", label: "org.nav.sharepoint" },
+      { id: "m365", label: "org.nav.m365" },
       { id: "offboarding", label: "org.nav.offboarding" },
     ],
   },
@@ -195,6 +197,7 @@ export default function Admin() {
       {tab === "defaults" && <PlatformDefaultsSection />}
       {tab === "identity" && <IdentitySection users={users} onRefreshUsers={() => void refreshUsers()} />}
       {tab === "sharepoint" && <SharepointSection />}
+      {tab === "m365" && <M365AdminSection />}
       {tab === "offboarding" && <OffboardingSection users={users} onRefreshUsers={() => void refreshUsers()} />}
       {tab === "agents" && <AgentsSection />}
       {tab === "heartbeat" && <HeartbeatPanel />}

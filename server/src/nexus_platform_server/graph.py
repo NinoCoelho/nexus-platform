@@ -13,8 +13,9 @@ org credential (write-only) resolved by the caller.
 
 from __future__ import annotations
 
+import asyncio
 import time
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Awaitable, Callable
 from typing import Any
 
 import httpx
@@ -36,6 +37,7 @@ class GraphClient:
         client_secret: str,
         login_host: str,
         graph_base: str,
+        token_provider: Callable[[], Awaitable[str]] | None = None,
     ) -> None:
         self._http = client
         self._tenant = tenant
@@ -45,8 +47,13 @@ class GraphClient:
         self.base = graph_base.rstrip("/")
         self._token = ""
         self._expires = 0.0
+        # Delegated (per-user) flows inject their own token source; the default stays
+        # app-only client_credentials.
+        self._provider = token_provider
 
     async def _ensure_token(self) -> str:
+        if self._provider is not None:
+            return await self._provider()
         if self._token and time.monotonic() < self._expires - 60:
             return self._token
         try:
@@ -72,19 +79,34 @@ class GraphClient:
         self._expires = time.monotonic() + int(data.get("expires_in") or 3600)
         return token
 
-    async def request(self, method: str, url: str, *, json: Any = None) -> httpx.Response:
-        """`url` relative to the Graph base or absolute (nextLink/deltaLink)."""
+    async def request(
+        self, method: str, url: str, *, json: Any = None,
+        headers: dict[str, str] | None = None, retry_429: bool = False,
+        content: bytes | None = None,
+    ) -> httpx.Response:
+        """`url` relative to the Graph base or absolute (nextLink/deltaLink).
+
+        ``retry_429`` (interactive callers only) waits ``Retry-After`` (capped) once.
+        """
         token = await self._ensure_token()
         full = url if url.startswith("http") else f"{self.base}{url}"
         if not full.startswith(self.base):
             raise GraphError("URL outside the configured Graph")  # forged nextLink
-        try:
-            resp = await self._http.request(
-                method, full, json=json, headers={"Authorization": f"Bearer {token}"},
-                follow_redirects=False,
-            )
-        except httpx.HTTPError as exc:
-            raise GraphError(f"Graph unreachable: {type(exc).__name__}") from exc
+        hdrs = {**(headers or {}), "Authorization": f"Bearer {token}"}
+        for attempt in range(2 if retry_429 else 1):
+            try:
+                resp = await self._http.request(
+                    method, full, json=json, content=content, headers=hdrs, follow_redirects=False,
+                )
+            except httpx.HTTPError as exc:
+                raise GraphError(f"Graph unreachable: {type(exc).__name__}") from exc
+            if resp.status_code != 429 or attempt:
+                break
+            try:
+                wait = min(10.0, max(0.0, float(resp.headers.get("retry-after", "1"))))
+            except ValueError:
+                wait = 1.0
+            await asyncio.sleep(wait)
         return resp
 
     async def download(self, url: str, max_bytes: int) -> bytes:

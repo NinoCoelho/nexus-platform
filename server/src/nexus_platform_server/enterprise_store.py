@@ -60,6 +60,14 @@ CREATE TABLE IF NOT EXISTS sync_status(
   started_at TEXT, finished_at TEXT, status TEXT NOT NULL DEFAULT 'never',
   error TEXT NOT NULL DEFAULT '', stats_json TEXT NOT NULL DEFAULT '{}'
 );
+CREATE TABLE IF NOT EXISTS m365_tokens(
+  user_id TEXT PRIMARY KEY, refresh_token_enc TEXT NOT NULL,
+  scopes TEXT NOT NULL DEFAULT '', upn TEXT NOT NULL DEFAULT '', updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS m365_states(
+  state TEXT PRIMARY KEY, user_id TEXT NOT NULL, verifier TEXT NOT NULL,
+  redirect_uri TEXT NOT NULL, created_at TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS sp_drives(
   drive_id TEXT PRIMARY KEY, slug TEXT UNIQUE NOT NULL, site TEXT NOT NULL,
   library TEXT NOT NULL, delta_link TEXT NOT NULL DEFAULT '',
@@ -126,6 +134,40 @@ class EnterpriseStore:
             " updated_at=excluded.updated_at",
             (key, json.dumps(value, ensure_ascii=False), _iso()),
         )
+
+    # m365 (delegated tokens: the blob is already encrypted by the caller) --------
+    def m365_put_state(self, state: str, user_id: str, verifier: str, redirect_uri: str) -> None:
+        cutoff = _iso(_now() - _dt.timedelta(seconds=STATE_TTL_SECS))
+        self._exec("DELETE FROM m365_states WHERE created_at < ?", (cutoff,))
+        self._exec(
+            "INSERT INTO m365_states(state,user_id,verifier,redirect_uri,created_at) VALUES(?,?,?,?,?)",
+            (state, user_id, verifier, redirect_uri, _iso()),
+        )
+
+    def m365_pop_state(self, state: str) -> dict[str, Any] | None:
+        """Single use (callback anti-replay)."""
+        with self._s.write_lock:
+            row = self._one("SELECT * FROM m365_states WHERE state=?", (state,))
+            if row:
+                self._c.execute("DELETE FROM m365_states WHERE state=?", (state,))
+                self._c.commit()
+        if not row or row["created_at"] < _iso(_now() - _dt.timedelta(seconds=STATE_TTL_SECS)):
+            return None
+        return row
+
+    def m365_save_token(self, user_id: str, refresh_enc: str, scopes: str, upn: str) -> None:
+        self._exec(
+            "INSERT INTO m365_tokens(user_id,refresh_token_enc,scopes,upn,updated_at) VALUES(?,?,?,?,?)"
+            " ON CONFLICT(user_id) DO UPDATE SET refresh_token_enc=excluded.refresh_token_enc,"
+            " scopes=excluded.scopes, upn=excluded.upn, updated_at=excluded.updated_at",
+            (user_id, refresh_enc, scopes, upn, _iso()),
+        )
+
+    def m365_get_token(self, user_id: str) -> dict[str, Any] | None:
+        return self._one("SELECT * FROM m365_tokens WHERE user_id=?", (user_id,))
+
+    def m365_delete_token(self, user_id: str) -> bool:
+        return self._exec("DELETE FROM m365_tokens WHERE user_id=?", (user_id,)) > 0
 
     # oidc state / handoff ----------------------------------------------------
     def put_state(self, state: str, nonce: str, verifier: str, redirect_uri: str) -> None:
@@ -235,6 +277,9 @@ class EnterpriseStore:
 
     def set_user_status(self, user_id: str, status: str) -> None:
         self._exec("UPDATE users SET status=? WHERE id=?", (status, user_id))
+        if status != "active":
+            # a long-lived refresh token must not outlive the account being usable
+            self.m365_delete_token(user_id)
 
     # group map -----------------------------------------------------------
     def list_group_map(self) -> list[dict[str, Any]]:

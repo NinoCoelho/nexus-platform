@@ -129,6 +129,8 @@ FEATURE_DEFAULTS: dict[str, bool] = {
     # Personal MCP servers (Settings > MCP: stdio runs arbitrary commands): admin-only
     # by default — admins define org-wide servers under Admin > Connections instead.
     "can_personal_mcp": False,
+    # Microsoft 365 (mail, calendar, SharePoint as the user): opt-in per group.
+    "can_m365": False,
 }
 
 
