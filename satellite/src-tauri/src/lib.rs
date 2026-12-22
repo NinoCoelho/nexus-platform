@@ -28,6 +28,7 @@ pub mod pointchat;
 pub mod panel;
 #[cfg(feature = "gui")]
 pub mod artifact;
+#[cfg(feature = "gui")]
 pub mod dock;
 #[cfg(feature = "gui")]
 pub mod voice;
