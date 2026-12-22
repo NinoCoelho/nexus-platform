@@ -16,7 +16,8 @@ import { MeetingCall } from "./meeting-call.ts";
 import { classifyMeetingError, elapsedLabel, meetingContext, type Artifact } from "./meeting.ts";
 import { classifyVoiceError } from "./voice.ts";
 import { applyPick, botLabel, botMatches, fileInsert, pickTrigger, route, type Bot } from "./route.ts";
-import { call, on, mockMode, type Activity, type AppInfo, type Confirm, type AwayStatus, type DesktopPerms, type Identity, type PolicyStatus, type ScriptsData, type Settings, type Status } from "./api";
+import { call, on, mockMode, type Activity, type AppInfo, type Confirm, type AwayStatus, type DesktopPerms, type Identity, type PolicyStatus, type ScriptsData, type Settings, type SttStatus, type Status } from "./api";
+import { Channel } from "@tauri-apps/api/core";
 
 type View = "chat" | "status" | "confirm" | "activity" | "settings";
 
@@ -27,6 +28,9 @@ const state = {
   meeting: null as MeetingCall | null,
   /** first use: the consent notice is showing in the meeting bar */
   meetingAsk: false,
+  /** local transcription: the switch + model of this machine, and the download in progress (pct, or an error) */
+  stt: null as SttStatus | null,
+  sttDl: null as { pct: number } | { err: string } | null,
   /** the chat window is the maximized (resizable) one, not the tray popover */
   expanded: false,
   status: null as Status | null,
@@ -171,11 +175,28 @@ function settingsView(st: Settings): string {
     ${identityRows()}
     <label class="field" style="margin-top:6px"><span>${esc(t("settings.name"))}</span><input name="device_name" type="text" value="${esc(st.device_name)}" maxlength="60" /></label>
     ${tog("autostart", st.autostart, t("settings.autostart"), t("settings.autostartHint"))}
+    ${sttBlock(st)}
     <div class="row"><div class="k">${esc(t("settings.language"))}</div><div class="v">${esc(langValue(st))}</div></div>
     <div class="row"><div class="k">${esc(t("settings.redo"))}</div><div class="v"><button class="link" data-act="redo">${esc(t("settings.redoBtn"))}</button></div></div>
     <div class="row"><div class="k">${esc(t("settings.logs"))}</div><div class="v"><button class="link" data-act="logs">${esc(t("settings.openLogs"))}</button></div></div>
     <div class="row"><div class="k">${esc(t("settings.versionLabel"))}</div><div class="v muted">${esc(state.info?.version ?? "")} <span class="mono selectable">${esc(state.info?.data_dir ?? "")}</span></div></div>
   </main>`;
+}
+
+/** Meeting transcription on this computer: the switch, and the model of this machine (download / remove). */
+function sttBlock(st: Settings): string {
+  const s = state.stt;
+  if (!s) return "";
+  const dl = state.sttDl;
+  const mb = Math.round(s.model.size / 1e6);
+  let right: string;
+  if (dl && "pct" in dl) right = `<span class="muted">${esc(t("settings.stt.downloading", { pct: String(dl.pct) }))}</span>`;
+  else if (s.model.installed) right = `<span class="muted">${esc(t("settings.stt.installed"))}</span> <button class="link danger" data-act="stt-remove">${esc(t("settings.stt.remove"))}</button>`;
+  else right = `<span class="muted">${esc(t("settings.stt.missing"))}</span> <button class="link" data-act="stt-download">${esc(t("settings.stt.download"))}</button>`;
+  const err = dl && "err" in dl ? `<p class="hint">${esc(t("settings.stt.err", { detail: dl.err }))}</p>` : "";
+  return `<h2>${esc(t("settings.stt.title"))}</h2>
+    <div class="row"><div class="v"><div>${esc(t("settings.stt.toggle"))}</div><p class="hint">${esc(t("settings.stt.hint"))}</p></div><button class="toggle end" role="switch" aria-checked="${st.local_stt}" aria-label="${esc(t("settings.stt.toggle"))}" data-toggle="local_stt"></button></div>
+    <div class="row"><div class="k">${esc(t("settings.stt.model", { id: s.model.id, mb: String(mb) }))}</div><div class="v">${right}</div></div>${err}`;
 }
 
 /** macOS permissions for desktop control (Screen Recording + Accessibility). */
@@ -539,7 +560,7 @@ function meetingBarHtml(): string {
   const clock = st.since ? ` · ${elapsedLabel(st.since, Date.now())}` : "";
   const label = st.phase === "connecting" ? t("meeting.connecting")
     : st.phase === "saving" ? t("meeting.saving")
-    : `${t(m.muted ? "meeting.mutedMic" : "meeting.live")}${clock} · ${t(st.system ? "meeting.system.on" : "meeting.system.off")}`;
+    : `${t(m.muted ? "meeting.mutedMic" : "meeting.live")}${clock} · ${t(st.system ? "meeting.system.on" : "meeting.system.off")} · ${t(st.local ? "meeting.stt.local" : "meeting.stt.server")}`;
   return `<span class="pulse ${st.phase === "live" && !m.muted ? "rec" : st.phase === "live" ? "muted" : "connecting"}"></span><span class="vlabel">${esc(label)}</span>
     ${st.phase === "live" ? `<button type="button" class="ins-toggle${st.insights.on ? " on" : ""}" data-act="ins-toggle" title="${esc(t(st.insights.on ? "meeting.hint.ins.off" : "meeting.hint.ins.on"))}">${IC.spark} ${esc(t("meeting.ins.title"))}</button>` + iconBtn("ins-open-tpl", t("meeting.hint.template"), IC.doc) + iconBtn("meeting-mark", t("meeting.hint.mark"), IC.flag) : ""}`;
 }
@@ -612,7 +633,8 @@ function ensureMeeting(): MeetingCall {
     }, fmtMeetingErr,
     (path, lines) => t("meeting.saved", { path, n: String(lines) }),
     (kind, detail) => (kind === "screen" ? t("meeting.sysErr.screen") : t("meeting.sysErr.other", { detail })),
-    (k) => t(`meeting.lab.${k}` as Key));
+    (k) => t(`meeting.lab.${k}` as Key),
+    (why) => t("meeting.stt.fallback", { why }));
   }
   return state.meeting;
 }
@@ -785,6 +807,7 @@ async function refresh(): Promise<void> {
     call<ScriptsData>("list_scripts"), call<Identity>("get_identity"),
     call<DesktopPerms>("desktop_permissions").catch(() => null),
   ]);
+  state.stt = await call<SttStatus>("stt_status").catch(() => null);
   state.away = await call<AwayStatus>("away_status").catch(() => null);
   setLanguage(state.settings?.account_lang);
   render();
@@ -882,6 +905,21 @@ async function act(name: string, el: HTMLElement): Promise<void> {
     case "wiz-skip": case "wiz-finish": await call("set_onboarded", { done: true }); state.wiz.step = 0; state.view = "status"; break;
     case "redo": await call("set_onboarded", { done: false }); state.wiz.step = 0; break;
     case "logs": await call("open_logs_dir"); return;
+    case "stt-download": {
+      state.sttDl = { pct: 0 };
+      render();
+      const ch = new Channel<{ type: string; done?: number; total?: number; text?: string }>();
+      ch.onmessage = (m) => {
+        if (m.type === "progress" && m.total) state.sttDl = { pct: Math.floor(((m.done ?? 0) * 100) / m.total) };
+        else if (m.type === "error") state.sttDl = { err: m.text ?? "" };
+        else if (m.type === "done") state.sttDl = null;
+        if (state.view === "settings") render();
+      };
+      await call("stt_download", { events: ch }).catch(() => {});
+      await refresh();
+      return;
+    }
+    case "stt-remove": await call("stt_remove"); await refresh(); return;
     case "away-start": {
       const apps = (document.querySelector<HTMLInputElement>('[name="away_apps"]')?.value ?? "").split(",").map((x) => x.trim()).filter(Boolean);
       const hours = Number(document.querySelector<HTMLSelectElement>('[name="away_hours"]')?.value ?? "2");
@@ -939,7 +977,7 @@ app.addEventListener("click", (ev) => {
     const on = t.getAttribute("aria-checked") !== "true";
     t.setAttribute("aria-checked", String(on));
     const cmd: Record<string, string> = {
-      autostart: "set_autostart", unattended: "set_unattended", read_only: "set_read_only",
+      autostart: "set_autostart", unattended: "set_unattended", read_only: "set_read_only", local_stt: "stt_enable",
     };
     // autostart/unattended may be refused (no allowed folder…): warns and the refresh reverts the button
     const p = call(cmd[t.dataset.toggle] ?? "set_confirm_live", { enabled: on }).catch((e) => { alert(String(e)); });

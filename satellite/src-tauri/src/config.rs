@@ -59,6 +59,8 @@ pub struct Settings {
     pub max_concurrent_calls: usize,
     /// Initial walkthrough completed (or dismissed). False = shows the wizard after pairing.
     pub onboarded: bool,
+    /// Meeting mode: transcribe on this computer (whisper.cpp) instead of on the server. Needs the model downloaded.
+    pub local_stt: bool,
 }
 
 impl Default for Settings {
@@ -89,6 +91,7 @@ impl Default for Settings {
             delegate_agents: agents,
             max_concurrent_calls: 8,
             onboarded: false,
+            local_stt: false,
         }
     }
 }

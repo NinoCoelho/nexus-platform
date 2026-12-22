@@ -12,7 +12,7 @@ import { applyMeetingEvent, classifySystemAudioError, newMeeting, type MeetingEv
 
 const RATE = 16000;
 
-interface Started { system: boolean; system_error: string }
+interface Started { system: boolean; system_error: string; local: boolean; local_error: string }
 
 export class MeetingCall {
   readonly state: MeetingState = newMeeting();
@@ -29,6 +29,7 @@ export class MeetingCall {
     private readonly fmtSaved: (path: string, lines: number) => string,
     private readonly fmtSystem: (kind: "screen" | "other", detail: string) => string,
     private readonly lab: (key: "report" | "transcript" | "template" | "pending" | "reportFail") => string = (k) => k,
+    private readonly fmtLocal: (why: string) => string = (w) => w,
   ) {}
 
   get active(): boolean { return this.state.phase !== "idle"; }
@@ -62,6 +63,8 @@ export class MeetingCall {
       events.onmessage = (m) => this.onServer(m);
       const r = await invoke<Started>("meeting_start", { title, systemAudio: true, events });
       this.state.system = r.system;
+      this.state.local = r.local;
+      if (r.local_error) this.state.msgs.push({ role: "t", text: this.fmtLocal(r.local_error) });
       if (!r.system && r.system_error) {
         this.state.msgs.push({ role: "t", text: this.fmtSystem(classifySystemAudioError(r.system_error), r.system_error) });
       }

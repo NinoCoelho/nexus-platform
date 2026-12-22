@@ -28,6 +28,7 @@ gui = [
     "dep:tauri-plugin-notification",
     "dep:tauri-plugin-single-instance",
     "custom-protocol",
+    "dep:whisper-rs",
 ]
 custom-protocol = ["tauri/custom-protocol"]
 # Without `gui`: pure CLI binary (same --headless, no Tauri/wry/WebKit linked).
@@ -87,6 +88,11 @@ xcap = "0.10.1"
 objc2 = "0.6.5"
 objc2-app-kit = { version = "0.3.2", default-features = false, features = ["NSWindow", "NSResponder"] }
 screencapturekit = "12.0.2"
+whisper-rs = { version = "0.16", features = ["metal"], optional = true }
 
 [target.'cfg(target_os = "windows")'.dependencies]
 windows-sys = { version = "0.61.2", features = ["Win32_UI_WindowsAndMessaging", "Win32_UI_HiDpi", "Win32_System_Threading", "Win32_Foundation"] }
+
+# Local meeting transcription (whisper.cpp). Optional: the headless/CLI build never links it. Needs `cmake` to build.
+[target.'cfg(not(target_os = "macos"))'.dependencies]
+whisper-rs = { version = "0.16", optional = true }

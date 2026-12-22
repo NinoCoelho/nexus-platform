@@ -36,6 +36,8 @@ pub mod voice;
 pub mod sysaudio;
 #[cfg(feature = "gui")]
 pub mod meeting;
+#[cfg(feature = "gui")]
+pub mod localstt;
 pub mod crypto;
 pub mod headless;
 pub mod hooks;

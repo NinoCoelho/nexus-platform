@@ -138,10 +138,11 @@ async def meeting_ws(ws: WebSocket) -> None:
         finally:
             by_id.pop(aid, None)
 
-    meeting = MeetingSession(rate, _stt_for(_start_language(start)), tf, emit_and_feed)
+    client_stt = start.get("stt") == "client"
+    meeting = MeetingSession(rate, _stt_for(_start_language(start)), tf, emit_and_feed, client_stt=client_stt)
     meeting.start()
     engine.start()
-    await ws.send_json({"type": "ready", "meeting_id": tf.meeting_id, "folder": tf.folder, "sample_rate": rate})
+    await ws.send_json({"type": "ready", "meeting_id": tf.meeting_id, "folder": tf.folder, "sample_rate": rate, "stt": "client" if client_stt else "server"})
     try:
         while True:
             msg = await ws.receive()
@@ -166,6 +167,12 @@ async def meeting_ws(ws: WebSocket) -> None:
                 body = ctl.get("text") if isinstance(ctl.get("text"), str) else ""
                 label = ctl.get("label") if isinstance(ctl.get("label"), str) else ""
                 await meeting.note(ctl["kind"], body[:_MAX_NOTE_CHARS], label[:120])
+            elif kind == "utterance" and client_stt:
+                try:
+                    at = float(ctl.get("at") or 0)
+                except (TypeError, ValueError):
+                    continue
+                await meeting.say(str(ctl.get("channel") or ""), ctl.get("text") if isinstance(ctl.get("text"), str) else "", at)
             elif kind == "insights":
                 await engine.set_enabled(bool(ctl.get("enabled")))
             elif kind == "dismiss":

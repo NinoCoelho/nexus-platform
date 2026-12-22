@@ -83,6 +83,8 @@ export interface Settings {
   account_lang: string | null;
   /** Initial walkthrough completed (or dismissed). */
   onboarded: boolean;
+  /** Meeting mode transcribes on this computer (needs the model). */
+  local_stt: boolean;
 }
 
 export interface AppInfo {
@@ -144,7 +146,7 @@ const mockSettings = (): Settings => ({
   allowed_dirs: ["/Users/ana/Projetos", "/Users/ana/Documentos/contratos"],
   trusted_dirs: ["/Users/ana/Projetos/nexus-api"],
   confirm_live_mutable: true, unattended: false, read_only: false, autostart: true, paused: false, lang: "pt-BR",
-  account_lang: params.get("lang"), onboarded: params.get("onb") !== "0",
+  account_lang: params.get("lang"), onboarded: params.get("onb") !== "0", local_stt: false,
 });
 
 export async function call<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
@@ -164,3 +166,6 @@ export async function call<T>(cmd: string, args?: Record<string, unknown>): Prom
 export async function on<T>(event: string, fn: (payload: T) => void): Promise<void> {
   if (inTauri) await tauriListen<T>(event, (e) => fn(e.payload));
 }
+
+/** Local transcription: the switch and the model of this machine. */
+export interface SttStatus { enabled: boolean; model: { id: string; size: number; installed: boolean } }

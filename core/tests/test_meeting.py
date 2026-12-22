@@ -184,3 +184,45 @@ def test_filed_transcript_reads_in_the_order_things_were_said(vault_root):
     order = [ln for ln in body.splitlines() if ln.startswith("[")]
     assert [ln[:10] for ln in order] == ["[00:00:03]", "[00:01:05]", "[00:01:05]", "[00:01:10]"]
     assert "depois" in order[1] and "empate" in order[2]
+
+
+@pytest.mark.asyncio
+async def test_client_stt_say_files_text_validates_and_ignores_audio(vault_root):
+    events = []
+
+    async def emit(ev):
+        events.append(ev)
+
+    async def never(pcm, rate):
+        raise AssertionError("the server must not transcribe in client mode")
+
+    m = MeetingSession(RATE, never, TranscriptFile("m2"), emit, client_stt=True)
+    m.start()
+    for f in _frames(_tone(500) + _silence(900)):
+        await m.push("me", f)  # no VAD in client mode: audio is ignored
+    await m.say("me", "  Olá time  ", 3.0)
+    await m.say("others", "Obrigado.", 4.0)  # junk
+    await m.say("bogus", "x", 5.0)  # unknown channel
+    await m.say("others", "y" * 9000, 99999.0)  # clamped
+    await m.close()
+    got = [e for e in events if e["type"] == "transcript"]
+    assert [(e["channel"], e["text"][:8]) for e in got] == [("me", "Olá time"), ("others", "yyyyyyyy")]
+    assert len(got[1]["text"]) == 4000 and got[1]["at"] <= 6
+
+
+def test_ws_client_stt_mode_takes_utterances(client, vault_root):
+    with client.websocket_connect("/meeting/ws") as ws:
+        ws.send_json({"type": "start", "sample_rate": RATE, "title": "Local", "language": "pt", "stt": "client"})
+        ready = ws.receive_json()
+        assert ready["stt"] == "client"
+        ws.send_json({"type": "utterance", "channel": "others", "at": 1.5, "text": "bom dia"})
+        ws.send_json({"type": "utterance", "channel": "me", "at": "x", "text": "ignorada"})
+        ws.send_text(json.dumps({"type": "stop"}))
+        got = []
+        while True:
+            ev = ws.receive_json()
+            got.append(ev)
+            if ev["type"] == "end":
+                break
+    assert [e["text"] for e in got if e["type"] == "transcript"] == ["bom dia"]
+    assert got[-1]["lines"] == 1
