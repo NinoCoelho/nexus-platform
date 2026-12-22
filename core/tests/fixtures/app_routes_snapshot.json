@@ -1406,6 +1406,11 @@
    "APIRoute"
   ],
   [
+   "POST",
+   "/workflows/events/m365",
+   "APIRoute"
+  ],
+  [
    "GET",
    "/workflows",
    "APIRoute"
