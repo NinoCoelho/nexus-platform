@@ -18,6 +18,32 @@ import threading
 from pathlib import Path
 
 
+class LockedCursor(sqlite3.Cursor):
+    """Cursor whose fetches also take the connection lock.
+
+    ``conn.execute(...).fetchone()`` is two steps: the lock only covered the
+    first, so another thread's execute/commit on the shared connection could
+    interleave with the fetch and make it return ``None`` (a row that exists)
+    or raise ``InterfaceError``.
+    """
+
+    def fetchone(self):
+        with self.connection.lock:
+            return super().fetchone()
+
+    def fetchmany(self, *a, **k):
+        with self.connection.lock:
+            return super().fetchmany(*a, **k)
+
+    def fetchall(self):
+        with self.connection.lock:
+            return super().fetchall()
+
+    def __next__(self):
+        with self.connection.lock:
+            return super().__next__()
+
+
 class LockedConnection(sqlite3.Connection):
     """``check_same_thread=False`` connection serialised by a re-entrant lock.
 
@@ -31,9 +57,12 @@ class LockedConnection(sqlite3.Connection):
         super().__init__(*args, **kwargs)
         self.lock = threading.RLock()
 
+    def cursor(self, factory=LockedCursor):
+        return super().cursor(factory)
+
     def execute(self, *a, **k):
         with self.lock:
-            return super().execute(*a, **k)
+            return self.cursor().execute(*a, **k)
 
     def executemany(self, *a, **k):
         with self.lock:
