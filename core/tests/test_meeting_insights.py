@@ -1,5 +1,6 @@
 """Meeting insights: topic lock, pause detection, tolerant JSON, dedupe, drafts (fake model, fake clock)."""
 
+import asyncio
 import json
 
 import pytest
@@ -66,16 +67,19 @@ class Clock:
 
 
 def _engine(replies):
-    clock, events, calls = Clock(), [], []
+    clock, events, calls, hists = Clock(), [], [], []
 
-    async def complete(system, user, fast):
+    async def complete(system, user, fast, history=None):
         calls.append((system, user, fast))
+        hists.append(list(history or []))
         return replies.pop(0)
 
     async def emit(ev):
         events.append(ev)
 
-    return InsightEngine(complete, emit, "pt", clock), clock, events, calls
+    eng = InsightEngine(complete, emit, "pt", clock)
+    eng.hists = hists
+    return eng, clock, events, calls
 
 
 async def test_pause_needs_words_silence_and_the_switch_on():
@@ -200,3 +204,106 @@ async def test_a_tiny_meeting_gets_no_report_and_a_long_one_is_condensed(vault_r
     out = await rp.condense(complete, "palavra " * 20000)  # 160k chars
     assert calls and all(calls) and len(out) < 1000  # chunks go to the fast model
     assert await rp.condense(complete, "curto") == "curto"
+
+
+# ---- the insight conversation (one session per meeting, lean history) ---------------------------------------------
+
+def _reply(title="T", label="L"):
+    return json.dumps({"insights": [{"kind": "term", "title": title, "body": "corpo " * 30}], "actions": [{"label": label, "prompt": "p"}]})
+
+
+async def test_each_round_sends_only_the_new_lines_on_top_of_the_history():
+    eng, clock, events, calls = _engine([_reply("A"), _reply("B"), _reply("C")])
+    eng.feed("Outros: contexto antigo sobre ERP")
+    await eng.set_enabled(True)
+    for n, who in enumerate(["primeira fala", "segunda fala", "terceira fala"]):
+        eng.feed(f"Outros: {who} " + "x " * 30)
+        clock.t += 60
+        await eng._insights()
+    assert "contexto antigo" in calls[0][1] and "Context so far" in calls[0][1]  # the first message carries the context
+    assert "contexto antigo" not in calls[1][1] and "primeira fala" not in calls[1][1] and "segunda fala" in calls[1][1]
+    assert "terceira fala" in calls[2][1] and "segunda fala" not in calls[2][1]
+    assert eng.hists[0] == [] and len(eng.hists[1]) == 2 and len(eng.hists[2]) == 4  # grows by one user/assistant pair a round
+    assert calls[0][0] == calls[2][0]  # same system prompt every round: a stable prefix for provider caching
+
+
+async def test_the_model_reply_is_kept_abbreviated():
+    eng, clock, _, _ = _engine([_reply("Kanban", "Fluxo"), _reply()])
+    await eng.set_enabled(True)
+    eng.feed("Outros: " + "x " * 40)
+    clock.t += 60
+    await eng._insights()
+    kept = eng._hist[-1][1]
+    assert "Kanban" in kept and "Fluxo" in kept and "corpo" not in kept and "prompt" not in kept
+    assert json.loads(kept)  # still valid JSON in the same shape, so the model keeps answering in it
+
+
+async def test_state_changes_are_sent_once_not_every_round():
+    eng, clock, _, calls = _engine([_reply(), _reply(), _reply()])
+    await eng.set_enabled(True)
+    eng.topic.topic = "ERP"
+    eng.feed("Outros: " + "x " * 40)
+    clock.t += 60
+    await eng._insights()
+    eng.reject("Riscos")
+    eng.feed("Outros: " + "y " * 40)
+    clock.t += 60
+    await eng._insights()
+    eng.feed("Outros: " + "z " * 40)
+    clock.t += 60
+    await eng._insights()
+    assert "Meeting topic: ERP" in calls[0][1] and "Meeting topic" not in calls[1][1]
+    assert "Riscos" not in calls[0][1] and "Riscos" in calls[1][1] and "Riscos" not in calls[2][1]
+
+
+async def test_a_long_history_is_condensed_into_a_summary_and_keeps_the_latest_rounds(monkeypatch):
+    import platform_core.meeting.insights as ins
+
+    monkeypatch.setattr(ins, "HISTORY_MAX_CHARS", 3000)
+    seen = []
+
+    async def complete(system, user, fast, history=None):
+        seen.append((system, user, fast, list(history or [])))
+        if system.startswith("You keep the running summary"):
+            return "RESUMO: falaram de ERP"
+        return _reply()
+
+    eng = InsightEngine(complete, lambda ev: asyncio.sleep(0), "pt", Clock())
+    await eng.set_enabled(True)
+    for n in range(8):
+        eng.feed(f"Outros: rodada {n} " + "palavra " * 60)
+        eng._last_run = -999
+        await eng._insights()
+    assert eng._summary == "RESUMO: falaram de ERP"
+    assert eng._hist[0][1].startswith("Meeting so far (summary") and "RESUMO" in eng._hist[0][1]
+    assert eng._hist_chars() < 6000 and eng._hist[-2][1].count("rodada 7") == 1  # the newest round survives verbatim
+    assert any(c[0].startswith("You keep the running summary") and c[2] for c in seen)  # condensed by the fast model
+
+
+async def test_a_failed_round_does_not_lose_lines_or_pollute_the_history():
+    calls = []
+
+    async def complete(system, user, fast, history=None):
+        calls.append(user)
+        if len(calls) == 1:
+            raise RuntimeError("provider down")
+        return _reply()
+
+    eng = InsightEngine(complete, lambda ev: asyncio.sleep(0), "pt", Clock())
+    await eng.set_enabled(True)
+    eng.feed("Outros: " + "x " * 40)
+    with pytest.raises(RuntimeError):
+        await eng._insights()
+    assert eng._hist == [] and eng._cursor == 0  # nothing consumed
+    await eng._insights()
+    assert "x x x" in calls[1] and len(eng._hist) == 2
+
+
+async def test_a_draft_sees_the_whole_transcript_and_the_summary_not_just_the_tail():
+    eng, _, _, calls = _engine(["# ok"])
+    eng.feed("Outros: ABERTURA importante do projeto")
+    for _ in range(200):
+        eng.feed("Outros: " + "enchimento " * 20)  # well past the old 6000-char window
+    eng._summary = "resumo antigo"
+    await eng.draft("diagrama")
+    assert "ABERTURA importante" in calls[0][1] and "resumo antigo" in calls[0][1] and calls[0][2] is False
