@@ -662,7 +662,10 @@ class BrowserInstance:
                     "page changed since find_element — re-run find_element for fresh refs"
                 )
             try:
-                target = self._find_cache["elements"][int(ref) - 1]
+                idx = int(ref) - 1
+                if idx < 0:  # refs are 1-based; negatives would wrap around
+                    raise IndexError(idx)
+                target = self._find_cache["elements"][idx]
             except (IndexError, TypeError, ValueError):
                 raise BrowserError(f"no element with ref={ref} in the current snapshot")
             # Prefer re-resolving by selector (scrolling shifts boxes with
