@@ -5,7 +5,7 @@
 
 import test from "node:test";
 import assert from "node:assert/strict";
-import { safeUrlTransform } from "./safeUrl.ts";
+import { safeUrlTransform, isExfilImage } from "./safeUrl.ts";
 
 test("allowed schemes pass through unchanged", () => {
   for (const u of [
@@ -27,4 +27,14 @@ test("script-capable and unknown schemes are blocked", () => {
 
 test("vault:// links keep their path", () => {
   assert.equal(safeUrlTransform("vault://a%20b/c.md"), "vault://a%20b/c.md");
+});
+
+test("remote images with a query/fragment are blocked (exfil channel), links are not", () => {
+  const evil = "https://evil.test/p.png?d=SECRET";
+  assert.equal(safeUrlTransform(evil, "src"), "");
+  assert.equal(safeUrlTransform("//evil.test/p.png#SECRET", "src"), "");
+  assert.equal(safeUrlTransform(evil, "href"), evil);
+  assert.equal(safeUrlTransform("https://cdn.test/logo.png", "src"), "https://cdn.test/logo.png");
+  assert.equal(safeUrlTransform("vault://img/a.png?v=1", "src"), "vault://img/a.png?v=1");
+  assert.equal(isExfilImage("/local/a.png?x=1"), false);
 });

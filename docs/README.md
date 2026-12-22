@@ -12,6 +12,7 @@ These documents are the source of truth. **Code does not deviate from them witho
 | [chrome-extension.md](chrome-extension.md) | remote Chrome extension: installation, security, `/ext/*` routes, page tool |
 | [enterprise-identity-kb.md](enterprise-identity-kb.md) | Entra ID login (OIDC), global KB `/kb`, SharePoint as RAG with permission trimming |
 | [offboarding.md](offboarding.md) | account offboarding, handover to another user, deletion, audit, and what it does not guarantee |
+| [prompt-injection.md](prompt-injection.md) | prompt-injection guard: untrusted-content marking, taint gate for risky tools, exfiltration filter, limits |
 | [satellite-servers.md](satellite-servers.md) | practical guide to installing, configuring and operating the satellite on servers |
 | [fase1-brief.md](fase1-brief.md) | execution brief for phase 1 (self-contained) |
 | [fase2-brief.md](fase2-brief.md) | execution brief for phase 2 (bridge + satellite, in slices 2a/2b/2c) |
