@@ -194,8 +194,17 @@ def _promote_credential(
     return cred_id
 
 
+
+async def _resync_org_skills(request: Request) -> None:
+    """Live workers must see the change now, not at their next spawn."""
+    sup = getattr(request.app.state.platform, "supervisor", None)
+    resync = getattr(sup, "resync_org_skills", None)
+    if resync is not None:
+        await resync()
+
+
 @admin_router.post("/{name}/promote")
-def promote_skill(name: str, payload: PromotePayload, request: Request) -> dict[str, Any]:
+async def promote_skill(name: str, payload: PromotePayload, request: Request) -> dict[str, Any]:
     p = _master(request)
     platform = request.app.state.platform
     store = platform.store
@@ -243,6 +252,7 @@ def promote_skill(name: str, payload: PromotePayload, request: Request) -> dict[
         json.dumps({"groups": payload.groups, "credentials_promoted": promoted,
                     "credentials_per_user": [k for k in requires if k not in promoted]}),
     )
+    await _resync_org_skills(request)
     return {
         "name": name, "version": version, "groups": payload.groups,
         "credentials_promoted": promoted,
@@ -251,7 +261,7 @@ def promote_skill(name: str, payload: PromotePayload, request: Request) -> dict[
 
 
 @admin_router.put("/{name}/access")
-def set_access(name: str, payload: AccessPayload, request: Request) -> dict[str, Any]:
+async def set_access(name: str, payload: AccessPayload, request: Request) -> dict[str, Any]:
     p = _master(request)
     store = request.app.state.platform.store
     item = store.catalog_get(name)
@@ -261,11 +271,12 @@ def set_access(name: str, payload: AccessPayload, request: Request) -> dict[str,
         raise ApiProblem(422, "provide groups or ['*']", code="groups_required")
     store.set_org_skill_access(name, payload.groups)
     store.catalog_audit(p.user_id, "access", name, detail=json.dumps(payload.groups))
+    await _resync_org_skills(request)
     return {"name": name, "groups": payload.groups}
 
 
 @admin_router.post("/{name}/demote")
-def demote_skill(
+async def demote_skill(
     name: str, request: Request, remove_credentials: bool = False
 ) -> dict[str, Any]:
     p = _master(request)
@@ -287,6 +298,7 @@ def demote_skill(
                 removed.append(c["name"])
     store.catalog_set(name, tier="community")
     store.catalog_audit(p.user_id, "demote", name, detail=json.dumps({"credentials_removed": removed}))
+    await _resync_org_skills(request)
     return {"name": name, "credentials_removed": removed}
 
 

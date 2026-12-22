@@ -51,5 +51,12 @@ def register(app: Any) -> None:
             registry.reload()
         return diff
 
+    async def reload_skills(request: Request) -> dict[str, Any]:
+        registry = getattr(request.app.state, "registry", None)
+        if registry is not None:
+            registry.reload()
+        return {"ok": True}
+
+    app.add_api_route("/internal/reload-skills", reload_skills, methods=["POST"], include_in_schema=False)
     app.add_api_route("/internal/shared-skills", put_shared_skills, methods=["PUT"], include_in_schema=False)
     app.add_api_route("/internal/shared-mounts", put_shared_mounts, methods=["PUT"], include_in_schema=False)

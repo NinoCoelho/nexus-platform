@@ -207,7 +207,7 @@ def delete_group_skill(group_id: str, name: str, request: Request) -> dict[str, 
 
 
 @router.put("/users/{user_id}")
-def put_user_group(
+async def put_user_group(
     user_id: str, payload: UserGroupPayload, request: Request
 ) -> dict[str, Any]:
     """Moves the user to the given group — the new group's ceiling applies
@@ -222,6 +222,10 @@ def put_user_group(
         raise ApiProblem(404, "group not found", code="group_not_found")
     updated = store.get_user(user_id)
     assert updated is not None
+    sup = getattr(request.app.state.platform, "supervisor", None)
+    resync = getattr(sup, "resync_org_skills", None)
+    if resync is not None:  # new group => different org skills visible
+        await resync()
     return user_row(store, updated)
 
 

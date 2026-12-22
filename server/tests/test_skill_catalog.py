@@ -10,6 +10,7 @@ from __future__ import annotations
 from pathlib import Path
 from types import SimpleNamespace
 
+import asyncio
 import pytest
 
 from nexus_platform_server import skill_catalog as sc
@@ -156,16 +157,16 @@ def test_promote_with_publisher_credential_and_demote(tmp_path):
 
     # publisher without the key → refusal and nothing changes
     with pytest.raises(ApiProblem):
-        rc.promote_skill(
+        asyncio.run(rc.promote_skill(
             "ok",
             rc.PromotePayload(groups=["g1"], credentials=[rc.CredentialDecision(key="OTHER", mode="promote")]),
             req,
-        )
-    out = rc.promote_skill(
+        ))
+    out = asyncio.run(rc.promote_skill(
         "ok",
         rc.PromotePayload(groups=["g1"], credentials=[rc.CredentialDecision(key="MY_API_KEY", mode="promote")]),
         req,
-    )
+    ))
     assert out["credentials_promoted"] == ["MY_API_KEY"]
     assert (cfg.data_dir / "org-skills" / "ok" / "SKILL.md").exists()
     org = store.list_credentials("org", "__org__")
@@ -176,7 +177,7 @@ def test_promote_with_publisher_credential_and_demote(tmp_path):
     assert [c["scope"] for c in resolved] == ["org", "user"]  # the user's own wins (comes last)
     assert store.resolve_credentials_for_user(u["u2"]) == []
 
-    res = rc.demote_skill("ok", req, remove_credentials=True)
+    res = asyncio.run(rc.demote_skill("ok", req, remove_credentials=True))
     assert res["credentials_removed"] == ["MY_API_KEY"]
     assert not (cfg.data_dir / "org-skills" / "ok").exists()
     assert store.effective_org_skills(u["u1"]) == set()
@@ -188,7 +189,28 @@ def test_promote_without_credentials_leaves_per_user(tmp_path):
     store, cfg, u = _env(tmp_path)
     _mk(u["u1"], "ok")
     sc.publish(cfg, store, u["u1"], "ok")
-    out = rc.promote_skill("ok", rc.PromotePayload(groups=["*"]), _req(store, cfg))
+    out = asyncio.run(rc.promote_skill("ok", rc.PromotePayload(groups=["*"]), _req(store, cfg)))
     assert out["credentials_per_user"] == ["MY_API_KEY"]
     assert store.list_credentials("org", "__org__") == []
     assert "ok" in store.effective_org_skills(u["u2"])
+
+
+def test_promote_access_demote_resync_live_workers(tmp_path):
+    """Regression: a promoted skill was listed by the gateway but the already-running
+    worker said "no such skill" until it respawned (sync_org_skills ran only at spawn)."""
+    from nexus_platform_server import routes_catalog as rc
+
+    store, cfg, u = _env(tmp_path)
+    _mk(u["u1"], "ok")
+    sc.publish(cfg, store, u["u1"], "ok")
+    calls: list[int] = []
+
+    async def resync() -> None:
+        calls.append(1)
+
+    req = _req(store, cfg)
+    req.app.state.platform.supervisor = SimpleNamespace(resync_org_skills=resync)
+    asyncio.run(rc.promote_skill("ok", rc.PromotePayload(groups=["g1"]), req))
+    asyncio.run(rc.set_access("ok", rc.AccessPayload(groups=["*"]), req))
+    asyncio.run(rc.demote_skill("ok", req))
+    assert len(calls) == 3

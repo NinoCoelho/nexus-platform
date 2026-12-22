@@ -16,6 +16,7 @@ association via PUT /admin/users/{id}, model gate and store roundtrip.
 
 from __future__ import annotations
 
+import asyncio
 import datetime as _dt
 import json
 from pathlib import Path
@@ -225,7 +226,7 @@ def test_put_user_group_moves_user_and_returns_row(tmp_path: Path) -> None:
     store.create_user("u1", "u1@x.com", "h", "user", "g1", str(tmp_path / "home"))
     request = _request(store)
 
-    row = routes_groups.put_user_group("u1", UserGroupPayload(group_id="g2"), request)
+    row = asyncio.run(routes_groups.put_user_group("u1", UserGroupPayload(group_id="g2"), request))
 
     assert row["id"] == "u1"
     assert row["group_id"] == "g2"
@@ -243,11 +244,11 @@ def test_put_user_group_validates_user_and_group(tmp_path: Path) -> None:
     request = _request(store)
 
     with pytest.raises(HTTPException) as exc:
-        routes_groups.put_user_group("u-fantasma", UserGroupPayload(group_id="g1"), request)
+        asyncio.run(routes_groups.put_user_group("u-fantasma", UserGroupPayload(group_id="g1"), request))
     assert exc.value.status_code == 404
 
     with pytest.raises(HTTPException) as exc:
-        routes_groups.put_user_group("u1", UserGroupPayload(group_id="plan-nope"), request)
+        asyncio.run(routes_groups.put_user_group("u1", UserGroupPayload(group_id="plan-nope"), request))
     assert exc.value.status_code == 404
 
     # nothing changed on the 404s
@@ -267,7 +268,7 @@ def test_move_group_clamps_ceiling_immediately(tmp_path: Path) -> None:
     assert engine.check_and_reserve("u1", store.get_plan("g1"), 0.40, NOW).allowed
     engine.reconcile("u1", 0.40, 0.40, model="m", now=NOW)
 
-    routes_groups.put_user_group("u1", UserGroupPayload(group_id="g2"), request)
+    asyncio.run(routes_groups.put_user_group("u1", UserGroupPayload(group_id="g2"), request))
 
     snap = engine.snapshot("u1", store.get_plan("g2"), NOW)
     assert snap["allowance_usd"] == pytest.approx(0.50)  # immediate clamp
@@ -288,7 +289,7 @@ def test_move_group_loosening_applies_next_period(tmp_path: Path) -> None:
 
     assert engine.check_and_reserve("u1", store.get_plan("g1"), 0.90, NOW).allowed
     engine.reconcile("u1", 0.90, 0.90, model="m", now=NOW)
-    routes_groups.put_user_group("u1", UserGroupPayload(group_id="g2"), request)
+    asyncio.run(routes_groups.put_user_group("u1", UserGroupPayload(group_id="g2"), request))
 
     # current month: stays on the old snapshot (1.00, with 0.90 eaten)
     decision = engine.check_and_reserve("u1", store.get_plan("g2"), 0.20, NOW)
@@ -310,7 +311,7 @@ def test_move_to_unlimited_group_is_unlimited_now(tmp_path: Path) -> None:
 
     assert engine.check_and_reserve("u1", store.get_plan("g1"), 0.90, NOW).allowed
     engine.reconcile("u1", 0.90, 0.90, model="m", now=NOW)
-    routes_groups.put_user_group("u1", UserGroupPayload(group_id="g-free"), request)
+    asyncio.run(routes_groups.put_user_group("u1", UserGroupPayload(group_id="g-free"), request))
 
     snap = engine.snapshot("u1", store.get_plan("g-free"), NOW)
     assert snap["unlimited"] is True
