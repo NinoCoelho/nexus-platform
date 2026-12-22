@@ -354,9 +354,12 @@ async def restart_worker(user_id: str, request: Request, force: bool = False) ->
 
 
 # --- auto-update: version polling (plan-auto-update) ------------------------
+# Releases are TAGS (`v*`, created by .github/workflows/release.yml) and
+# scripts/server-update.sh deploys the newest one — every host follows tags, so the
+# version indicator compares against the newest tag too (never origin/main).
 
 _REMOTE_TTL = 60.0  # s — don't hit the remote on every poll
-_remote_cache: tuple[float, str | None] = (0.0, None)  # (checked_at, sha)
+_remote_cache: tuple[float, str | None] = (0.0, None)  # (checked_at, newest tag)
 
 
 def _checkout_root() -> Path | None:
@@ -366,21 +369,25 @@ def _checkout_root() -> Path | None:
     return None
 
 
+def _git(root: Path, *args: str, timeout: int = 15) -> subprocess.CompletedProcess[str] | None:
+    try:
+        return subprocess.run(
+            ["git", *args], cwd=root, capture_output=True, text=True, timeout=timeout
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+
+
 def _current_version() -> str | None:
-    """SHA of the server checkout; falls back to `.deployed-version`
-    (deploy artifacts have no .git) and then to the package version."""
+    """Tag of the running checkout when HEAD is exactly a release tag, else its
+    SHA; falls back to `.deployed-version` (deploy artifacts have no .git) and
+    then to the package version."""
     root = _checkout_root()
     if root is not None:
-        try:
-            out = subprocess.run(
-                ["git", "rev-parse", "HEAD"],
-                cwd=root,
-                capture_output=True,
-                text=True,
-                timeout=10,
-            )
-        except (OSError, subprocess.TimeoutExpired):
-            out = None
+        tag = _git(root, "describe", "--tags", "--exact-match", "--match", "v*", "HEAD")
+        if tag is not None and tag.returncode == 0 and tag.stdout.strip():
+            return tag.stdout.strip()
+        out = _git(root, "rev-parse", "HEAD")
         if out is not None and out.returncode == 0 and out.stdout.strip():
             return out.stdout.strip()
     for base in (root, Path(__file__).resolve().parent):
@@ -393,38 +400,44 @@ def _current_version() -> str | None:
 
 
 def _latest_version() -> str | None:
-    """`origin/main` via `git ls-remote`, cached in memory (TTL 60s)."""
+    """Newest `v*` tag on origin (fetched, so it is also available locally for
+    the downgrade check), cached in memory (TTL 60s)."""
     global _remote_cache
     root = _checkout_root()
     if root is None:
         return None
-    checked_at, sha = _remote_cache
-    if sha is not None and time.monotonic() - checked_at < _REMOTE_TTL:
-        return sha
-    try:
-        out = subprocess.run(
-            ["git", "ls-remote", "origin", "refs/heads/main"],
-            cwd=root,
-            capture_output=True,
-            text=True,
-            timeout=15,
-        )
-    except (OSError, subprocess.TimeoutExpired):
-        return None  # offline: keep the last known answer, if any
-    remote = None
-    for line in out.stdout.splitlines():
-        parts = line.split()
-        if len(parts) == 2 and parts[1] == "refs/heads/main":
-            remote = parts[0]
-            break
-    if remote is not None:
-        _remote_cache = (time.monotonic(), remote)
-    return remote
+    checked_at, cached = _remote_cache
+    if cached is not None and time.monotonic() - checked_at < _REMOTE_TTL:
+        return cached
+    fetched = _git(root, "fetch", "--tags", "--quiet", "origin")
+    if fetched is None:
+        return cached  # offline: keep the last known answer, if any
+    out = _git(root, "tag", "--list", "v*", "--sort=-v:refname")
+    tag = None
+    if out is not None and out.returncode == 0:
+        tag = next((t for t in out.stdout.split() if t), None)
+    if tag is not None:
+        _remote_cache = (time.monotonic(), tag)
+    return tag or cached
+
+
+def _is_downgrade(latest: str) -> bool:
+    """True when the checkout already contains everything `latest` was cut from
+    (the release commit's parent is an ancestor of HEAD) — server-update.sh
+    refuses to deploy it, so it must not be offered as an update."""
+    root = _checkout_root()
+    if root is None:
+        return False
+    parent = _git(root, "rev-parse", "--verify", "--quiet", f"{latest}^{{commit}}^")
+    if parent is None or parent.returncode != 0 or not parent.stdout.strip():
+        return False
+    anc = _git(root, "merge-base", "--is-ancestor", parent.stdout.strip(), "HEAD")
+    return anc is not None and anc.returncode == 0
 
 
 @router.get("/version")
 def version(request: Request) -> dict[str, Any]:
-    """Running version vs `origin/main` — polled by the master shell;
+    """Running version vs the newest release tag — polled by the master shell;
     `updating` reflects the flag set by POST /admin/update."""
     _master(request)
     current = _current_version()
@@ -432,7 +445,9 @@ def version(request: Request) -> dict[str, Any]:
     return {
         "current": current,
         "latest": latest,
-        "update_available": bool(current and latest and current != latest),
+        "update_available": bool(
+            current and latest and current != latest and not _is_downgrade(latest)
+        ),
         "updating": getattr(request.app.state, "update_in_progress", False),
     }
 

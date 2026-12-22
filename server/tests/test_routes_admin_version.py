@@ -48,6 +48,7 @@ def _login(app: Any, email: str) -> dict[str, str]:
 def _set_versions(monkeypatch, current: str | None, latest: str | None) -> None:
     monkeypatch.setattr(routes_admin, "_current_version", lambda: current)
     monkeypatch.setattr(routes_admin, "_latest_version", lambda: latest)
+    monkeypatch.setattr(routes_admin, "_is_downgrade", lambda _tag: False)
 
 
 class _FakeProc:
@@ -73,7 +74,9 @@ def _patch_popen(monkeypatch, procs: list[_FakeProc]) -> None:
 
     # only in routes_admin's namespace — the real subprocess stays intact
     monkeypatch.setattr(
-        routes_admin, "subprocess", SimpleNamespace(Popen=_popen, STDOUT=subprocess.STDOUT)
+        routes_admin, "subprocess", SimpleNamespace(
+            Popen=_popen, STDOUT=subprocess.STDOUT, TimeoutExpired=subprocess.TimeoutExpired
+        )
     )
 
 
@@ -152,3 +155,13 @@ def test_update_lifecycle_flag_and_duplicate_409(tmp_path: Path, monkeypatch) ->
         time.sleep(0.01)
     assert client.get("/admin/version", headers=master).json()["updating"] is False
     assert client.post("/admin/update", headers=master).status_code == 200  # retry works
+
+
+def test_update_not_offered_for_a_tag_older_than_the_checkout(tmp_path: Path, monkeypatch) -> None:
+    """A host running newer main than the newest tag must not be told to update
+    (server-update.sh refuses that downgrade)."""
+    client, app = _client(tmp_path)
+    _set_versions(monkeypatch, "sha-1", "v0.4.0")
+    monkeypatch.setattr(routes_admin, "_is_downgrade", lambda _tag: True)
+    r = client.get("/admin/version", headers=_login(app, "m@x.com"))
+    assert r.json()["update_available"] is False
