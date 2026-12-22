@@ -219,6 +219,22 @@ class WorkerSupervisor:
             if handle.ready and handle.proc.poll() is None:
                 await self._reconcile_shared_skills(handle)
 
+    async def resync_org_skills(self) -> None:
+        """Promote/access/demote/group move: materialize org skills in every live
+        worker's home and make it reload its registry now (otherwise the skill is
+        listed by the gateway but the worker says "no such skill" until respawn)."""
+        for handle in list(self._workers.values()):
+            if not (handle.ready and handle.proc.poll() is None):
+                continue
+            try:
+                user = self._store.get_user(handle.user_id)
+                if not user:
+                    continue
+                sync_org_skills(self._config, self._store, handle.user_id, str(user["home_path"]))
+                await handle.client.post("/internal/reload-skills", timeout=30.0)
+            except Exception:
+                log.exception("org skills: failed to resync the worker (user %s)", handle.user_id)
+
     async def resync_shared_mounts(self) -> None:
         """A grant changed: re-sync every live worker now (fingerprints skip the unaffected)."""
         for handle in list(self._workers.values()):
