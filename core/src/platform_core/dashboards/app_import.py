@@ -28,6 +28,8 @@ _TOKEN = re.compile(
     re.DOTALL,
 )
 
+_CLAUSE_KW = frozenset({"where", "group", "having", "order", "limit", "on", "union", "qualify", "window"})
+
 
 def app_root(vault_root: Path, folder: Any) -> tuple[str, Path]:
     """Vault-relative folder + real dir; must stay inside the vault (``..``/symlinks rejected)."""
@@ -115,21 +117,45 @@ def rewrite_query(query: str, renames: dict[str, str]) -> str:
     toks = [(m.lastgroup, m.group()) for m in _TOKEN.finditer(query)]
     sig = [i for i, (k, _) in enumerate(toks) if k not in ("ws", "cmt")]
     out = [v for _, v in toks]
+    # Clause tracking per paren depth, to tell an output alias (``SELECT ... AS name``)
+    # from a table alias: only the former is safe to leave untouched.
+    clauses: list[str] = ["other"]
+    out_aliases: set[str] = set()
     for n, i in enumerate(sig):
         kind, val = toks[i]
+        if kind == "other":
+            if val == "(":
+                clauses.append("other")
+            elif val == ")" and len(clauses) > 1:
+                clauses.pop()
+            continue
         if kind not in ("word", "qid"):
             continue
+        low = val.lower()
+        prev = toks[sig[n - 1]][1].lower() if n else ""
+        if kind == "word":
+            if low == "select":
+                clauses[-1] = "select"
+                continue
+            if low in ("from", "join"):
+                clauses[-1] = "from"
+            elif low in _CLAUSE_KW:
+                clauses[-1] = "other"
         name = val[1:-1].replace('""', '"') if kind == "qid" else val
         new = renames.get(name.lower())
         if new is None:
             continue
-        prev = toks[sig[n - 1]][1].lower() if n else ""
         nxt = toks[sig[n + 1]][1] if n + 1 < len(sig) else ""
         if prev == ".":
             continue  # column of some qualifier, not a table
         if prev in ("from", "join") or nxt == ".":
             out[i] = new  # always bare: the validator rejects ``FROM "..."``
             continue
+        if prev == "as" and clauses[-1] == "select":
+            out_aliases.add(name.lower())  # output column alias, not a table
+            continue
+        if name.lower() in out_aliases:
+            continue  # reference to that output alias (ORDER BY / GROUP BY)
         raise DashboardError([
             f"não foi possível reescrever a query com segurança: '{name}' aparece fora de FROM/JOIN "
             "(alias, CTE, coluna ou lista com vírgula). Ajuste a query no app ou recrie o widget."
