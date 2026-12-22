@@ -16,6 +16,7 @@ import json
 import logging
 import posixpath
 import threading
+import time
 from pathlib import Path
 from typing import Any
 
@@ -110,9 +111,21 @@ def _scan_databases(tables: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return out
 
 
+# Shared folders change under us: another user writes to the mount and nothing in this
+# worker's vault emits an event. While any mount is live the cache is trusted this long.
+_SHARED_TTL_S = 30.0
+
+
+def _shared_stale(stamp: float) -> bool:
+    from . import shared_mounts
+
+    return bool(shared_mounts.mounts()) and (time.time() - stamp) > _SHARED_TTL_S
+
+
 class _DatabaseCache:
     def __init__(self) -> None:
         self._lock = threading.Lock()
+        self._stamp = 0.0
         self._databases: list[dict[str, Any]] | None = None
         self._tables: list[dict[str, Any]] | None = None
 
@@ -120,14 +133,21 @@ class _DatabaseCache:
         with self._lock:
             self._databases = None
             self._tables = None
+            self._stamp = 0.0
         try:
             if _CACHE_PATH.exists():
                 _CACHE_PATH.unlink()
         except Exception:
             pass
 
+    def _drop_if_stale_locked(self) -> None:
+        if self._databases is not None and _shared_stale(self._stamp):
+            self._databases = None
+            self._tables = None
+
     def get_databases(self) -> list[dict[str, Any]]:
         with self._lock:
+            self._drop_if_stale_locked()
             if self._databases is not None:
                 return list(self._databases)
             self._load_disk_locked()
@@ -139,6 +159,7 @@ class _DatabaseCache:
     def get_tables(self, folder: str) -> list[dict[str, Any]]:
         folder = folder.strip("/")
         with self._lock:
+            self._drop_if_stale_locked()
             if self._tables is not None:
                 return [t for t in self._tables if t["folder"] == folder]
             self._load_disk_locked()
@@ -152,6 +173,7 @@ class _DatabaseCache:
         databases = _scan_databases(tables)
         self._tables = tables
         self._databases = databases
+        self._stamp = time.time()
         self._persist_locked()
 
     def _load_disk_locked(self) -> None:
@@ -162,6 +184,10 @@ class _DatabaseCache:
             tables = raw.get("tables")
             databases = raw.get("databases")
             if isinstance(tables, list) and isinstance(databases, list):
+                stamp = _CACHE_PATH.stat().st_mtime
+                if _shared_stale(stamp):
+                    return  # may predate a share or another user's writes: rescan
+                self._stamp = stamp
                 self._tables = tables
                 self._databases = databases
         except Exception:

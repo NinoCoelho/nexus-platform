@@ -117,6 +117,12 @@ def handle_workspace_transfer(args: dict[str, Any]) -> str:
     except (ValueError, FileNotFoundError) as exc:
         return _dumps({"ok": False, "error": str(exc)})
 
+    if direction == "to_vault":
+        try:
+            vault.assert_vault_writable(vault_rel)
+        except (PermissionError, ValueError) as exc:
+            return _dumps({"ok": False, "error": str(exc)})
+
     src, dst = (ws, vt) if direction == "to_vault" else (vt, ws)
     if not src.is_file():
         where = "sandbox /workspace" if direction == "to_vault" else "vault"

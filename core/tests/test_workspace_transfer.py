@@ -78,3 +78,21 @@ def test_size_limit(dirs, monkeypatch):
     monkeypatch.setattr(wt, "MAX_TRANSFER_BYTES", 1024)
     r = _run(direction="to_vault", workspace_path="big.bin", vault_path="big.bin")
     assert not r["ok"] and "limit" in r["error"]
+
+
+def test_to_vault_respects_shared_folder_role(dirs, tmp_path):
+    from platform_core import shared_mounts
+
+    ws, _ = dirs
+    sh = tmp_path / "shared-ops"
+    sh.mkdir()
+    (ws / "o.csv").write_text("a,b\n1,2\n")
+    try:
+        shared_mounts.set_mounts({"Ops": {"path": str(sh), "role": "reader"}})
+        r = _run(direction="to_vault", workspace_path="o.csv", vault_path="Shared/Ops/o.csv")
+        assert not r["ok"] and "read-only" in r["error"] and not (sh / "o.csv").exists()
+        shared_mounts.set_mounts({"Ops": {"path": str(sh), "role": "editor"}})
+        r = _run(direction="to_vault", workspace_path="o.csv", vault_path="Shared/Ops/o.csv")
+        assert r["ok"] and (sh / "o.csv").read_text() == "a,b\n1,2\n"
+    finally:
+        shared_mounts.set_mounts({})

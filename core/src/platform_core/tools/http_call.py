@@ -354,8 +354,9 @@ class HttpCallHandler:
         from .. import vault
 
         try:
+            vault.assert_vault_writable(vault.normalize_rel(save_to))
             dest = vault.resolve_path(save_to)
-        except ValueError as exc:
+        except (ValueError, PermissionError) as exc:
             return HttpResult(status=None, ok=False, body="", error=_err_text(exc))
         dest.parent.mkdir(parents=True, exist_ok=True)
         tmp = dest.with_name(dest.name + ".part")

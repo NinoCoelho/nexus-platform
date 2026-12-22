@@ -39,6 +39,9 @@ def register(app: Any) -> None:
     async def put_shared_mounts(payload: dict[str, Any] = Body(...)) -> dict[str, Any]:
         diff = shared_mounts.set_mounts(payload.get("mounts"))
         if diff["added"] or diff["removed"]:
+            from platform_core import vault_datatable_index
+
+            vault_datatable_index.invalidate_cache()  # Apps list must gain/lose the shared tables
             _reindex_in_background()
         return diff
 
