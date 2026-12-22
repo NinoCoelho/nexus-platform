@@ -23,10 +23,11 @@ import httpx
 from .auth import AuthService
 from .config import PlatformConfig
 from .db import PlatformStore
-from .enterprise_config import OidcConfig, SharepointConfig, apply_overrides
+from .enterprise_config import M365Config, OidcConfig, SharepointConfig, apply_overrides
 from .enterprise_store import EnterpriseStore
 from .graph import GraphClient, GraphError
 from .knowledge import Access, KnowledgeBase, KnowledgeIndex
+from .m365 import M365Service
 from .oidc import OidcService
 from .security import decrypt_secret
 from .sharepoint import SharepointSync
@@ -51,6 +52,7 @@ class Enterprise:
         self.http_factory = lambda: httpx.AsyncClient(timeout=httpx.Timeout(30.0))
         self.oidc = OidcService(self)
         self.sharepoint = SharepointSync(self)
+        self.m365 = M365Service(self)
         self._task: asyncio.Task | None = None
         self.kb.reindex_all()
 
@@ -60,6 +62,9 @@ class Enterprise:
 
     def sp_config(self) -> SharepointConfig:
         return apply_overrides(self.config.enterprise.sharepoint, self.estore.get_setting("sharepoint"))
+
+    def m365_config(self) -> M365Config:
+        return apply_overrides(self.config.enterprise.m365, self.estore.get_setting("m365"))
 
     def credential_value(self, name: str) -> str | None:
         """Value of an ORG credential by name — internal use by the control plane

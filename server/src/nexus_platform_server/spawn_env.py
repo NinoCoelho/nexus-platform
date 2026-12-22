@@ -62,6 +62,16 @@ def build_worker_env(
         env["NEXUS_PLATFORM_KB"] = "1"
     else:
         env.pop("NEXUS_PLATFORM_KB", None)
+    # Microsoft 365 tools: visible only to groups with can_m365 (masters always). The real
+    # check (connector on, user connected, flag) is the gateway's on every call.
+    from .capabilities import flag_allowed
+
+    if user.get("role") == "master" or flag_allowed(
+        store.get_plan(str(user.get("plan_id") or "")), "can_m365"
+    ):
+        env["NEXUS_PLATFORM_M365"] = "1"
+    else:
+        env.pop("NEXUS_PLATFORM_M365", None)
     _apply_capabilities(env, config, store, user_id, user, satellite_status)
     _apply_credentials(env, config, store, user_id)
     _apply_connections(env, config, store, user_id)

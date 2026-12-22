@@ -35,6 +35,7 @@ def test_defaults_open_except_yolo() -> None:
         "can_desktop": False,
         "can_dashboards": False,
         "can_personal_mcp": False,
+        "can_m365": False,
     }
     assert feature_snapshot(None)["can_desktop"] is False
     assert feature_snapshot(None)["can_yolo_session"] is False

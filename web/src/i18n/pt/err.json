@@ -111,5 +111,8 @@
   "err.recipient_unavailable": "Seu próprio ambiente não está disponível agora. Tente de novo em instantes.",
   "err.history_not_granted": "O histórico de conversas não foi incluído nesta herança.",
   "err.invalid_session_id": "ID de sessão inválido.",
-  "err.account_offboarded": "A conta foi desligada e não pode ser reativada."
+  "err.account_offboarded": "A conta foi desligada e não pode ser reativada.",
+  "err.feature_disabled": "Este recurso não está habilitado para o seu grupo.",
+  "err.m365_not_enabled": "O conector do Microsoft 365 está desligado.",
+  "err.m365_no_secret": "O segredo do cliente do Microsoft 365 não está configurado."
 }

@@ -53,6 +53,8 @@ import Sessions from "./screens/Sessions";
 import Knowledge from "./screens/Knowledge";
 import { OPEN_KB_EVENT } from "./components/kb/KbLink";
 import { applyAccountLanguage, fmtCurrency, useT } from "./i18n";
+import { toast } from "./components/ui";
+import { m365ErrorKey } from "./components/settings/sections/M365Section";
 // Mind (graphs, heartbeat, dreams) is heavy: only downloaded on open.
 const Mente = lazy(() => import("./screens/Mente"));
 const SuggestionsInbox = lazy(() => import("./components/suggestions/SuggestionsInbox"));
@@ -260,6 +262,20 @@ function Shell() {
   useCommandPaletteShortcut(useCallback(() => setPaletteOpen(true), []));
   const toggleTheme = useCallback(() => {
     setThemeSetting(resolvedTheme() === "dark" ? "light" : "dark");
+  }, []);
+
+  // Return from the Microsoft 365 consent (gateway redirects to "/?m365=connected|m365_error=<code>").
+  useEffect(() => {
+    const url = new URL(window.location.href);
+    const ok = url.searchParams.get("m365");
+    const err = url.searchParams.get("m365_error");
+    if (!ok && !err) return;
+    url.searchParams.delete("m365");
+    url.searchParams.delete("m365_error");
+    window.history.replaceState({}, "", url.pathname + url.search + url.hash);
+    if (ok === "connected") toast(t("settings.m365.justConnected"), "success");
+    else if (err) toast(t(m365ErrorKey(err)), "error");
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   useEffect(() => {

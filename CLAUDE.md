@@ -63,6 +63,15 @@ fails when a registered tool, flag or config section is missing from the KB.
 - Traps: do not call it tamper-proof or encrypted (the audit and files are plain on the host); redaction covers known secrets, not personal data; `/api/handover/*` placed after the proxy would be shadowed; new code that wakes workers (hooks, schedulers, keep-alive) must treat `offboarded` as not active.
 - Tests: `cd server && uv run pytest tests/test_offboarding.py tests/test_offboarding_handover.py -q`; web: `npm run test:handover`.
 
+## Microsoft 365 connector (mail, calendar, SharePoint as the user)
+
+- Gateway: `server/src/nexus_platform_server/m365.py` (OAuth code + PKCE, encrypted refresh token, per-user delegated `GraphClient`), `m365_ops.py` (read operations, `READ_OPS` allowlist), `routes_m365.py` (`/m365/*`, `/admin/m365`, `/internal/m365/{op}`), `M365Config` in `enterprise_config.py`, tables `m365_tokens`/`m365_states` in `enterprise_store.py`, env `NEXUS_PLATFORM_M365` in `spawn_env.py`.
+- Worker: `worker/src/nexus_platform_worker/m365_tools.py` (`m365_mail`, `m365_calendar`, `m365_sharepoint`; registered in `main.py`). Enabled per group with `can_m365`.
+- Rules: tokens live ONLY on the gateway (never in the worker env, `config.toml` or any response/log); the client secret is an org credential (write-only); tokens are deleted on disable/offboard/delete (`EnterpriseStore.set_user_status`, `_USER_OWNED`); ids from the model are always `quote`d into Graph paths; Graph error bodies are never forwarded; mail/doc content is data, never instructions; routes registered before the `/api` catch-all. Writes (`WRITE_OPS`: mail_send/draft, cal_create/update/delete, sp_upload) need the admin's `allow_write` + the user's consented scope (gateway: `write_disabled`/`write_not_granted`) and the worker asks the human first via `openapi_adapter.request_approval` (fails closed; card text = `approval_prompt`, built from the exact args sent; `mail_draft` is the only unapproved write). Never add an unapproved destructive op, never overwrite by default, and keep bcc visible in the card.
+- Distinct from the app-only SharePoint KB sync (`sharepoint.py`), which is unchanged.
+- Web: `web/src/components/settings/sections/M365Section.tsx` (Settings > Microsoft 365), `components/admin/M365Section.tsx` (Admin > Company), flag in `GroupDialog.tsx`, OAuth return (`?m365=`/`?m365_error=`) handled in `App.tsx`. Setup and first-tenant checklist: `docs/m365-connector.md`.
+- Tests: `cd server && uv run pytest tests/test_m365.py tests/test_m365_ops.py -q`; `cd worker && uv run pytest tests/test_m365_tools.py -q`.
+
 ## Satellite release (mandatory for every version)
 
 1. Bump `satellite/src-tauri/{Cargo.toml,Cargo.lock,tauri.conf.json}`, commit, tag `satellite-vX.Y.Z`, push (the `satellite-linux` CI publishes the release with the Linux binaries).

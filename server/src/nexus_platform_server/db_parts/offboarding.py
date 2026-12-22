@@ -127,6 +127,7 @@ class OffboardingMixin(StoreBase):
         ("skill_overrides", "user_id"), ("skill_clones", "user_id"),
         ("session_routing_state", "user_id"), ("push_devices", "user_id"),
         ("user_identity", "user_id"), ("oidc_handoff", "user_id"), ("kb_proposals", "user_id"),
+        ("m365_tokens", "user_id"), ("m365_states", "user_id"),
         ("published_dashboards", "owner_user_id"),
         ("handover_grants", "source_user_id"), ("handover_grants", "recipient_user_id"),
     )

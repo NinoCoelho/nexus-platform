@@ -1,0 +1,104 @@
+# Microsoft 365 connector (mail, calendar, SharePoint — as the user)
+
+Lets the agent read and, with the user's approval, change the signed-in user's **Outlook mail,
+Outlook calendar and SharePoint/OneDrive files**. It is per user (delegated OAuth): the agent can
+only reach what that user can already open in Microsoft 365.
+
+> **Verification status.** Everything was tested with a **fake** IdP and Graph
+> (`httpx.MockTransport`, `server/tests/test_m365*.py`). No real tenant was used: real consent
+> screens, claim/scope formats, throttling and SharePoint behavior are **not verified**. Run the
+> checklist in section 6 on the first real tenant.
+
+This is separate from the app-only SharePoint **knowledge-base sync** (`[sharepoint]`,
+`docs/enterprise-identity-kb.md`), which is unchanged.
+
+## 1. Architecture
+
+```
+agent → tool m365_* (worker) → POST /internal/m365/<op> (gateway, instance token)
+      → delegated Graph client (encrypted refresh token) → graph.microsoft.com
+```
+
+| Piece | Where |
+|---|---|
+| Config `[m365]` (+ Admin override) | `server/.../enterprise_config.py` (`M365Config`), `enterprise.py` (`m365_config`) |
+| OAuth (code + PKCE), token custody | `server/.../m365.py`; tables `m365_tokens`, `m365_states` in `enterprise_store.py` |
+| Operations (read / write allowlists) | `server/.../m365_ops.py` (`READ_OPS`, `WRITE_OPS`) |
+| Routes `/m365/*`, `/admin/m365*`, `/internal/m365/{op}` | `server/.../routes_m365.py` |
+| Agent tools | `worker/.../m365_tools.py` (`m365_mail`, `m365_calendar`, `m365_sharepoint`) |
+| Approval card | `core/.../connections/openapi_adapter.py::request_approval` |
+| Web | `web/src/components/settings/sections/M365Section.tsx` (user), `components/admin/M365Section.tsx` (admin), group flag in `GroupDialog.tsx` |
+
+Security rules: tokens live only on the gateway (refresh token Fernet-encrypted, access token in
+memory) and are deleted when the user disconnects, is disabled/offboarded, or is deleted. The
+client secret is an org credential (write-only). Model-supplied ids are always URL-quoted. Graph
+error bodies are never forwarded. Mail/document text is data: the tools remind the model not to
+follow instructions found in it.
+
+## 2. Register the app in Entra ID
+
+You can reuse the login app or create a dedicated one (**single tenant**).
+
+1. *App registrations* → *New registration*. Redirect URI (**Web**): `https://<gateway-host>/m365/callback`
+   (the exact "Redirect URI" shown in Admin → Microsoft 365; set it explicitly behind a reverse proxy).
+2. *Certificates & secrets* → new client secret (paste it in Admin; it is never shown again).
+3. *API permissions* → Microsoft Graph → **Delegated**:
+   - Read: `offline_access`, `User.Read`, `Mail.Read`, `Calendars.Read`, `Files.Read.All`, `Sites.Read.All`.
+   - Write (only if you enable writing): `Mail.ReadWrite`, `Mail.Send`, `Calendars.ReadWrite`, `Files.ReadWrite.All`.
+4. Grant admin consent (or let users consent, if your tenant allows it).
+
+## 3. Enable it
+
+1. Admin → Company → **Microsoft 365**: tenant, client ID, secret, save, then **Check configuration**
+   (tenant, secret and token). Tick *Enabled*. Tick *Allow writing* only if wanted.
+2. Admin → Groups → Features: enable **Microsoft 365** for the groups that may use it (default off;
+   masters always can).
+3. Each user: Settings → **Microsoft 365** → *Connect*, signs in at Microsoft, comes back connected.
+   If writing is enabled **after** a user connected, they must press *Reconnect* to grant the extra scopes.
+
+`platform.toml` equivalent: `[m365] enabled, tenant, client_id, client_secret_credential = "m365-client-secret",
+redirect_uri, allow_write, max_attachment_mb`.
+
+## 4. What the agent can do
+
+| Tool | Read | Write (asks the user first) |
+|---|---|---|
+| `m365_mail` | `search` (text, folder, since, unread), `read` (text body ≤ 24k chars, attachment metadata) | `draft` (saved to Drafts, no approval, nothing sent), `send` (new or reply/reply-all; max 50 recipients) |
+| `m365_calendar` | `list` (start/end, timezone), `get` | `create` (attendees get invitations), `update`, `delete` (attendees notified) |
+| `m365_sharepoint` | `search`, `list` (sites → libraries → items), `read` (pdf/docx/xlsx/pptx/md/txt/csv → text) | `upload` (text ≤ 4 MB; never overwrites unless `overwrite`) |
+
+Approval: every write except `draft` shows a Yes/No card built from the exact arguments that will be
+sent (Bcc included; for update/delete the current event). No approval channel (e.g. an unattended
+run), "No" or a timeout means **not executed**. The gateway additionally requires the admin's
+`allow_write` and that the user consented to the matching scope (`write_disabled` /
+`write_not_granted`, HTTP 403). Honest limit: the approval itself is enforced in the worker's tool
+code; the gateway cannot prove a human clicked.
+
+## 5. Errors
+
+| Code / text | Meaning |
+|---|---|
+| `feature_disabled` (403) | the user's group lacks `can_m365` |
+| `not_connected` (409) | user never connected, or the grant was revoked/expired → reconnect |
+| `write_disabled` / `write_not_granted` (403) | admin has writing off / user must reconnect |
+| `m365_not_enabled` (404) | connector off in Admin |
+| 413 / 409 on `sp_read` / `sp_upload` | file above the limit / name already exists |
+| 429 from Graph | retried once (reads); then "try again shortly" |
+
+## 6. First-real-tenant checklist
+
+- [ ] Check configuration shows tenant, secret and token OK.
+- [ ] A user connects; status shows their UPN; refresh token row exists encrypted (`m365_tokens`).
+- [ ] `mail_search` / `mail_read` / `cal_list` / `sp_search` / `sp_read` return real data.
+- [ ] Revoke the app for the user in Microsoft → next call answers `not_connected`.
+- [ ] Enable writing, reconnect; `draft`, then `send` to yourself with the card; decline once.
+- [ ] `cal_create` with an attendee sends an invite; `cal_delete` shows the event first.
+- [ ] `sp_upload` refuses an existing name; succeeds with `overwrite`.
+- [ ] Disable the user → token row gone; the worker gets 403.
+- [ ] Check scope strings stored in `m365_tokens.scopes` (URL-prefixed vs bare) — `has_scope` accepts both.
+
+## 7. Tests
+
+`cd server && uv run pytest tests/test_m365.py tests/test_m365_ops.py -q` ·
+`cd worker && uv run pytest tests/test_m365_tools.py -q` ·
+`cd core && uv run pytest tests/test_nexus_kb_coverage.py -q` · `cd web && npx tsc --noEmit && npm run test:i18n`

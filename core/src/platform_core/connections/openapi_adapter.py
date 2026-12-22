@@ -314,12 +314,14 @@ def set_approver(handler: Any) -> None:
     _APPROVER = handler
 
 
-async def _confirm(name: str, op: Operation, url: str, args: dict[str, Any]) -> str | None:
-    """Ask the human before a data-changing call. Returns an error text, or None if approved."""
+async def request_approval(prompt: str) -> str | None:
+    """Ask the human (Yes/No card) before a data-changing action.
+
+    Returns an error text when the action must NOT run (no channel, declined, timed out),
+    or ``None`` when approved. Fails closed. Shared by REST connections and the M365 tools.
+    """
     if _APPROVER is None:
         return "this call changes data and needs approval, but there is no approval channel here"
-    body = json.dumps(args.get("body"), ensure_ascii=False)[:500] if args.get("body") is not None else ""
-    prompt = f"{name}: {op.method} {url}" + (f"\n\n    {body}" if body else "")
     try:
         res = await _APPROVER.invoke({"kind": "choice", "choices": ["Yes", "No"], "prompt": prompt})
     except Exception as e:  # noqa: BLE001
@@ -330,6 +332,12 @@ async def _confirm(name: str, op: Operation, url: str, args: dict[str, Any]) -> 
     if getattr(res, "timed_out", False):
         return "not executed: the approval card got no answer in time"
     return "not executed: the user declined"
+
+
+async def _confirm(name: str, op: Operation, url: str, args: dict[str, Any]) -> str | None:
+    """Ask the human before a data-changing call. Returns an error text, or None if approved."""
+    body = json.dumps(args.get("body"), ensure_ascii=False)[:500] if args.get("body") is not None else ""
+    return await request_approval(f"{name}: {op.method} {url}" + (f"\n\n    {body}" if body else ""))
 
 
 class ApiClient:

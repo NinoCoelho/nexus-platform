@@ -111,5 +111,8 @@
   "err.recipient_unavailable": "Your own workspace is not available right now. Try again shortly.",
   "err.history_not_granted": "Chat history was not included in this handover.",
   "err.invalid_session_id": "Invalid session id.",
-  "err.account_offboarded": "The account is offboarded and cannot be re-enabled."
+  "err.account_offboarded": "The account is offboarded and cannot be re-enabled.",
+  "err.feature_disabled": "This feature is not enabled for your group.",
+  "err.m365_not_enabled": "The Microsoft 365 connector is off.",
+  "err.m365_no_secret": "The Microsoft 365 client secret is not configured."
 }

@@ -111,5 +111,8 @@
   "err.recipient_unavailable": "Tu propio espacio no está disponible ahora. Inténtalo de nuevo en un momento.",
   "err.history_not_granted": "El historial de chats no se incluyó en este traspaso.",
   "err.invalid_session_id": "ID de sesión no válido.",
-  "err.account_offboarded": "La cuenta está dada de baja y no se puede reactivar."
+  "err.account_offboarded": "La cuenta está dada de baja y no se puede reactivar.",
+  "err.feature_disabled": "Esta función no está habilitada para tu grupo.",
+  "err.m365_not_enabled": "El conector de Microsoft 365 está apagado.",
+  "err.m365_no_secret": "El secreto de cliente de Microsoft 365 no está configurado."
 }

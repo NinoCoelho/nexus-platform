@@ -1,0 +1,253 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
+"""/m365 — per-user Microsoft 365 connection (OAuth) and /admin/m365 (config).
+
+The consent starts with an authenticated ``POST /m365/connect`` that returns the IdP
+URL (the SPA navigates to it: a browser redirect cannot carry the bearer). The
+callback is public by nature; the single-use ``state`` binds it to the user.
+Secrets are write-only; tokens never appear in any response.
+"""
+
+from __future__ import annotations
+
+import logging
+from typing import Any
+from urllib.parse import quote
+
+from fastapi import APIRouter, Request
+from fastapi.responses import JSONResponse, RedirectResponse
+from pydantic import BaseModel, Field
+
+from .auth import Principal
+from .capabilities import flag_allowed
+from .errors import ApiProblem
+from .graph import GraphClient, GraphError
+from .m365 import M365Error
+from .m365_ops import READ_OPS, WRITE_OPS, WRITE_SCOPES, OpError, sp_read
+from .routes_identity import _apply
+
+router = APIRouter()
+log = logging.getLogger(__name__)
+
+
+class M365Payload(BaseModel):
+    enabled: bool | None = None
+    tenant: str | None = Field(default=None, max_length=200)
+    client_id: str | None = Field(default=None, max_length=200)
+    client_secret_credential: str | None = Field(default=None, max_length=80)
+    redirect_uri: str | None = Field(default=None, max_length=400)
+    allow_write: bool | None = None
+    max_attachment_mb: int | None = Field(default=None, ge=1, le=100)
+    client_secret: str | None = Field(default=None, max_length=4000)  # write-only
+
+
+def _platform(request: Request) -> Any:
+    return request.app.state.platform
+
+
+def _ent(request: Request) -> Any:
+    return _platform(request).enterprise
+
+
+def _principal(request: Request) -> Principal:
+    principal = _platform(request).auth.principal_from_bearer(request)
+    if principal is None:
+        raise ApiProblem(401, "unauthorized", code="unauthorized")
+    return principal
+
+
+def _master(request: Request) -> Principal:
+    principal = _principal(request)
+    if principal.role != "master":
+        raise ApiProblem(403, "master only", code="master_only")
+    return principal
+
+
+def _flag_ok(request: Request, principal: Principal) -> bool:
+    if principal.role == "master":
+        return True
+    platform = _platform(request)
+    user = platform.store.get_user(principal.user_id)
+    plan = platform.store.get_plan(str((user or {}).get("plan_id") or ""))
+    return flag_allowed(plan, "can_m365")
+
+
+def _require_flag(request: Request, principal: Principal) -> None:
+    if not _flag_ok(request, principal):
+        raise ApiProblem(
+            403, "Microsoft 365 is not enabled for your group — ask your admin",
+            code="feature_disabled", params={"feature": "can_m365"},
+        )
+
+
+def _problem(exc: M365Error) -> ApiProblem:
+    return ApiProblem(exc.status, f"m365: {exc.code}", code=f"m365_{exc.code}")
+
+
+def _back(ok: bool, error: str = "") -> RedirectResponse:
+    target = "/?m365=connected" if ok else f"/?m365_error={quote(error)}"
+    return RedirectResponse(target, status_code=302, headers={"Cache-Control": "no-store"})
+
+
+# --- user ----------------------------------------------------------------------
+
+
+@router.get("/m365/status")
+def m365_status(request: Request) -> dict[str, Any]:
+    principal = _principal(request)
+    # `allowed`: the user's group has can_m365 (the UI hides the card otherwise)
+    return {**_ent(request).m365.status(principal.user_id), "allowed": _flag_ok(request, principal)}
+
+
+@router.post("/m365/connect")
+def m365_connect(request: Request) -> dict[str, Any]:
+    principal = _principal(request)
+    _require_flag(request, principal)
+    try:
+        url = _ent(request).m365.begin(principal.user_id, str(request.base_url))
+    except M365Error as exc:
+        raise _problem(exc) from exc
+    return {"url": url}
+
+
+@router.get("/m365/callback")
+async def m365_callback(
+    request: Request, code: str = "", state: str = "", error: str = ""
+) -> RedirectResponse:
+    if error or not code or not state:
+        return _back(False, "idp_denied" if error else "state")
+    try:
+        await _ent(request).m365.complete(code, state)
+    except M365Error as exc:
+        log.info("m365: connect refused (%s)", exc.code)  # never the code/token/IdP body
+        return _back(False, exc.code)
+    return _back(True)
+
+
+@router.delete("/m365/connect")
+def m365_disconnect(request: Request) -> dict[str, Any]:
+    principal = _principal(request)
+    return {"disconnected": _ent(request).m365.disconnect(principal.user_id)}
+
+
+# --- admin ---------------------------------------------------------------------
+
+
+def _view(request: Request) -> dict[str, Any]:
+    ent = _ent(request)
+    cfg = ent.m365_config()
+    return {
+        "enabled": cfg.enabled,
+        "ready": cfg.ready,
+        "tenant": cfg.tenant,
+        "client_id": cfg.client_id,
+        "client_secret_credential": cfg.client_secret_credential,
+        "secret_configured": ent.secret_configured(cfg.client_secret_credential),
+        "redirect_uri": cfg.redirect_uri,
+        "redirect_uri_effective": ent.m365.redirect_uri(cfg, str(request.base_url)),
+        "allow_write": cfg.allow_write,
+        "max_attachment_mb": cfg.max_attachment_mb,
+        "scopes": list(cfg.scopes),
+    }
+
+
+@router.get("/admin/m365")
+def get_m365(request: Request) -> dict[str, Any]:
+    _master(request)
+    return _view(request)
+
+
+@router.put("/admin/m365")
+def put_m365(payload: M365Payload, request: Request) -> dict[str, Any]:
+    _master(request)
+    _apply(request, "m365", payload, type(_ent(request).m365_config()), _ent(request).m365_config())
+    return _view(request)
+
+
+@router.post("/admin/m365/check")
+async def check_m365(request: Request) -> dict[str, Any]:
+    """Validates tenant/client/secret with a client_credentials token (no user needed)."""
+    _master(request)
+    ent = _ent(request)
+    cfg = ent.m365_config()
+    secret = ent.credential_value(cfg.client_secret_credential)
+    steps: list[dict[str, Any]] = [
+        {"id": "config", "ok": bool(cfg.tenant and cfg.client_id), "detail": ""},
+        {"id": "secret", "ok": bool(secret), "detail": ""},
+    ]
+    if all(s["ok"] for s in steps):
+        try:
+            async with ent.http_factory() as http:
+                await GraphClient(
+                    http, tenant=cfg.tenant, client_id=cfg.client_id, client_secret=secret or "",
+                    login_host=cfg.login_host, graph_base=cfg.graph_base,
+                )._ensure_token()
+            steps.append({"id": "token", "ok": True, "detail": ""})
+        except GraphError as exc:
+            steps.append({"id": "token", "ok": False, "detail": str(exc)})
+    return {"ok": all(s["ok"] for s in steps), "steps": steps}
+
+
+# --- worker (ephemeral instance token) -------------------------------------------
+
+
+@router.post("/internal/m365/{op}")
+async def internal_m365(op: str, request: Request) -> JSONResponse:
+    """One endpoint per allowlisted operation. The worker never holds a Graph token."""
+    from .llm_proxy import _instance_handle
+
+    handle, error = _instance_handle(request)
+    if error is not None:
+        return error
+    if op not in READ_OPS and op not in WRITE_OPS:
+        return JSONResponse({"ok": False, "error": "unknown operation"}, status_code=404)
+    platform = _platform(request)
+    user = platform.store.get_user(handle.user_id)
+    plan = platform.store.get_plan(str((user or {}).get("plan_id") or ""))
+    if not (user and user.get("role") == "master") and not flag_allowed(plan, "can_m365"):
+        return JSONResponse(
+            {"ok": False, "error": "Microsoft 365 is not enabled for your group (can_m365)"},
+            status_code=403,
+        )
+    ent = platform.enterprise
+    cfg = ent.m365_config()
+    if not cfg.ready:
+        return JSONResponse({"ok": False, "error": "Microsoft 365 connector is off"}, status_code=404)
+    if op in WRITE_OPS:
+        # Defense in depth: the worker already asked the human; the gateway still requires the
+        # admin switch and that THIS user consented to the write scope (else: reconnect).
+        if not cfg.allow_write:
+            return JSONResponse(
+                {"ok": False, "error": "write access to Microsoft 365 is disabled by the admin",
+                 "code": "write_disabled"}, status_code=403)
+        if not ent.m365.has_scope(handle.user_id, WRITE_SCOPES[op]):
+            return JSONResponse(
+                {"ok": False, "error": "write permission not granted; the user must reconnect Microsoft 365",
+                 "code": "write_not_granted"}, status_code=403)
+    try:
+        args = await request.json()
+    except ValueError:
+        args = {}
+    if not isinstance(args, dict):
+        args = {}
+    try:
+        async with ent.http_factory() as http:
+            graph = ent.m365.graph_for(http, handle.user_id)
+            if op == "sp_read":
+                result = await sp_read(graph, args, cfg.max_attachment_mb * 1_048_576)
+            elif op in WRITE_OPS:
+                result = await WRITE_OPS[op](graph, args)
+                log.info("m365: write %s by user %s", op, handle.user_id)  # audit trail, no content
+            else:
+                result = await READ_OPS[op](graph, args)
+    except M365Error as exc:
+        return JSONResponse({"ok": False, "error": exc.detail or exc.code, "code": exc.code}, status_code=exc.status)
+    except OpError as exc:
+        return JSONResponse({"ok": False, "error": str(exc)}, status_code=exc.status)
+    except GraphError as exc:
+        log.info("m365: graph failure on %s (%s)", op, exc.status)  # never the body
+        return JSONResponse({"ok": False, "error": "Microsoft 365 unreachable"}, status_code=502)
+    return JSONResponse({"ok": True, **result})
