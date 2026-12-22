@@ -215,7 +215,10 @@
 .admin-form-grid .settings-field > input,
 .admin-form-grid .settings-field > select { width: 100%; }
 /* checkbox loose in a settings-field: natural size, no stretching to 100% */
-.settings-field > input[type="checkbox"] { width: 16px; height: 16px; align-self: flex-start; }
+.settings-field > input[type="checkbox"] { width: 16px; height: 16px; flex: none; }
+/* a field whose control is a checkbox: one line, box first then label */
+.settings-field:has(> input[type="checkbox"]) { flex-direction: row-reverse; justify-content: flex-end; align-items: center; gap: var(--space-2); cursor: pointer; }
+.settings-field:has(> input[type="checkbox"]) > span { font-size: var(--text-sm); color: var(--text); }
 
 /* Metrics of the "Usage" block in the user dialog. */
 .admin-stats-row { display: flex; flex-wrap: wrap; gap: var(--space-8); }
