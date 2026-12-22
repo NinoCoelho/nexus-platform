@@ -614,6 +614,10 @@ def _install_guards(registry: ToolRegistry, skill_registry: Any, *, restricted: 
     from platform_core.agent.allowlist_guard import install_allowlist_guard
 
     install_allowlist_guard(registry)
+    # Prompt-injection guard: wraps external content, gates risky tools once tainted.
+    from platform_core.agent.injection_guard import install_injection_guard
+
+    install_injection_guard(registry)
     # Outermost: counts every call the model emits, including those
     # redirected or refused by the wrappers above.
     install_repeat_guard(registry)
