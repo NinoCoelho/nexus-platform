@@ -11,7 +11,7 @@ export interface Variable { token: string; label: string; group: "trigger" | "st
 interface StageLike { id: string; type: string; run_after?: string[]; choose?: string[]; pin?: unknown; [k: string]: unknown }
 interface TriggerDef { event_shape: Record<string, string> }
 
-const EVENT_TYPES = new Set(["kanban", "vault", "flow", "hook", "satellite"]);
+const EVENT_TYPES = new Set(["kanban", "vault", "flow", "hook", "satellite", "m365"]);
 const TOP_LEVEL: Record<string, string[]> = { manual: ["input"], api: ["input"], webhook: ["body"] };
 
 const OUTPUTS: Record<string, string[]> = {

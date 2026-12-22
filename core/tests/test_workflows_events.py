@@ -36,6 +36,12 @@ def wf_yaml(wid: str, trigger: str, tool: str = "echo") -> str:
     ("{type: flow, workflow: self}", "own workflow"),
     ("{type: kanban, event: exploded}", "event must be one of"),
     ("{type: cron}", "needs 'schedule'"),
+    ("{type: m365}", "needs 'event'"),
+    ("{type: m365, event: drive.changed}", "needs 'event'"),
+    ("{type: m365, event: mail.received, has_attachments: maybe}", "must be true or false"),
+    ("{type: m365, event: mail.received, importance: urgent}", "low, normal or high"),
+    ("{type: m365, event: calendar.upcoming, minutes_before: 0}", "minutes_before"),
+    ("{type: m365, event: calendar.upcoming, minutes_before: 99999}", "minutes_before"),
 ])
 def test_invalid_triggers_are_rejected(trig, msg):
     with pytest.raises(ManifestError) as e:
@@ -320,3 +326,63 @@ async def test_sensor_event_runs_workflow_with_value(env):
     assert await svc.dispatch_pending() == 1
     await settle(svc)
     assert calls == [("echo", {"v": 95.0, "from": "satellite:d1"})] or calls == [("echo", {"v": "95.0", "from": "satellite:d1"})]
+
+
+# -- Microsoft 365 triggers (polled by the gateway) ---------------------------------------
+
+def _mail(**kw):
+    return {"event": "mail.received", "from_address": "Ana@Corp.com", "subject": "Invoice 42",
+            "importance": "high", "has_attachments": True, **kw}
+
+
+def test_m365_mail_matching():
+    from platform_core.workflows.triggers import M365_EVENT
+
+    assert matches(Trigger("m365", {"event": "mail.received"}), M365_EVENT, _mail())
+    assert not matches(Trigger("m365", {"event": "mail.received"}), "hook.received", _mail())
+    assert not matches(Trigger("m365", {"event": "calendar.upcoming"}), M365_EVENT, _mail())
+    assert matches(Trigger("m365", {"event": "mail.received", "from": "*@corp.com"}), M365_EVENT, _mail())
+    assert not matches(Trigger("m365", {"event": "mail.received", "from": "*@other.com"}), M365_EVENT, _mail())
+    assert matches(Trigger("m365", {"event": "mail.received", "subject": "invoice*"}), M365_EVENT, _mail())
+    assert not matches(Trigger("m365", {"event": "mail.received", "subject": "receipt*"}), M365_EVENT, _mail())
+    assert matches(Trigger("m365", {"event": "mail.received", "importance": "high"}), M365_EVENT, _mail())
+    assert not matches(Trigger("m365", {"event": "mail.received", "importance": "low"}), M365_EVENT, _mail())
+    assert not matches(Trigger("m365", {"event": "mail.received", "has_attachments": False}), M365_EVENT, _mail())
+
+
+def test_m365_calendar_matching_uses_minutes_before():
+    from platform_core.workflows.triggers import M365_EVENT
+
+    ev = {"event": "calendar.upcoming", "minutes_before": 15}
+    assert matches(Trigger("m365", {"event": "calendar.upcoming", "minutes_before": 15}), M365_EVENT, ev)
+    assert not matches(Trigger("m365", {"event": "calendar.upcoming", "minutes_before": 5}), M365_EVENT, ev)
+    assert not matches(Trigger("m365", {"event": "calendar.upcoming"}), M365_EVENT, ev)  # default is 10
+
+
+async def test_m365_event_starts_workflow_and_dedupes(env):
+    svc, calls, *_ = env
+    svc.save("m", wf_yaml("m", "{type: m365, event: mail.received}").replace(
+        "tool: echo}", "tool: echo, args: {s: '${trigger.event.subject}'}}"))
+    svc.set_enabled("m", True)
+    assert svc.emit_m365("mail.received", {"subject": "Hi"}, "mail:abc") is True
+    assert svc.emit_m365("mail.received", {"subject": "Hi"}, "mail:abc") is False  # re-delivery
+    assert await svc.dispatch_pending() == 1
+    await settle(svc)
+    assert [c[1]["s"] for c in calls] == ["Hi"]
+
+
+def test_m365_wants_only_from_enabled_valid_workflows_and_callback(env):
+    svc, *_ = env
+    seen: list[int] = []
+    svc.on_triggers_changed = lambda: seen.append(1)
+    svc.save("a", wf_yaml("a", "{type: m365, event: mail.received}"))
+    svc.save("b", wf_yaml("b", "{type: m365, event: calendar.upcoming, minutes_before: 15}"))
+    svc.save("c", wf_yaml("c", "{type: m365, event: calendar.upcoming, minutes_before: 15}"))
+    assert svc.m365_wants() == []  # nothing enabled yet
+    for wid in ("a", "b", "c"):
+        svc.set_enabled(wid, True)
+    assert svc.m365_wants() == [{"event": "mail.received"}, {"event": "calendar.upcoming", "minutes_before": 15}]
+    svc.set_enabled("a", False)
+    svc.delete("b")
+    assert svc.m365_wants() == [{"event": "calendar.upcoming", "minutes_before": 15}]
+    assert len(seen) >= 7  # every save / enable / disable / delete re-declares

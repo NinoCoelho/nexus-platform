@@ -206,6 +206,7 @@
   "workflows.ed.trig.rotated": "Nueva dirección generada; la anterior dejó de funcionar",
   "workflows.ed.trig.sensorNone": "Ningún sensor anunciado — escribe el nombre (p. ej. disk-full)",
   "workflows.ed.trig.sensorNote": "El sensor se define en el satélite (sensors.json). Aquí solo eliges qué sensor inicia este workflow.",
+  "workflows.ed.trig.m365Note": "Se consulta cada ~5 minutos. Requiere que hayas conectado Microsoft 365 en Ajustes. calendar.upcoming puede llegar con hasta un intervalo de consulta de retraso.",
   "workflows.ed.trig.webhookNeedsSave": "Guarda y activa el workflow para generar la dirección secreta.",
   "workflows.ed.trig.webhookNote": "Lo sirve tu worker (/webhook/<token>). El gateway no publica esta ruta en internet: llámala desde la dirección del worker (red local o tailnet).",
   "workflows.ed.trig.webhookPath": "Dirección secreta",

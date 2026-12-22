@@ -74,6 +74,28 @@ run), "No" or a timeout means **not executed**. The gateway additionally require
 `write_not_granted`, HTTP 403). Honest limit: the approval itself is enforced in the worker's tool
 code; the gateway cannot prove a human clicked.
 
+### Workflow triggers
+
+A workflow can start from Microsoft 365 (`triggers: [{type: m365, event: ...}]`):
+
+| `event` | Config | Fires when |
+|---|---|---|
+| `mail.received` | optional `from`, `subject` (globs, case-insensitive), `importance` (`low`/`normal`/`high`), `has_attachments` | a new message lands in the Inbox |
+| `calendar.upcoming` | `minutes_before` (1-1440, default 10) | a non-cancelled, non-all-day event is at most that far from starting |
+
+How it works: the worker declares what its enabled workflows need (`PUT /internal/m365/triggers`, table
+`m365_wants`); the gateway's poller (`m365_poller.py`, every `[m365] poll_interval_s`, default 300, range
+60-3600) asks Graph on behalf of those users only and pushes events to the worker
+(`POST /workflows/events/m365`), deduplicated by key. Outbound calls only: no public endpoint, nothing to
+renew. Rules: the first pass of a user records "now" (old mail never triggers; cursors are dropped on
+disconnect/disable so a reconnect also restarts from "now"); mail uses a timestamp cursor plus a seen-set
+(a 30-minute look-back catches late-synced mail); calendar fires at the first poll where `start - now <= minutes_before`
+(never early, up to one interval late); at most 25 mails per user per pass (the rest next pass). Needs the connector
+on, the user connected, an active account and BOTH `can_m365` and `can_workflows`. Events carry metadata only
+(never bodies or previews); subject/sender/title are third-party text, so workflows must treat them as data and
+fetch the body with `m365_mail read`. Unattended runs cannot send mail or change events (approval fails closed);
+`draft` works. A user's worker is woken only when there is an event to deliver.
+
 ## 5. Errors
 
 | Code / text | Meaning |
@@ -95,10 +117,15 @@ code; the gateway cannot prove a human clicked.
 - [ ] `cal_create` with an attendee sends an invite; `cal_delete` shows the event first.
 - [ ] `sp_upload` refuses an existing name; succeeds with `overwrite`.
 - [ ] Disable the user → token row gone; the worker gets 403.
+- [ ] Workflow trigger: enable a workflow with `{type: m365, event: mail.received}`, send yourself a mail, it runs
+      within `poll_interval_s`; a mail sent BEFORE enabling does not run it.
+- [ ] `calendar.upcoming` with `minutes_before: 10` on a meeting 12 minutes away fires at the next poll after the
+      10-minute mark, once; cancelled/all-day events never fire.
+- [ ] Disconnect Microsoft 365, reconnect: no replay of mail received meanwhile.
 - [ ] Check scope strings stored in `m365_tokens.scopes` (URL-prefixed vs bare) — `has_scope` accepts both.
 
 ## 7. Tests
 
-`cd server && uv run pytest tests/test_m365.py tests/test_m365_ops.py -q` ·
+`cd server && uv run pytest tests/test_m365.py tests/test_m365_ops.py tests/test_m365_poller.py -q` ·
 `cd worker && uv run pytest tests/test_m365_tools.py -q` ·
 `cd core && uv run pytest tests/test_nexus_kb_coverage.py -q` · `cd web && npx tsc --noEmit && npm run test:i18n`

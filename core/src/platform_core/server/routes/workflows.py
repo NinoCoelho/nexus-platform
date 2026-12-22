@@ -109,6 +109,29 @@ async def receive_hook(body: HookBody, svc: WorkflowService = Depends(_svc)) -> 
     return {"ok": True, "duplicate": not new}
 
 
+class M365EventBody(BaseModel):
+    event: str
+    idempotency_key: str
+    payload: dict[str, Any] = {}
+
+
+_M365_KEY_RE = re.compile(r"^[A-Za-z0-9_.:=-]{1,200}$")
+
+
+@router.post("/events/m365", status_code=202)
+async def receive_m365(body: M365EventBody, svc: WorkflowService = Depends(_svc)) -> dict[str, Any]:
+    """Microsoft 365 event polled by the gateway (trusted channel, like ``/events/hook``).
+    202 = in the durable outbox; a duplicate key is also 202 (``duplicate: true``)."""
+    from ...workflows.model import M365_EVENTS
+
+    if body.event not in M365_EVENTS or not _M365_KEY_RE.match(body.idempotency_key):
+        raise HTTPException(status_code=422, detail="invalid event or idempotency_key")
+    if len(json.dumps(body.payload)) > 16 * 1024:
+        raise HTTPException(status_code=413, detail="payload too large")
+    new = svc.emit_m365(body.event, body.payload, body.idempotency_key)
+    return {"ok": True, "duplicate": not new}
+
+
 @router.get("")
 async def list_workflows(svc: WorkflowService = Depends(_svc)) -> dict[str, Any]:
     return {"workflows": svc.list()}

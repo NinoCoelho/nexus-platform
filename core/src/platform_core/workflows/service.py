@@ -31,7 +31,7 @@ from .executor import TRIGGER_ONLY, Executor, GatePending, Handler, definition_h
 from .expr import render
 from .model import ManifestError, Stage, Workflow, load_yaml
 from .store import COMPLETED, FAILED, PAUSED, WorkflowStore
-from .triggers import matches
+from .triggers import M365_EVENT, matches
 from ..secrets_substitute import resolve as resolve_secrets
 
 log = logging.getLogger(__name__)
@@ -207,6 +207,8 @@ class WorkflowService:
         )
         self._tasks: dict[str, asyncio.Task[Any]] = {}
         self._on_gate = on_gate
+        # called (sync, best-effort) whenever the set of enabled workflows may have changed
+        self.on_triggers_changed: Callable[[], None] | None = None
         self._loop: asyncio.AbstractEventLoop | None = None
         self._wake: asyncio.Event | None = None
         self._dispatcher: asyncio.Task[None] | None = None
@@ -318,6 +320,7 @@ class WorkflowService:
         vault.write_file(f"{WORKFLOW_DIR}/{wid}.yaml", text)
         if self.store.get_state(wid)["enabled"]:
             self._sync_webhook_token(wf)
+        self._triggers_changed()
         return wf
 
     def delete(self, wid: str) -> None:
@@ -325,6 +328,7 @@ class WorkflowService:
 
         vault.delete(f"{WORKFLOW_DIR}/{wid}.yaml")
         self.store.delete_state(wid)
+        self._triggers_changed()
 
     def list(self) -> list[dict[str, Any]]:
         out: list[dict[str, Any]] = []
@@ -357,6 +361,7 @@ class WorkflowService:
         self.store.set_enabled(wid, enabled)
         if enabled:
             self._sync_webhook_token(wf)
+        self._triggers_changed()
         return self.store.get_state(wid)
 
     def rotate_webhook(self, wid: str) -> str:
@@ -604,6 +609,49 @@ class WorkflowService:
         if seq:
             self._nudge()
         return bool(seq)
+
+    def emit_m365(self, event: str, payload: dict[str, Any], idempotency_key: str) -> bool:
+        """Queue a Microsoft 365 event polled by the gateway. False = duplicate.
+
+        The gateway builds ``payload`` from Graph metadata only (never message bodies);
+        every text field in it is untrusted data. Deduped per ``idempotency_key`` for as
+        long as the outbox row exists, so a re-delivered poll never double-runs.
+        """
+        self._require_allowed()
+        seq = self.store.enqueue_event(
+            M365_EVENT, {**payload, "event": event}, dedupe_key=f"m365:{idempotency_key}",
+        )
+        if seq:
+            self._nudge()
+        return bool(seq)
+
+    def m365_wants(self) -> list[dict[str, Any]]:
+        """What the enabled workflows need from the gateway's Microsoft 365 poller."""
+        wants: list[dict[str, Any]] = []
+        for item in self.list():
+            if not (item["enabled"] and item.get("valid")):
+                continue
+            try:
+                wf = self.load(item["id"])[0]
+            except Exception:  # noqa: BLE001
+                continue
+            for t in wf.triggers:
+                if t.type != "m365":
+                    continue
+                want: dict[str, Any] = {"event": t.config["event"]}
+                if t.config["event"] == "calendar.upcoming":
+                    want["minutes_before"] = int(t.config.get("minutes_before", 10))
+                if want not in wants:
+                    wants.append(want)
+        return wants
+
+    def _triggers_changed(self) -> None:
+        cb = self.on_triggers_changed
+        if cb is not None:
+            try:
+                cb()
+            except Exception:  # noqa: BLE001 — declaring to the gateway is best-effort
+                log.warning("m365 trigger declaration failed", exc_info=True)
 
     def _nudge(self) -> None:
         loop, wake = self._loop, self._wake

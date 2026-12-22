@@ -147,6 +147,7 @@ class M365Config:
     redirect_uri: str = ""  # empty = <gateway base>/m365/callback
     allow_write: bool = False
     max_attachment_mb: int = 10
+    poll_interval_s: int = 300  # workflow triggers (mail.received / calendar.upcoming)
     login_host: str = LOGIN_HOST
     graph_base: str = GRAPH_BASE
 
@@ -179,6 +180,7 @@ class M365Config:
             redirect_uri=str(raw.get("redirect_uri", "") or "").strip(),
             allow_write=raw.get("allow_write", False) is True,
             max_attachment_mb=_int(raw.get("max_attachment_mb"), d.max_attachment_mb, 1, 100),
+            poll_interval_s=_int(raw.get("poll_interval_s"), d.poll_interval_s, 60, 3600),
             login_host=str(raw.get("login_host") or LOGIN_HOST).rstrip("/"),
             graph_base=str(raw.get("graph_base") or GRAPH_BASE).rstrip("/"),
         )
