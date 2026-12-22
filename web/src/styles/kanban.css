@@ -24,8 +24,9 @@
   grid-auto-columns: minmax(260px, 300px);
   gap: var(--space-5);
   padding: var(--space-5) var(--space-6) var(--space-6);
-  align-items: start;
-  height: auto;
+  align-items: stretch;
+  grid-template-rows: minmax(0, 1fr);
+  min-height: 0;
   flex: 1;
 }
 .kb .kb-col {
@@ -35,6 +36,9 @@
   padding: var(--space-3);
   max-height: 100%;
   min-height: 120px;
+  display: flex;
+  flex-direction: column;
+  overflow: visible;
   transition: background var(--motion-normal) var(--ease-out), border-color var(--motion-normal) var(--ease-out);
 }
 .kb .kb-col.drag-over {

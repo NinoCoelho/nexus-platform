@@ -488,6 +488,7 @@
 .vault-content code { font-family: var(--font-mono); font-size: 12px; }
 .vault-content table { border-collapse: collapse; }
 .vault-content td, .vault-content th { border: 1px solid var(--border); padding: var(--space-1) var(--space-2); }
+.vault-csv:has(> .kbx-board) { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 
 /* ---- kanban ---- */
 .kanban-wrap { display: flex; flex-direction: column; height: 100%; }

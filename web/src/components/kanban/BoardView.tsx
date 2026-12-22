@@ -196,6 +196,7 @@ export function BoardView({ path, onBack, onGone, onMoved }: { path: string; onB
                 </span>
               </h3>
 
+              <div className="kbx-lane-list">
               {shown.map((card) => (
                 <div
                   key={card.id}
@@ -239,6 +240,7 @@ export function BoardView({ path, onBack, onGone, onMoved }: { path: string; onB
               {shown.length === 0 && (
                 <p className="kb-lane-empty">{filtering && lane.cards.length > 0 ? t("kanban.lane.noMatch") : t("kanban.lane.empty")}</p>
               )}
+              </div>
               <button type="button" className="kbx-add" onClick={() => setDlg({ k: "card", lane: lane.id })}>{t("kanban.lane.addCard")}</button>
             </section>
           );

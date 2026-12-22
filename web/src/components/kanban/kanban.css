@@ -45,8 +45,10 @@
 .kbx-filters .input { width: auto; min-width: 130px; flex: 1 1 130px; max-width: 220px; height: 32px; font-size: var(--text-sm); }
 
 /* colunas */
+.kbx-board { display: flex; flex-direction: column; flex: 1; min-height: 0; }
 .kbx-columns { overflow-x: auto; }
 .kbx-lane { border-top: 3px solid var(--border-strong); }
+.kbx-lane-list { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
 .kbx-lane.c-accent { background: color-mix(in srgb, var(--accent) 7%, var(--bg)); border-color: color-mix(in srgb, var(--accent) 25%, var(--bg)); border-top-color: var(--accent); }
 .kbx-lane.c-success { background: color-mix(in srgb, var(--success) 7%, var(--bg)); border-color: color-mix(in srgb, var(--success) 25%, var(--bg)); border-top-color: var(--success); }
 .kbx-lane.c-warning { background: color-mix(in srgb, var(--warning) 7%, var(--bg)); border-color: color-mix(in srgb, var(--warning) 25%, var(--bg)); border-top-color: var(--warning); }
