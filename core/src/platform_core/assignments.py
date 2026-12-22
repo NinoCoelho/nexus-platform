@@ -70,5 +70,5 @@ def notify(kind: str, path: str, item_id: str, title: str, refs: list[str], *, d
         return
     try:
         _call(kind, path, item_id, title, refs, dry_run=False, due=due, grant=grant)
-    except Exception:
+    except Exception:  # noqa: BLE001 — a failed notification must never break the write
         log.warning("assignments: notify failed (%s %s)", kind, item_id, exc_info=True)

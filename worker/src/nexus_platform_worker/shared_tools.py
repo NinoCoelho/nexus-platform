@@ -35,7 +35,7 @@ def make_handler(gateway_url: str, instance_token: str):
                     f"{gateway_url}{path}", headers={"Authorization": f"Bearer {instance_token}"}, json=body,
                 )
             data = resp.json()
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 — any transport/JSON failure becomes a tool error result
             return {"ok": False, "error": f"gateway unreachable: {type(exc).__name__}"}
         return data if isinstance(data, dict) else {"ok": False, "error": f"HTTP {resp.status_code}"}
 
