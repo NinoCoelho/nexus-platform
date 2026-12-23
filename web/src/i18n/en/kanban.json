@@ -165,5 +165,7 @@
   "kanban.dialog.doneLaneHelp": "Cards entering this column become completed (who and when are recorded); leaving it reopens them.",
   "kanban.card.complete": "Mark done",
   "kanban.card.reopen": "Reopen",
-  "kanban.card.completedBy": "Completed by {who}"
+  "kanban.card.completedBy": "Completed by {who}",
+  "kanban.board.changedRemote": "This board was changed by someone else.",
+  "kanban.board.refresh": "Refresh"
 }

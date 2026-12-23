@@ -165,5 +165,7 @@
   "kanban.dialog.doneLaneHelp": "Las tarjetas que entran en esta columna quedan completadas (se registra quién y cuándo); al salir, se reabren.",
   "kanban.card.complete": "Completar",
   "kanban.card.reopen": "Reabrir",
-  "kanban.card.completedBy": "Completada por {who}"
+  "kanban.card.completedBy": "Completada por {who}",
+  "kanban.board.changedRemote": "Este tablero fue modificado por otra persona.",
+  "kanban.board.refresh": "Actualizar"
 }

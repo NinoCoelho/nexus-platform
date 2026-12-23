@@ -18,6 +18,7 @@ import { EventIcons } from "../components/calendar/EventChip";
 import MonthView from "../components/calendar/MonthView";
 import TimeGrid from "../components/calendar/TimeGrid";
 import { useT } from "../i18n";
+import { useRemoteChange } from "../hooks/useRemoteChange";
 import "../styles/calendar.css";
 import "../components/calendar/calendar-ext.css";
 
@@ -72,8 +73,10 @@ export default function Calendar({ onlyPath }: { onlyPath?: string } = {}) {
     }
   }, [onlyPath]);
 
+  const markRef = useRef<() => Promise<void>>(async () => {});
   const loadEvents = useCallback(async () => {
     try {
+      await markRef.current();
       setEvents(await cal.queryEvents(fromIso, toIso));
     } catch (e) {
       setError(cal.errMsg(e));
@@ -82,6 +85,14 @@ export default function Calendar({ onlyPath }: { onlyPath?: string } = {}) {
 
   useEffect(() => { void loadCalendars(); }, [loadCalendars]);
   useEffect(() => { void loadEvents(); }, [loadEvents]);
+
+  // Other people editing a shared calendar: auto-reload when idle, else offer a refresh.
+  const modalOpenRef = useRef(false);
+  const remote = useRemoteChange(calendars.map((c) => c.path), {
+    isIdle: () => !modalOpenRef.current,
+    onChange: () => { void loadEvents(); },
+  });
+  markRef.current = remote.mark;
 
   // The agent/heartbeat also writes to the calendars: reload when it changes on disk.
   const reloadRef = useRef({ loadCalendars, loadEvents, paths: new Set<string>() });
@@ -124,6 +135,7 @@ export default function Calendar({ onlyPath }: { onlyPath?: string } = {}) {
 
   // Keyboard navigation: ←/→ period, T today, D/W/M view, N new event.
   const modalOpen = evModal !== null || calModal !== null || confirmDeleteEv || confirmDeleteCal;
+  modalOpenRef.current = modalOpen;
   useEffect(() => {
     if (modalOpen) return;
     const onKey = (e: KeyboardEvent) => {
@@ -337,6 +349,12 @@ export default function Calendar({ onlyPath }: { onlyPath?: string } = {}) {
         </Button>
       </div>
       {error && <p className="banner cal-banner" role="alert">{error}</p>}
+      {remote.stale && (
+        <p className="banner cal-banner" role="status">
+          {t("calendar.changedRemote")}{" "}
+          <Button variant="secondary" size="compact" onClick={() => void loadEvents()}>{t("calendar.refresh")}</Button>
+        </p>
+      )}
       {loaded && calendars.length === 0 && !error && (
         <p className="cal-hint">{t("calendar.empty")}</p>
       )}

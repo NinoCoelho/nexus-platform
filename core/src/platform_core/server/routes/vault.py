@@ -378,6 +378,19 @@ async def vault_search_endpoint(q: str = "", limit: int = 50, mode: str = "keywo
     return {"results": results, "q": q, "count": len(results)}
 
 
+@router.post("/vault/versions")
+async def vault_versions(body: dict) -> dict:
+    """Change tokens for up to 50 paths: ``{paths: [...]}`` -> ``{versions: {path: token|null}}``.
+
+    Polled by the web to detect edits by other users on shared files.
+    """
+    from ... import vault
+    paths = body.get("paths")
+    if not isinstance(paths, list) or not all(isinstance(p, str) for p in paths):
+        raise HTTPException(status_code=422, detail="`paths` must be a list of strings")
+    return {"versions": await asyncio.to_thread(vault.file_versions, paths[:50])}
+
+
 @router.get("/vault/events")
 async def vault_events() -> Any:
     """SSE stream of vault/index events.

@@ -506,6 +506,11 @@
    "APIRoute"
   ],
   [
+   "POST",
+   "/vault/versions",
+   "APIRoute"
+  ],
+  [
    "GET",
    "/vault/events",
    "APIRoute"
