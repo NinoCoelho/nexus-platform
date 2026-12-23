@@ -15,7 +15,7 @@ import { VoiceCall } from "./voice-call.ts";
 import { MeetingCall } from "./meeting-call.ts";
 import { classifyMeetingError, elapsedLabel, meetingContext, type Artifact } from "./meeting.ts";
 import { classifyVoiceError } from "./voice.ts";
-import { applyPick, botLabel, botMatches, fileInsert, pickTrigger, route, type Bot } from "./route.ts";
+import { cmdMatches, parseCommand, applyPick, botLabel, botMatches, fileInsert, pickTrigger, route, type Bot } from "./route.ts";
 import { call, on, mockMode, type Activity, type AppInfo, type Confirm, type AwayStatus, type DesktopPerms, type Identity, type PolicyStatus, type ScriptsData, type Settings, type SttStatus, type Status } from "./api";
 import { Channel } from "@tauri-apps/api/core";
 
@@ -448,6 +448,17 @@ function pickHtml(): string {
     `<button type="button" role="option" class="pickrow${i === p.active ? " on" : ""}" data-act="chat-pick" data-i="${i}"><b>${esc(it.label)}</b><span>${esc(it.sub)}</span></button>`).join("")}</div>`;
 }
 
+/** `/clear`: the next message opens a fresh quick-chat thread (same as the "new conversation" button). */
+async function clearChat(): Promise<void> {
+  const c = state.chat;
+  if (c.busy) await stopChat();
+  await call("pointchat_new_quick");
+  c.msgs = [];
+  c.pick = null;
+  c.draft = "";
+  render();
+}
+
 function patchPick(): void {
   const el = document.getElementById("chat-pick");
   if (el) el.innerHTML = pickHtml();
@@ -461,6 +472,11 @@ function updatePick(ta: HTMLTextAreaElement): void {
   const trig = pickTrigger(ta.value.slice(0, ta.selectionStart ?? ta.value.length));
   clearTimeout(fileTimer);
   if (!trig) { c.pick = null; patchPick(); return; }
+  if (trig.kind === "cmd") {
+    c.pick = { kind: "cmd", start: trig.start, active: 0, items: cmdMatches(trig.query).map((x) => ({ label: `/${x.name}`, sub: t("chat.cmd.clear"), insert: `/${x.name}` })) };
+    patchPick();
+    return;
+  }
   if (trig.kind === "bot") {
     c.pick = { kind: "bot", start: trig.start, active: 0, items: botMatches(c.bots, trig.query).map((b) => ({ label: `${b.kind === "coordinator" ? "★ " : ""}@${b.handle}`, sub: b.name, insert: `@${b.handle}` })) };
     patchPick();
@@ -756,6 +772,12 @@ async function sendChat(): Promise<void> {
   const inMeeting = meetingLive();
   // In a meeting, pointing at something and pressing Enter with nothing typed just adds the capture to the transcript.
   if (!text && !(inMeeting && c.ctx)) return;
+  if (parseCommand(text)) {
+    const ta0 = app.querySelector<HTMLTextAreaElement>('textarea[name="chatq"]');
+    if (ta0) ta0.value = "";
+    await clearChat();
+    return;
+  }
   c.draft = "";
   const ta = app.querySelector<HTMLTextAreaElement>('textarea[name="chatq"]');
   if (ta) ta.value = "";

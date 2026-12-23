@@ -53,9 +53,9 @@ export interface PendingCtx {
   submit: boolean;
 }
 
-/** Open `@`/`#` autocomplete list. */
+/** Open `@`/`#`/`/` autocomplete list. */
 export interface PickList {
-  kind: "bot" | "file";
+  kind: "bot" | "file" | "cmd";
   /** shown text, inserted text */
   items: { label: string; sub: string; insert: string }[];
   active: number;

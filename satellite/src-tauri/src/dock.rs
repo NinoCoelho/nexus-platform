@@ -99,9 +99,13 @@ pub fn show(app: &AppHandle) {
                 .inner_size(w, h)
                 .resizable(false)
                 .decorations(false)
+                // The page paints the rounded pill itself; without a transparent window it sits on a square opaque
+                // rectangle. A window shadow would be square too on Windows/Linux, so only macOS (which shades the
+                // opaque pixels) keeps it.
+                .transparent(true)
                 .always_on_top(true)
                 .skip_taskbar(true)
-                .shadow(true)
+                .shadow(cfg!(target_os = "macos"))
                 .focused(false)
                 .visible(false)
                 .accept_first_mouse(true)
