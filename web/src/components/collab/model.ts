@@ -128,19 +128,39 @@ export type PendingItem = {
 };
 
 type CardHitLike = { path: string; board_title: string; lane_id: string; card_id: string; title: string; due?: string | null };
-type EventLike = { path?: string; calendar_title?: string; id: string; title: string; start: string; occurrence_start?: string };
+type EventLike = { path?: string; calendar_title?: string; id: string; title: string; start: string; occurrence_start?: string; rrule?: string | null };
 
 /** Date part ("YYYY-MM-DD") of an ISO date/instant, or null. */
 export const dayOf = (iso: string | null | undefined): string | null => (iso && /^\d{4}-\d{2}-\d{2}/.test(iso) ? iso.slice(0, 10) : null);
 
+/**
+ * Recurring events expand into one hit per occurrence; the overview lists a series once, at its
+ * next occurrence (from `today` on, when given): a missed instance of a series is not a late task.
+ */
+function collapseSeries(events: EventLike[], today?: string): EventLike[] {
+  const seen = new Set<string>();
+  const out: EventLike[] = [];
+  const day = (e: EventLike) => dayOf(e.occurrence_start ?? e.start) ?? "";
+  const sorted = events.map((e, i) => ({ e, i })).sort((a, b) => (day(a.e) < day(b.e) ? -1 : day(a.e) > day(b.e) ? 1 : a.i - b.i));
+  for (const { e } of sorted) {
+    if (!e.rrule) { out.push(e); continue; }
+    if (today && day(e) < today) continue;
+    const key = `${e.path}:${e.id}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(e);
+  }
+  return out;
+}
+
 /** Cards + events merged, soonest due first, undated last (stable within ties). */
-export function pendingItems(cards: CardHitLike[], events: EventLike[]): PendingItem[] {
+export function pendingItems(cards: CardHitLike[], events: EventLike[], today?: string): PendingItem[] {
   const rows: PendingItem[] = [
     ...cards.map((c): PendingItem => ({
       key: `c:${c.path}:${c.card_id}`, kind: "card", title: c.title, origin: c.board_title,
       due: dayOf(c.due), path: c.path, id: c.card_id, laneId: c.lane_id,
     })),
-    ...events.filter((e) => e.path).map((e): PendingItem => ({
+    ...collapseSeries(events, today).filter((e) => e.path).map((e): PendingItem => ({
       key: `e:${e.path}:${e.id}:${e.occurrence_start ?? ""}`, kind: "event", title: e.title,
       origin: e.calendar_title ?? "", due: dayOf(e.occurrence_start ?? e.start), path: e.path as string,
       id: e.id, occurrence: e.occurrence_start,

@@ -132,3 +132,15 @@ test("completion notices are activity and open the item", () => {
   const req = { ...it, id: 2, kind: "shared_access_request" };
   assert.deepEqual(activityFeed([it, req]).map((i) => i.id), [1]);
 });
+
+test("a recurring series is listed once, at its next occurrence from today", () => {
+  const occ = (d) => ({ path: "c.md", calendar_title: "C", id: "s", title: "Standup", start: "2026-01-01T10:00:00Z", occurrence_start: `${d}T10:00:00Z`, rrule: "FREQ=DAILY" });
+  const items = pendingItems([], [occ("2026-01-03"), occ("2026-01-06"), occ("2026-01-05"), occ("2026-01-04")], "2026-01-05");
+  assert.equal(items.length, 1);
+  assert.equal(items[0].due, "2026-01-05");
+  assert.equal(items[0].occurrence, "2026-01-05T10:00:00Z");
+  // only past occurrences of a series: nothing to do; a one-off past event stays (it is late)
+  assert.equal(pendingItems([], [occ("2026-01-02")], "2026-01-05").length, 0);
+  const once = { path: "c.md", id: "o", title: "Once", start: "2026-01-02T10:00:00Z", occurrence_start: "2026-01-02T10:00:00Z" };
+  assert.equal(pendingItems([], [once], "2026-01-05").length, 1);
+});

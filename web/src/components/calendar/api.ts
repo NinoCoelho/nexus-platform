@@ -175,7 +175,7 @@ export function reopenEvent(path: string, id: string, occurrence?: string): Prom
 /** Not-yet-completed events of a window that list `person` (e-mail) in `people`. */
 export async function pendingEventsFor(person: string, from: string, to: string): Promise<CalendarEvent[]> {
   const r = await api<{ events: CalendarEvent[] }>("POST", "/api/vault/calendar/query", {
-    from, to, person, completed: false, limit: 50,
+    from, to, person, completed: false, limit: 200,
   });
   return Array.isArray(r.events) ? r.events : [];
 }

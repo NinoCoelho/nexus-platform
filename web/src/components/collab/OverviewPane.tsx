@@ -54,7 +54,7 @@ export default function OverviewPane({ me, guard, onOpenInVault, version }: Prop
   useEffect(() => { void load(); }, [load, version]);
 
   const today = localDay();
-  const pending = useMemo(() => pendingItems(cards, events), [cards, events]);
+  const pending = useMemo(() => pendingItems(cards, events, today), [cards, events, today]);
   const rows = useMemo(() => boardRows(boards), [boards]);
   const kpis = useMemo(() => overviewKpis(pending, rows, today), [pending, rows, today]);
   const shownPending = limitRows(pending, allPending ? pending.length : PENDING_LIMIT);
@@ -110,6 +110,7 @@ export default function OverviewPane({ me, guard, onOpenInVault, version }: Prop
                 </p>
               </div>
               <div className="co-icons">
+                {it.kind === "event" && <span className="co-icon-spacer" aria-hidden />}
                 {it.kind === "card" && (
                   <span className="co-menu">
                     <IconBtn label={t("collab.overview.move")} onClick={() => void openMoveMenu(it)}><ArrowRightLeft size={14} /></IconBtn>
