@@ -76,6 +76,16 @@ if [ "$MAC" -eq 1 ]; then
     say "building the Mac .app"
     (cd satellite && cargo tauri build --bundles app)
     DMG="$(bash satellite/scripts/make_dmg.sh)"
+    # Sign + notarize + staple the DMG itself (the .app inside is already signed by tauri).
+    # Needs the App Store Connect API key: APPLE_API_KEY_PATH, APPLE_API_KEY_ID, APPLE_API_ISSUER_ID.
+    if [ -n "${APPLE_SIGNING_IDENTITY:-}" ] && [ -n "${APPLE_API_KEY_PATH:-}" ] && [ -n "${APPLE_API_KEY_ID:-}" ] && [ -n "${APPLE_API_ISSUER_ID:-}" ]; then
+      say "signing + notarizing the DMG"
+      codesign --force --timestamp --sign "$APPLE_SIGNING_IDENTITY" "$DMG"
+      xcrun notarytool submit "$DMG" --key "$APPLE_API_KEY_PATH" --key-id "$APPLE_API_KEY_ID" --issuer "$APPLE_API_ISSUER_ID" --wait
+      xcrun stapler staple "$DMG"
+    else
+      say "WARNING: DMG not notarized (set APPLE_API_KEY_PATH, APPLE_API_KEY_ID, APPLE_API_ISSUER_ID)"
+    fi
     (cd "$(dirname "$DMG")" && shasum -a 256 "$(basename "$DMG")" > "$(basename "$DMG").sha256")
     gh release upload "$TAG" "$DMG" "$DMG.sha256" --clobber
   fi
