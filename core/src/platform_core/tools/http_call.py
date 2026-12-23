@@ -184,7 +184,14 @@ HTTP_CALL_TOOL = ToolSpec(
         "properties": {
             "method": {"type": "string", "enum": ["GET", "POST"], "description": "HTTP method."},
             "url": {"type": "string", "description": "Full URL to call."},
-            "headers": {"type": "object", "description": "Optional request headers."},
+            "headers": {
+                "type": "object",
+                "additionalProperties": {"type": "string"},
+                "description": (
+                    "Optional request headers as a JSON object, e.g. "
+                    '{"Authorization": "Bearer $TOKEN", "Accept": "application/json"}.'
+                ),
+            },
             "body": {"type": "object", "description": "Optional JSON body for POST."},
             "insecure_tls": {
                 "type": "boolean",
@@ -274,6 +281,47 @@ async def _confirm_insecure(url: str, headers: dict, ask_user: Any | None) -> Ht
                       error="request not executed: the user declined to skip TLS verification")
 
 
+def _normalize_headers(raw: Any) -> dict[str, str] | HttpResult:
+    """Coerce the model's ``headers`` arg into a plain ``{name: value}`` dict.
+
+    Models sometimes send a list of ``"Name: value"`` strings, a list of pairs or
+    a JSON string instead of an object; httpx then dies with an opaque
+    ``unpack`` ValueError. Accept those shapes, reject the rest with a clear error.
+    """
+    bad = HttpResult(
+        status=None, ok=False, body="",
+        error='`headers` must be a JSON object like {"Authorization": "Bearer $TOKEN"}',
+    )
+    if raw in (None, "", [], {}):
+        return {}
+    if isinstance(raw, str):
+        try:
+            raw = json.loads(raw)
+        except ValueError:
+            raw = [raw]
+    pairs: list[tuple[Any, Any]] = []
+    if isinstance(raw, dict):
+        pairs = list(raw.items())
+    elif isinstance(raw, (list, tuple)):
+        for item in raw:
+            if isinstance(item, str) and ":" in item:
+                k, _, v = item.partition(":")
+                pairs.append((k, v))
+            elif isinstance(item, (list, tuple)) and len(item) == 2:
+                pairs.append((item[0], item[1]))
+            else:
+                return bad
+    else:
+        return bad
+    out: dict[str, str] = {}
+    for k, v in pairs:
+        name = str(k).strip()
+        if not name or v is None or isinstance(v, (dict, list)):
+            return bad
+        out[name] = str(v).strip()
+    return out
+
+
 class HttpCallHandler:
     def __init__(self) -> None:
         self._client = _guarded_client(timeout=30.0)
@@ -297,7 +345,9 @@ class HttpCallHandler:
             )
         method = args.get("method", "GET").upper()
         url = args.get("url", "")
-        headers = args.get("headers") or {}
+        headers = _normalize_headers(args.get("headers"))
+        if isinstance(headers, HttpResult):
+            return headers
         body = args.get("body")
         if not url:
             return HttpResult(status=None, ok=False, body="", error="`url` is required")
@@ -319,7 +369,7 @@ class HttpCallHandler:
                                   if method == "POST" else c.get(url, headers=headers))
                 return HttpResult(status=resp.status_code, ok=resp.is_success,
                                   body=_strip_html(resp.text)[:10_000], tls_verified=False)
-            except httpx.HTTPError as exc:
+            except (httpx.HTTPError, ValueError, TypeError) as exc:
                 return HttpResult(status=None, ok=False, body="", error=_err_text(exc), tls_verified=False)
         try:
             if method == "POST":
@@ -331,7 +381,7 @@ class HttpCallHandler:
                 ok=resp.is_success,
                 body=_strip_html(resp.text)[:10_000],
             )
-        except httpx.HTTPError as exc:
+        except (httpx.HTTPError, ValueError, TypeError) as exc:
             if _is_cert_error(exc):
                 ctx = await asyncio.to_thread(_tls_chain.context_for, url)
                 if ctx is not None:
@@ -343,7 +393,7 @@ class HttpCallHandler:
                             status=resp.status_code, ok=resp.is_success,
                             body=_strip_html(resp.text)[:10_000],
                         )
-                    except httpx.HTTPError as exc2:
+                    except (httpx.HTTPError, ValueError, TypeError) as exc2:
                         exc = exc2
             return HttpResult(status=None, ok=False, body="", error=_err_text(exc))
 
@@ -404,7 +454,7 @@ class HttpCallHandler:
                 if ctx is None:
                     raise
                 return await _run(ctx)
-        except (httpx.HTTPError, ValueError, OSError) as exc:
+        except (httpx.HTTPError, ValueError, TypeError, OSError) as exc:
             return HttpResult(status=None, ok=False, body="", error=_err_text(exc))
         finally:
             tmp.unlink(missing_ok=True)
