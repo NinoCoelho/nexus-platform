@@ -270,10 +270,11 @@ Service credentials (API keys, tokens, logins) are write-only: values are never 
 - User scope (private): `GET/POST /api/credentials`, `PATCH/DELETE /api/credentials/{id}`; 404 `credential_not_found`.
 - Org scope (master): `GET/PUT /admin/credentials/service`, `DELETE /admin/credentials/service/{id}`, `PUT .../{id}/grants` with `{grants: [{subject_type: user|plan|skill, subject_id}]}`. An org credential reaches only granted users, groups (plan id) or skills.
 - Injection: at worker spawn the gateway builds the entitled set (own + org granted) and sets env `NEXUS_PLATFORM_CRED_<NAME>` where NAME = non-alphanumerics replaced by `_`, uppercased. User's own wins over org on the same name. Memory-only. A fingerprint (ids + updated_at) is checked each turn and values pushed to the running worker via `PUT /internal/credentials`; a revocation applies on next turn/spawn.
+- Skills shared by reference (owner's skill dir): the recipient's worker reloads the skill when the owner edits `SKILL.md` (stamp in the shared-skills overlay, applied on the recipient's next request), and a credential granted to the skill name (`subject_type: skill`) also reaches users who received that skill by sharing, not only org-catalog skills.
 - Legacy site logins (browser): `PUT/GET /admin/credentials` with scope `user|org`, org stored as owner `__org__`.
 - Org skills: `POST /admin/skills/org` `{name (^[a-z0-9][a-z0-9-]*$), description, content}` writes `<home>/org-skills/<name>/SKILL.md`; `GET /admin/skills/org`; `DELETE /admin/skills/org/{name}`. Grants: `POST/DELETE /admin/skills/org/{name}/grant/{user_id}`. Synced into the user's home at worker spawn. Per-group skill toggles: `GET /admin/groups/{id}/skills`, `PUT/DELETE /admin/groups/{id}/skills/{name}` (`{enabled}`); per user: `PUT /admin/users/{id}/skills/{name}`; users self-toggle `PUT /api/skills/{name}/enabled`.
 
-Keywords: credentials, org credential, user credential, NEXUS_PLATFORM_CRED, secrets, write-only, grants, org skills, skill grants, credenciais, segredos, chaves de API, skills da organização, concessões
+Keywords: credentials, org credential, user credential, NEXUS_PLATFORM_CRED, secrets, write-only, grants, org skills, skill grants, shared skill, stale skill, skill compartilhada, skill desatualizada, credenciais, segredos, chaves de API, skills da organização, concessões
 
 ## enterprise identity: Entra OIDC, group map, JIT, SharePoint RAG, kb tools
 
