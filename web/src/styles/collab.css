@@ -129,3 +129,4 @@
 .co-seg-done { background: var(--success, #2e9e5b); opacity: 1; }
 .co-lanes { display: flex; flex-wrap: wrap; gap: 4px 12px; list-style: none; margin: 0; padding: 0; font-size: 12px; }
 .co-lanes li { display: flex; gap: 4px; }
+.co-icon-spacer { display: inline-block; width: 40px; flex-shrink: 0; }
