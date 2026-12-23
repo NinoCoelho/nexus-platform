@@ -24,7 +24,7 @@ KANBAN_MANAGE_TOOL = ToolSpec(
         "Manage kanban boards stored as markdown in the vault. "
         "Each board is a single .md file with `kanban-plugin: basic` frontmatter. "
         "Actions: create_board, view, update_board, "
-        "add_card, move_card, update_card, delete_card, "
+        "add_card, move_card, update_card, comment_card, delete_card, "
         "add_lane, update_lane, move_lane, delete_lane.\n\n"
         "Safe usage pattern:\n"
         "- Before `update_card`/`delete_card`/`update_lane`/`delete_lane`, call `view` "
@@ -45,7 +45,8 @@ KANBAN_MANAGE_TOOL = ToolSpec(
                 "type": "string",
                 "enum": [
                     "create_board", "view", "update_board",
-                    "add_card", "move_card", "update_card", "delete_card",
+                    "add_card", "move_card", "update_card", "comment_card", "delete_card",
+                    "complete_card", "reopen_card",
                     "add_lane", "update_lane", "move_lane", "delete_lane",
                 ],
                 "description": "Action to perform.",
@@ -93,7 +94,14 @@ KANBAN_MANAGE_TOOL = ToolSpec(
                 "description": "Initial lane titles for create_board (default: ['Todo','Doing','Done']).",
             },
             "lane": {"type": "string", "description": "Lane id (move_card, add_card, delete_lane)."},
-            "card_id": {"type": "string", "description": "Card id (move/update/delete)."},
+            "card_id": {"type": "string", "description": "Card id (move/update/delete/complete/reopen)."},
+            "done": {
+                "type": "boolean",
+                "description": (
+                    "update_lane: flag the lane as a 'done' lane. A card that enters it is "
+                    "completed (who/when recorded); leaving it reopens the card."
+                ),
+            },
             "body": {
                 "type": "string",
                 "description": (
@@ -126,8 +134,15 @@ KANBAN_MANAGE_TOOL = ToolSpec(
                 "description": (
                     "Replace card assignees (update_card). Pass [] to clear. An entry with '@' is "
                     "another user's e-mail: they are alerted in their inbox, and the board must be in "
-                    "a shared folder (Shared/<name>/...) they can edit, else the call is refused."
+                    "a shared folder (Shared/<name>/...) they can edit, else the call is refused. "
+                    "An entry 'bot:<handle>' assigns the card to one of the user's bots: the bot "
+                    "RUNS the card as soon as it is assigned (lane automation is irrelevant); "
+                    "an unknown handle is refused."
                 ),
+            },
+            "text": {
+                "type": "string",
+                "description": "Comment text (comment_card): appended to the card's history (max 4000 chars).",
             },
             "grant_access": {
                 "type": "boolean",
@@ -245,7 +260,33 @@ def _move_card(args: dict[str, Any]) -> str:
     lane = args.get("lane", "")
     if not card_id or not lane:
         return json.dumps({"ok": False, "error": "`card_id` and `lane` are required"})
-    card = vault_kanban.move_card(path, card_id, lane, args.get("position"))
+    card = vault_kanban.move_card(path, card_id, lane, args.get("position"), by=_actor())
+    return json.dumps({"ok": True, "card": card.to_dict()})
+
+
+def _actor() -> str | None:
+    import os
+
+    return os.environ.get("NEXUS_USER_EMAIL", "").strip().lower() or None
+
+
+def _complete_card(args: dict[str, Any]) -> str:
+    from .. import vault_kanban
+
+    card_id = args.get("card_id", "")
+    if not card_id:
+        return json.dumps({"ok": False, "error": "`card_id` is required"})
+    card = vault_kanban.complete_card(args.get("path", ""), card_id, _actor())
+    return json.dumps({"ok": True, "card": card.to_dict()})
+
+
+def _reopen_card(args: dict[str, Any]) -> str:
+    from .. import vault_kanban
+
+    card_id = args.get("card_id", "")
+    if not card_id:
+        return json.dumps({"ok": False, "error": "`card_id` is required"})
+    card = vault_kanban.reopen_card(args.get("path", ""), card_id, _actor())
     return json.dumps({"ok": True, "card": card.to_dict()})
 
 
@@ -262,6 +303,17 @@ def _update_card(args: dict[str, Any]) -> str:
             updates[key] = args[key]
     card = vault_kanban.update_card(path, card_id, updates)
     return json.dumps({"ok": True, "card": card.to_dict()})
+
+
+def _comment_card(args: dict[str, Any]) -> str:
+    from .. import vault_kanban
+
+    card_id = args.get("card_id", "")
+    text = str(args.get("text") or "").strip()
+    if not card_id or not text:
+        return json.dumps({"ok": False, "error": "`card_id` and `text` are required"})
+    c = vault_kanban.add_comment(args.get("path", ""), card_id, text, "agent")
+    return json.dumps({"ok": True, "comment": c.to_dict()}, ensure_ascii=False)
 
 
 def _delete_card(args: dict[str, Any]) -> str:
@@ -294,11 +346,11 @@ def _update_lane(args: dict[str, Any]) -> str:
     if not lane_id:
         return json.dumps({"ok": False, "error": "`lane` (id) is required"})
     updates: dict[str, Any] = {}
-    for key in ("title", "prompt", "model"):
+    for key in ("title", "prompt", "model", "done"):
         if key in args:
             updates[key] = args[key]
     if not updates:
-        return json.dumps({"ok": False, "error": "no fields to update (title/prompt/model)"})
+        return json.dumps({"ok": False, "error": "no fields to update (title/prompt/model/done)"})
     lane = vault_kanban.update_lane(path, lane_id, updates)
     return json.dumps({"ok": True, "lane": lane.to_dict()})
 
@@ -331,7 +383,10 @@ _REGISTRY.update({
     "update_board": _update_board,
     "add_card": _add_card,
     "move_card": _move_card,
+    "complete_card": _complete_card,
+    "reopen_card": _reopen_card,
     "update_card": _update_card,
+    "comment_card": _comment_card,
     "delete_card": _delete_card,
     "add_lane": _add_lane,
     "update_lane": _update_lane,

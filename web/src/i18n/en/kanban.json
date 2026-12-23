@@ -148,5 +148,22 @@
   "kanban.home.running": "running",
   "kanban.home.failed": "failed",
   "kanban.home.overdue": "overdue",
-  "kanban.home.done": "done"
+  "kanban.home.done": "done",
+  "kanban.assignee.placeholder": "Search a person or bot…",
+  "kanban.assignee.none": "No one available. Only people with editor access to this file, and your bots, are listed.",
+  "kanban.assignee.bot": "bot",
+  "kanban.assignee.person": "person",
+  "kanban.assignee.remove": "Remove {name}",
+  "kanban.assignee.botHint": "An assigned bot runs the card as soon as it is assigned.",
+  "kanban.comments.title": "Comments",
+  "kanban.comments.empty": "No comments yet.",
+  "kanban.comments.placeholder": "Write a comment…",
+  "kanban.comments.send": "Comment",
+  "kanban.comments.delete": "Delete comment",
+  "kanban.comments.count": "{n} comments",
+  "kanban.dialog.doneLane": "Completed column",
+  "kanban.dialog.doneLaneHelp": "Cards entering this column become completed (who and when are recorded); leaving it reopens them.",
+  "kanban.card.complete": "Mark done",
+  "kanban.card.reopen": "Reopen",
+  "kanban.card.completedBy": "Completed by {who}"
 }

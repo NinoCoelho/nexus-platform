@@ -11,6 +11,7 @@ import { errorMessage, t, useT } from "../../i18n";
 import { RichMarkdown, toggleTaskLine } from "../markdown/RichMarkdown";
 import MarkdownEditor from "../markdown/MarkdownEditor";
 import { useNotifications } from "../notifications/NotificationsProvider";
+import { AssigneePicker, assigneeLabel, isBotEntry } from "../common/AssigneePicker";
 import { kanban, type Card, type Lane, type Priority } from "./api";
 
 export const PRIORITIES: Priority[] = ["low", "med", "high", "urgent"];
@@ -18,6 +19,7 @@ export const priorityLabel = (p: Priority): string => t(`kanban.priority.${p}`);
 export const statusLabel = (s: "running" | "done" | "failed"): string => t(`kanban.status.${s}`);
 
 const csv = (s: string) => s.split(",").map((x) => x.trim().replace(/^[#@]/, "")).filter(Boolean);
+const fmtAt = (iso: string) => { const d = new Date(iso); return Number.isNaN(d.getTime()) ? iso : d.toLocaleString(); };
 
 interface Props {
   boardPath: string;
@@ -29,8 +31,9 @@ interface Props {
   onClose: () => void;
   /** Algo mudou no servidor: recarregar o board. */
   onChanged: () => void | Promise<void>;
-  onDelete: (card: Card) => void;
-  onActivity: (card: Card) => void;
+  /** Omitted where deleting is not offered (e.g. the Collaboration overview). */
+  onDelete?: (card: Card) => void;
+  onActivity?: (card: Card) => void;
 }
 
 export function CardDialog({ boardPath, lanes, card, laneId, onClose, onChanged, onDelete, onActivity }: Props) {
@@ -43,7 +46,8 @@ export function CardDialog({ boardPath, lanes, card, laneId, onClose, onChanged,
   const [due, setDue] = useState(card?.due ?? "");
   const [priority, setPriority] = useState<Priority | "">(card?.priority ?? "");
   const [labels, setLabels] = useState((card?.labels ?? []).join(", "));
-  const [assignees, setAssignees] = useState((card?.assignees ?? []).join(", "));
+  const [assignees, setAssignees] = useState<string[]>(card?.assignees ?? []);
+  const [comment, setComment] = useState("");
   const [lane, setLane] = useState(laneId);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
@@ -64,10 +68,10 @@ export function CardDialog({ boardPath, lanes, card, laneId, onClose, onChanged,
 
   const save = () =>
     run(async () => {
-      const meta = { due: due || null, priority, labels: csv(labels), assignees: csv(assignees) };
+      const meta = { due: due || null, priority, labels: csv(labels), assignees };
       if (!card) {
         const made = await kanban.addCard(boardPath, { lane, title: title.trim(), body });
-        if (due || priority || labels.trim() || assignees.trim()) await kanban.patchCard(boardPath, made.id, meta);
+        if (due || priority || labels.trim() || assignees.length) await kanban.patchCard(boardPath, made.id, meta);
       } else {
         await kanban.patchCard(boardPath, card.id, {
           title: title.trim() || card.title,
@@ -92,9 +96,9 @@ export function CardDialog({ boardPath, lanes, card, laneId, onClose, onChanged,
     </>
   ) : (
     <>
-      <Button variant="destructive" disabled={busy} onClick={() => card && onDelete(card)}>{t("kanban.action.delete")}</Button>
+      {onDelete ? <Button variant="destructive" disabled={busy} onClick={() => card && onDelete(card)}>{t("kanban.action.delete")}</Button> : null}
       <span className="kbx-spacer" />
-      {card?.session_id && <Button variant="ghost" onClick={() => onActivity(card)}>{t("kanban.card.activity")}</Button>}
+      {card?.session_id && onActivity && <Button variant="ghost" onClick={() => onActivity(card)}>{t("kanban.card.activity")}</Button>}
       {card?.session_id && (
         <Button variant="ghost" onClick={() => { onClose(); openSession(card.session_id!); }}>{t("kanban.card.openChat")}</Button>
       )}
@@ -107,6 +111,12 @@ export function CardDialog({ boardPath, lanes, card, laneId, onClose, onChanged,
       {card && st !== "running" && (
         <Button variant="secondary" disabled={busy} onClick={() => void run(() => kanban.dispatchCard(boardPath, card.id))}>
           {st ? t("kanban.card.runAgain") : t("kanban.card.runAgent")}
+        </Button>
+      )}
+      {card && (
+        <Button variant="secondary" disabled={busy}
+          onClick={() => void run(() => (card.completed_at ? kanban.reopenCard(boardPath, card.id) : kanban.completeCard(boardPath, card.id)), true)}>
+          {card.completed_at ? t("kanban.card.reopen") : t("kanban.card.complete")}
         </Button>
       )}
       <Button variant="ghost" onClick={onClose}>{t("kanban.action.close")}</Button>
@@ -143,7 +153,8 @@ export function CardDialog({ boardPath, lanes, card, laneId, onClose, onChanged,
             </label>
             <label className="kbx-field">
               <span>{t("kanban.card.assignees")}</span>
-              <Input value={assignees} onChange={(e) => setAssignees(e.target.value)} placeholder={t("kanban.card.assigneesPlaceholder")} />
+              <AssigneePicker value={assignees} onChange={setAssignees} path={boardPath} label={t("kanban.card.assignees")} />
+              {assignees.some(isBotEntry) && <small className="kbx-hint">{t("kanban.assignee.botHint")}</small>}
             </label>
           </div>
           <label className="kbx-field">
@@ -163,12 +174,33 @@ export function CardDialog({ boardPath, lanes, card, laneId, onClose, onChanged,
               {card.priority && <span className={`kbx-chip prio-${card.priority}`}>{t("kanban.card.priorityChip", { priority: priorityLabel(card.priority) })}</span>}
               {card.due && <span className="kbx-chip mono">{t("kanban.card.due", { date: card.due })}</span>}
               {card.labels?.map((l) => <span key={l} className="kbx-chip">#{l}</span>)}
-              {card.assignees?.map((a) => <span key={a} className="kbx-chip">@{a}</span>)}
+              {card.assignees?.map((a) => <span key={a} className="kbx-chip" title={a}>@{assigneeLabel(a).replace(/^@/, "")}</span>)}
             </div>
           )}
           <div className="kbx-md">
             {card.body?.trim() ? <RichMarkdown text={card.body} onToggleTask={(line) => { const next = toggleTaskLine(card.body ?? "", line); if (next !== card.body) void run(() => kanban.patchCard(boardPath, card.id, { body: next })); }} /> : <p className="kbx-empty">{t("kanban.card.noBody")}</p>}
           </div>
+          <section className="kbx-comments" aria-label={t("kanban.comments.title")}>
+            <h4 className="kbx-comments-title">{t("kanban.comments.title")}{(card.comments?.length ?? 0) > 0 && <span className="kbx-comments-n">{card.comments!.length}</span>}</h4>
+            {(card.comments?.length ?? 0) === 0 && <p className="kbx-empty">{t("kanban.comments.empty")}</p>}
+            <ul className="kbx-comment-list">
+              {card.comments?.map((c) => (
+                <li key={c.id} className={`kbx-comment${isBotEntry(c.author) ? " is-bot" : ""}`}>
+                  <div className="kbx-comment-head">
+                    <strong>{assigneeLabel(c.author)}</strong>
+                    <span className="mono">{fmtAt(c.at)}</span>
+                    <button type="button" className="kbx-comment-del" aria-label={t("kanban.comments.delete")} title={t("kanban.comments.delete")} disabled={busy}
+                      onClick={() => void run(() => kanban.deleteComment(boardPath, card.id, c.id))}>×</button>
+                  </div>
+                  <p className="kbx-comment-text">{c.text}</p>
+                </li>
+              ))}
+            </ul>
+            <form className="kbx-comment-form" onSubmit={(e) => { e.preventDefault(); const text = comment.trim(); if (text) void run(async () => { await kanban.addComment(boardPath, card.id, text); setComment(""); }); }}>
+              <Input value={comment} onChange={(e) => setComment(e.target.value)} placeholder={t("kanban.comments.placeholder")} maxLength={4000} />
+              <Button variant="secondary" type="submit" disabled={busy || !comment.trim()}>{t("kanban.comments.send")}</Button>
+            </form>
+          </section>
         </div>
       )}
     </Dialog>

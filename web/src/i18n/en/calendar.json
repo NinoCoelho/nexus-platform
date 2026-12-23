@@ -105,5 +105,10 @@
   "calendar.repeat.year_one": "year",
   "calendar.repeat.year_other": "years",
   "calendar.repeat.describe_one": "Every {unit}",
-  "calendar.repeat.describe_other": "Every {n} {unit}"
+  "calendar.repeat.describe_other": "Every {n} {unit}",
+  "calendar.form.assignees": "Assignees",
+  "calendar.form.assigneesHint": "People with access to the calendar, or one of your bots. The bot runs the event when it starts.",
+  "calendar.action.complete": "Mark done",
+  "calendar.action.reopen": "Reopen",
+  "calendar.form.completedBy": "Completed by {who}"
 }

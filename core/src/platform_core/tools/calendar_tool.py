@@ -30,7 +30,8 @@ CALENDAR_MANAGE_TOOL = ToolSpec(
         "`trigger=off` for events that are records only and shouldn't fire "
         "the agent. Actions: list_calendars, create_calendar, view, "
         "update_calendar, list_events, add_event, update_event, move_event, "
-        "delete_event."
+        "delete_event, complete_event, reopen_event (a person marks it done; recurring "
+        "events need `occurrence`)."
     ),
     parameters={
         "type": "object",
@@ -41,6 +42,7 @@ CALENDAR_MANAGE_TOOL = ToolSpec(
                     "list_calendars",
                     "create_calendar", "view", "update_calendar", "list_events",
                     "add_event", "update_event", "move_event", "delete_event",
+                    "complete_event", "reopen_event",
                 ],
                 "description": "Action to perform.",
             },
@@ -129,6 +131,13 @@ CALENDAR_MANAGE_TOOL = ToolSpec(
                     "grant_access=true to give them editor access when you manage the folder."
                 ),
             },
+            "bot": {
+                "type": "string",
+                "description": (
+                    "@handle of the bot this event is assigned to (add_event/update_event): the bot "
+                    "runs the event when it fires. Empty string clears. Unknown handle is refused."
+                ),
+            },
             "grant_access": {"type": "boolean",
                              "description": "With people: grant editor access to assignees lacking it (managers only)."},
             "assignee": {
@@ -145,6 +154,10 @@ CALENDAR_MANAGE_TOOL = ToolSpec(
                 "type": "string",
                 "enum": ["", "scheduled", "triggered", "done", "failed", "missed", "cancelled"],
                 "description": "Event status. Empty string keeps current.",
+            },
+            "occurrence": {
+                "type": "string",
+                "description": "complete_event/reopen_event on a recurring event: UTC ISO start of the instance.",
             },
             "from": {"type": "string", "description": "Range query start (ISO-8601 UTC) for list_events."},
             "to": {"type": "string", "description": "Range query end (ISO-8601 UTC) for list_events."},
@@ -239,6 +252,7 @@ def _add_event(args: dict[str, Any]) -> str:
         assignee=args.get("assignee") or None,
         people=args.get("people") or None,
         grant_access=bool(args.get("grant_access")),
+        bot=args.get("bot") or None,
     )
     return json.dumps({"ok": True, "event": ev.to_dict()})
 
@@ -254,7 +268,7 @@ def _update_event(args: dict[str, Any]) -> str:
     for key in (
         "title", "body", "start", "end", "status", "trigger", "rrule",
         "all_day", "session_id", "fire_from", "fire_to", "fire_every_min",
-        "model", "assignee", "people", "grant_access",
+        "model", "assignee", "people", "grant_access", "bot",
     ):
         if key in args:
             updates[key] = args[key]
@@ -271,6 +285,29 @@ def _move_event(args: dict[str, Any]) -> str:
     if not event_id or not new_start:
         return json.dumps({"ok": False, "error": "`event_id` and `start` are required"})
     ev = vault_calendar.move_event(path, event_id, new_start, args.get("end"))
+    return json.dumps({"ok": True, "event": ev.to_dict()})
+
+
+def _complete_event(args: dict[str, Any]) -> str:
+    import os
+
+    from .. import vault_calendar
+
+    event_id = args.get("event_id", "")
+    if not event_id:
+        return json.dumps({"ok": False, "error": "`event_id` is required"})
+    by = os.environ.get("NEXUS_USER_EMAIL", "").strip().lower() or None
+    ev = vault_calendar.complete_event(args.get("path", ""), event_id, by, args.get("occurrence"))
+    return json.dumps({"ok": True, "event": ev.to_dict()})
+
+
+def _reopen_event(args: dict[str, Any]) -> str:
+    from .. import vault_calendar
+
+    event_id = args.get("event_id", "")
+    if not event_id:
+        return json.dumps({"ok": False, "error": "`event_id` is required"})
+    ev = vault_calendar.reopen_event(args.get("path", ""), event_id, None, args.get("occurrence"))
     return json.dumps({"ok": True, "event": ev.to_dict()})
 
 
@@ -295,6 +332,8 @@ _REGISTRY.update({
     "update_event": _update_event,
     "move_event": _move_event,
     "delete_event": _delete_event,
+    "complete_event": _complete_event,
+    "reopen_event": _reopen_event,
 })
 
 

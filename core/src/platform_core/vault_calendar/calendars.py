@@ -156,9 +156,14 @@ def query_events(
     to_utc: str | None = None,
     status: str | None = None,
     calendar_path: str | None = None,
+    completed: bool | None = None,
+    person: str | None = None,
     limit: int = 500,
 ) -> list[dict[str, Any]]:
     """Search every calendar for events in [from_utc, to_utc] matching status.
+
+    ``completed`` filters on the effective state of each (expanded) occurrence;
+    ``person`` keeps events that list that e-mail in ``people``.
 
     Recurring events are expanded inside the window. Returns flat hit dicts.
     """
@@ -179,21 +184,27 @@ def query_events(
         for ev in cal.events:
             if status and ev.status != status:
                 continue
+            if person and person.strip().lower() not in (p.lower() for p in ev.people):
+                continue
             occurrences: list[datetime]
             if win_from and win_to:
                 occurrences = expand_window(ev, win_from, win_to, tz=tz)
             else:
                 parsed = _parse_iso(ev.start)
                 occurrences = [parsed] if parsed else []
-            completed = set(ev.completed_occurrences)
+            done_occ = set(ev.completed_occurrences)
             for occ in occurrences:
                 hit = ev.to_dict()
                 hit["path"] = path
                 hit["calendar_title"] = cal.title
                 occ_iso = occ.strftime("%Y-%m-%dT%H:%M:%SZ")
                 hit["occurrence_start"] = occ_iso
-                if occ_iso in completed:
+                if occ_iso in done_occ:
                     hit["status"] = "done"
+                is_done = hit["status"] == "done"
+                if completed is not None and is_done != completed:
+                    continue
+                hit["completed"] = is_done
                 hits.append(hit)
                 if len(hits) >= limit:
                     return hits

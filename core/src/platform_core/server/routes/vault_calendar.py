@@ -118,6 +118,9 @@ async def vault_calendar_add_event(body: dict, path: str) -> dict:
             model=body.get("model"),
             assignee=body.get("assignee"),
             remind_before_min=body.get("remind_before_min"),
+            people=body.get("people") or None,
+            grant_access=bool(body.get("grant_access")),
+            bot=body.get("bot"),
         )
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc))
@@ -161,6 +164,37 @@ async def vault_calendar_delete_event(event_id: str, path: str) -> None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc))
 
 
+def _actor() -> str:
+    import os
+
+    return os.environ.get("NEXUS_USER_EMAIL", "").strip().lower() or "user"
+
+
+@router.post("/vault/calendar/events/{event_id}/complete")
+async def vault_calendar_complete_event(event_id: str, path: str, body: dict | None = None) -> dict:
+    """Mark an event done. Recurring events need ``{occurrence}`` (UTC ISO start of the instance)."""
+    from ... import vault_calendar
+    try:
+        ev = vault_calendar.complete_event(path, event_id, _actor(), (body or {}).get("occurrence"))
+    except KeyError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc))
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc))
+    return ev.to_dict()
+
+
+@router.post("/vault/calendar/events/{event_id}/reopen")
+async def vault_calendar_reopen_event(event_id: str, path: str, body: dict | None = None) -> dict:
+    from ... import vault_calendar
+    try:
+        ev = vault_calendar.reopen_event(path, event_id, _actor(), (body or {}).get("occurrence"))
+    except KeyError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc))
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc))
+    return ev.to_dict()
+
+
 @router.post("/vault/calendar/events/{event_id}/fire")
 async def vault_calendar_fire_event(
     event_id: str,
@@ -199,7 +233,7 @@ async def vault_calendar_fire_event(
 @router.post("/vault/calendar/query")
 async def vault_calendar_query(body: dict) -> dict:
     """Cross-calendar event search. Body keys (all optional):
-    from, to, status, calendar_path, limit. Time fields are ISO-8601 UTC.
+    from, to, status, calendar_path, completed (bool), person (e-mail in `people`), limit. Time fields are ISO-8601 UTC.
     """
     from ... import vault_calendar
     hits = vault_calendar.query_events(
@@ -207,6 +241,8 @@ async def vault_calendar_query(body: dict) -> dict:
         to_utc=body.get("to") or body.get("to_utc"),
         status=body.get("status"),
         calendar_path=body.get("calendar_path"),
+        completed=body["completed"] if isinstance(body.get("completed"), bool) else None,
+        person=body.get("person") or None,
         limit=int(body.get("limit") or 500),
     )
     return {"events": hits, "count": len(hits)}

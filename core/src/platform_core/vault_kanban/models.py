@@ -22,6 +22,19 @@ CARD_ERRORS = {"iteration_limit", "exception", "incomplete", "cancelled"}
 
 
 @dataclass
+class Comment:
+    """A history entry on a card. ``author`` is an e-mail, ``bot:<handle>`` or ``agent``."""
+
+    id: str
+    author: str
+    at: str  # ISO-8601 UTC
+    text: str
+
+    def to_dict(self) -> dict[str, Any]:
+        return {"id": self.id, "author": self.author, "at": self.at, "text": self.text}
+
+
+@dataclass
 class Card:
     id: str
     title: str
@@ -39,6 +52,15 @@ class Card:
     # current run, and why the last run failed (one of CARD_ERRORS).
     retries: int = 0
     error: str | None = None
+    comments: list[Comment] = field(default_factory=list)
+    # Human completion (distinct from ``status``, which is the agent's run result).
+    # Set when the card enters a ``done`` lane or via ``complete_card``; cleared on reopen.
+    completed_at: str | None = None  # ISO-8601 UTC
+    completed_by: str | None = None  # e-mail of who completed it
+
+    @property
+    def completed(self) -> bool:
+        return bool(self.completed_at)
 
     def to_dict(self) -> dict[str, Any]:
         out: dict[str, Any] = {"id": self.id, "title": self.title, "body": self.body}
@@ -60,6 +82,12 @@ class Card:
             out["retries"] = self.retries
         if self.error:
             out["error"] = self.error
+        if self.comments:
+            out["comments"] = [c.to_dict() for c in self.comments]
+        if self.completed_at:
+            out["completed_at"] = self.completed_at
+            if self.completed_by:
+                out["completed_by"] = self.completed_by
         return out
 
 
@@ -75,6 +103,7 @@ class Lane:
     webhook_enabled: bool = False
     wip_limit: int | None = None
     color: str | None = None
+    done: bool = False  # cards entering this lane count as completed
 
     def to_dict(self) -> dict[str, Any]:
         out: dict[str, Any] = {"id": self.id, "title": self.title, "cards": [c.to_dict() for c in self.cards]}
@@ -88,6 +117,8 @@ class Lane:
             out["wip_limit"] = self.wip_limit
         if self.color:
             out["color"] = self.color
+        if self.done:
+            out["done"] = True
         return out
 
 

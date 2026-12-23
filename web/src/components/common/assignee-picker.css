@@ -1,0 +1,16 @@
+.asp { position: relative; }
+.asp-box { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1); min-height: 36px; padding: 4px 8px; border: 1px solid var(--border-strong); border-radius: var(--radius-md); background: var(--surface); }
+.asp-box:focus-within { border-color: var(--accent); }
+.asp-chip { display: inline-flex; align-items: center; gap: 4px; padding: 0 4px 0 10px; line-height: 22px; font-size: var(--text-xs); border: 1px solid var(--border-strong); border-radius: var(--radius-pill); color: var(--text-secondary); }
+.asp-chip.is-bot { border-color: var(--accent); color: var(--accent); }
+.asp-x { display: inline-flex; border: 0; background: none; color: inherit; cursor: pointer; padding: 2px; border-radius: 50%; }
+.asp-x:hover { background: var(--surface-hover, rgba(127,127,127,.15)); }
+.asp-input { flex: 1; min-width: 120px; border: 0; outline: 0; background: transparent; color: var(--text-primary); font: inherit; padding: 4px 0; }
+.asp-list { position: absolute; z-index: 20; left: 0; right: 0; top: calc(100% + 4px); max-height: 240px; overflow: auto; margin: 0; padding: 4px; list-style: none; background: var(--surface-raised, var(--surface)); border: 1px solid var(--border-strong); border-radius: var(--radius-md); box-shadow: var(--shadow-md, 0 8px 24px rgba(0,0,0,.25)); }
+.asp-opt { display: flex; align-items: center; gap: var(--space-2); padding: 6px 8px; border-radius: var(--radius-sm); cursor: pointer; font-size: var(--text-sm); }
+.asp-opt.is-active { background: var(--surface-hover, rgba(127,127,127,.15)); }
+.asp-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--text-secondary); opacity: .5; }
+.asp-name { color: var(--text-primary); }
+.asp-hint { color: var(--text-secondary); font-size: var(--text-xs); flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.asp-kind { font-size: 10px; text-transform: uppercase; letter-spacing: .04em; color: var(--text-secondary); }
+.asp-empty { padding: 8px; color: var(--text-secondary); font-size: var(--text-sm); }

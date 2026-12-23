@@ -112,6 +112,7 @@ export function LaneDialog({ boardPath, lane, meta, onClose, onSaved }: {
   const [botOpen, setBotOpen] = useState(false);
   const [wip, setWip] = useState(meta.wip ? String(meta.wip) : "");
   const [color, setColor] = useState(meta.color ?? "");
+  const [isDone, setIsDone] = useState(!!lane.done);
   const [models, setModels] = useState<string[]>([]);
   const [hook, setHook] = useState<{ enabled: boolean; url: string | null } | null>(null);
   const [copied, setCopied] = useState(false);
@@ -140,6 +141,7 @@ export function LaneDialog({ boardPath, lane, meta, onClose, onSaved }: {
       bot: prompt.trim() ? (bot.trim() || null) : null,
       wip_limit: parseInt(wip, 10) > 0 ? parseInt(wip, 10) : null,
       color: color || null,
+      done: isDone,
     });
     await onSaved();
     onClose();
@@ -189,6 +191,10 @@ export function LaneDialog({ boardPath, lane, meta, onClose, onSaved }: {
           </div>
         </div>
         <p className="kbx-help">{t("kanban.dialog.wipHelp")}</p>
+        <label className="kbx-check">
+          <input type="checkbox" checked={isDone} onChange={(e) => setIsDone(e.target.checked)} /> {t("kanban.dialog.doneLane")}
+        </label>
+        <p className="kbx-help">{t("kanban.dialog.doneLaneHelp")}</p>
 
         <label className="kbx-field">
           <span>{t("kanban.dialog.automationPrompt")}</span>

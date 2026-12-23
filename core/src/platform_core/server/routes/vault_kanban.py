@@ -86,7 +86,7 @@ async def vault_kanban_patch_card(card_id: str, body: dict, path: str) -> dict:
     try:
         if "lane" in body:
             card = vault_kanban.move_card(
-                path, card_id, body["lane"], body.get("position"),
+                path, card_id, body["lane"], body.get("position"), by=_comment_author(),
             )
             # Also apply any content edits in the same call.
             updates = {k: body[k] for k in ("title", "body", "session_id", "status", "due", "priority", "labels", "assignees") if k in body}
@@ -95,6 +95,35 @@ async def vault_kanban_patch_card(card_id: str, body: dict, path: str) -> dict:
         else:
             updates = {k: body[k] for k in ("title", "body", "session_id", "status", "due", "priority", "labels", "assignees") if k in body}
             card = vault_kanban.update_card(path, card_id, updates)
+        if isinstance(body.get("completed"), bool):
+            if body["completed"]:
+                card = vault_kanban.complete_card(path, card_id, _comment_author())
+            else:
+                card = vault_kanban.reopen_card(path, card_id, _comment_author())
+    except KeyError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc))
+    except ValueError as exc:  # includes AssignmentError (unknown user/bot, no access)
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc))
+    return card.to_dict()
+
+
+@router.post("/vault/kanban/cards/{card_id}/complete")
+async def vault_kanban_complete_card(card_id: str, path: str) -> dict:
+    """Mark a card completed (moves it to the board's first ``done`` lane, if any)."""
+    from ... import vault_kanban
+    try:
+        card = vault_kanban.complete_card(path, card_id, _comment_author())
+    except KeyError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc))
+    return card.to_dict()
+
+
+@router.post("/vault/kanban/cards/{card_id}/reopen")
+async def vault_kanban_reopen_card(card_id: str, path: str) -> dict:
+    """Clear a card's completion (a card in a ``done`` lane goes back to the first other lane)."""
+    from ... import vault_kanban
+    try:
+        card = vault_kanban.reopen_card(path, card_id, _comment_author())
     except KeyError as exc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc))
     return card.to_dict()
@@ -112,6 +141,36 @@ async def vault_kanban_add_card(body: dict, path: str) -> dict:
     except KeyError as exc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc))
     return card.to_dict()
+
+
+def _comment_author() -> str:
+    import os
+
+    return os.environ.get("NEXUS_USER_EMAIL", "").strip().lower() or "user"
+
+
+@router.post("/vault/kanban/cards/{card_id}/comments", status_code=status.HTTP_201_CREATED)
+async def vault_kanban_add_comment(card_id: str, body: dict, path: str) -> dict:
+    """Append a comment to the card's history. Body: ``{text}``."""
+    from ... import vault_kanban
+    try:
+        c = vault_kanban.add_comment(path, card_id, str(body.get("text") or ""), _comment_author())
+    except KeyError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc))
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc))
+    return c.to_dict()
+
+
+@router.delete("/vault/kanban/cards/{card_id}/comments/{comment_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def vault_kanban_delete_comment(card_id: str, comment_id: str, path: str) -> None:
+    from ... import vault_kanban
+    try:
+        vault_kanban.delete_comment(path, card_id, comment_id, by=_comment_author())
+    except KeyError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc))
+    except PermissionError as exc:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(exc))
 
 
 @router.delete("/vault/kanban/cards/{card_id}", status_code=status.HTTP_204_NO_CONTENT)
@@ -134,7 +193,7 @@ async def vault_kanban_boards() -> dict:
 @router.post("/vault/kanban/query")
 async def vault_kanban_query(body: dict) -> dict:
     """Cross-board card search. Body keys (all optional):
-    text, label, assignee, priority, status, due_before, due_after, lane, limit.
+    text, label, assignee, priority, status, due_before, due_after, lane, completed (bool), limit.
     """
     from ... import vault_kanban
     kwargs = {
@@ -145,6 +204,8 @@ async def vault_kanban_query(body: dict) -> dict:
         )
         if k in body and body[k] not in (None, "")
     }
+    if isinstance(body.get("completed"), bool):
+        kwargs["completed"] = body["completed"]
     limit = int(body.get("limit") or 100)
     hits = vault_kanban.query_boards(limit=limit, **kwargs)
     return {"hits": hits, "count": len(hits)}
@@ -172,7 +233,7 @@ async def vault_kanban_patch_lane(lane_id: str, body: dict, path: str) -> dict:
     try:
         if "position" in body:
             lane = vault_kanban.move_lane(path, lane_id, body.get("position"))
-            updates = {k: body[k] for k in ("title", "prompt", "model", "bot", "wip_limit", "color") if k in body}
+            updates = {k: body[k] for k in ("title", "prompt", "model", "bot", "wip_limit", "color", "done") if k in body}
             if updates:
                 lane = vault_kanban.update_lane(path, lane_id, updates)
         else:

@@ -3,14 +3,17 @@
 // See LICENSE for details.
 // Commercial use requires a separate license.
 
-// Inbox: what needs a decision first (access requests, answered right here), then the activity feed.
+// Overview: what needs a decision first (access requests, answered right here), then my work and
+// board indicators (OverviewPane), then the recent activity (limited; a click opens its details).
 
 import { useCallback, useEffect, useState } from "react";
 import { Check, FolderOpen, X } from "lucide-react";
 import { api } from "../../api";
 import { useT, type I18nKey } from "../../i18n";
 import { Button } from "../Button";
-import { inboxKindKey, inboxTarget, type InboxItem, type Role } from "./model";
+import { Dialog } from "../ui";
+import OverviewPane from "./OverviewPane";
+import { activityFeed, inboxKindKey, inboxTarget, limitRows, type InboxItem, type Role } from "./model";
 import { Avatar, Empty, PaneIntro, RoleSelect, When, type Guard } from "./parts";
 
 export type Req = {
@@ -19,13 +22,17 @@ export type Req = {
 };
 export type TabId = "inbox" | "folders" | "skills";
 
-export default function InboxPane({ items, guard, reload, goTab, onOpenInVault }: {
+const ACTIVITY_LIMIT = 10;
+
+export default function InboxPane({ items, guard, reload, goTab, onOpenInVault, me = "" }: {
   items: InboxItem[]; guard: Guard; reload: () => Promise<void>;
-  goTab: (t: TabId) => void; onOpenInVault: (p: string) => void;
+  goTab: (t: TabId) => void; onOpenInVault: (p: string) => void; me?: string;
 }) {
   const { t } = useT();
   const [pending, setPending] = useState<Req[]>([]);
   const [roles, setRoles] = useState<Record<string, Role>>({});
+  const [showAll, setShowAll] = useState(false);
+  const [detail, setDetail] = useState<InboxItem | null>(null);
 
   const loadPending = useCallback(() => guard(async () => {
     setPending(await api<Req[]>("GET", "/api/shared-access-requests?scope=incoming&status=pending"));
@@ -48,13 +55,14 @@ export default function InboxPane({ items, guard, reload, goTab, onOpenInVault }
   });
 
   // Pending requests are the cards above; answered ones are history, not news.
-  const feed = items.filter((it) => inboxKindKey(it.kind) !== "request");
-  const unread = feed.filter((i) => !i.read_at).length;
+  const feedAll = activityFeed(items);
+  const unread = feedAll.filter((i) => !i.read_at).length;
+  const { shown: feed, hidden } = limitRows(feedAll, showAll ? feedAll.length : ACTIVITY_LIMIT);
+  const openDetail = (it: InboxItem) => {
+    setDetail(it);
+    if (!it.read_at) void guard(async () => { await api("POST", "/api/inbox/read", { ids: [it.id] }); await reload(); });
+  };
 
-  if (!pending.length && !feed.length) {
-    return <Empty title={t("collab.inbox.emptyTitle")} text={t("collab.inbox.emptyText")}
-      action={<Button size="compact" variant="secondary" onClick={() => goTab("folders")}>{t("collab.inbox.goFolders")}</Button>} />;
-  }
   return (
     <div className="co-stack">
       {pending.length > 0 && (
@@ -85,6 +93,13 @@ export default function InboxPane({ items, guard, reload, goTab, onOpenInVault }
         </section>
       )}
 
+      <OverviewPane me={me} guard={guard} onOpenInVault={onOpenInVault} version={items.length} />
+
+      {feedAll.length === 0 && pending.length === 0 && (
+        <Empty title={t("collab.inbox.emptyTitle")} text={t("collab.inbox.emptyText")}
+          action={<Button size="compact" variant="secondary" onClick={() => goTab("folders")}>{t("collab.inbox.goFolders")}</Button>} />
+      )}
+
       {feed.length > 0 && (
         <section aria-label={t("collab.inbox.activity")}>
           <PaneIntro
@@ -104,7 +119,9 @@ export default function InboxPane({ items, guard, reload, goTab, onOpenInVault }
                 <li key={it.id} className={`co-feed-row ${it.read_at ? "" : "co-unread"}`}>
                   <span className="co-dot" aria-hidden />
                   <div className="co-grow">
-                    <p className="co-feed-title">{it.title}</p>
+                    <button type="button" className="co-link" onClick={() => openDetail(it)}>
+                      <span className="co-feed-title">{it.title}</span>
+                    </button>
                     <p className="co-sub">{t(`collab.inbox.kind.${inboxKindKey(it.kind)}` as I18nKey)} · <When iso={it.created_at} /></p>
                   </div>
                   {clickable ? (
@@ -118,7 +135,27 @@ export default function InboxPane({ items, guard, reload, goTab, onOpenInVault }
               );
             })}
           </ul>
+          {hidden > 0 && (
+            <Button variant="ghost" size="compact" onClick={() => setShowAll(true)}>{t("collab.overview.seeAll", { n: hidden })}</Button>
+          )}
         </section>
+      )}
+
+      {detail && (
+        <Dialog open title={t(`collab.inbox.kind.${inboxKindKey(detail.kind)}` as I18nKey)} onClose={() => setDetail(null)} actions={
+          <>
+            <Button variant="ghost" onClick={() => setDetail(null)}>{t("collab.overview.close")}</Button>
+            {inboxTarget(detail).vaultPath && (
+              <Button variant="primary" onClick={() => { onOpenInVault(inboxTarget(detail).vaultPath!); setDetail(null); }}>
+                <FolderOpen size={14} /> {t("collab.inbox.openVault")}
+              </Button>
+            )}
+          </>
+        }>
+          <p className="co-feed-title">{detail.title}</p>
+          {detail.body && <p className="co-sub">{detail.body}</p>}
+          <p className="co-sub"><When iso={detail.created_at} /></p>
+        </Dialog>
       )}
     </div>
   );

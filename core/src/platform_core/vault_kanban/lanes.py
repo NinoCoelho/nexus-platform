@@ -69,6 +69,8 @@ def update_lane(path: str, lane_id: str, updates: dict[str, Any]) -> Lane:
     if "color" in updates:
         raw = updates["color"]
         lane.color = str(raw).strip() if raw else None
+    if "done" in updates:
+        lane.done = bool(updates["done"])
     if "webhook_token" in updates:
         raw = updates["webhook_token"]
         lane.webhook_token = str(raw).strip() if raw else None

@@ -9,6 +9,7 @@ import {
   roleRank, canWrite, canManage, inboxKindKey, inboxTarget, unreadCount, pendingAccess,
   subjectLabel, validFolderName, sharedPath, granteeName, initials, relativeTime, shareableSkills,
   sharedWithSummary, pendingFirst,
+  pendingItems, isOverdue, limitRows, boardRows, overviewKpis, activityFeed, dayOf,
 } from "./model.ts";
 
 test("role ranks and capabilities", () => {
@@ -90,4 +91,44 @@ test("share summary and pending-first ordering", () => {
   assert.deepEqual(sharedWithSummary(["a", "b", "c", "d", "e"]), { shown: ["a", "b", "c"], more: 2 });
   assert.deepEqual(sharedWithSummary(["a"]), { shown: ["a"], more: 0 });
   assert.deepEqual(pendingFirst([{ status: "approved" }, { status: "pending" }]).map((r) => r.status), ["pending", "approved"]);
+});
+
+test("pending items merge cards and events, soonest first, undated last", () => {
+  const items = pendingItems(
+    [{ path: "b.md", board_title: "B", lane_id: "todo", card_id: "1", title: "late", due: "2026-01-02" },
+     { path: "b.md", board_title: "B", lane_id: "todo", card_id: "2", title: "none", due: null }],
+    [{ path: "c.md", calendar_title: "Cal", id: "e", title: "ev", start: "2026-01-01T09:00:00Z", occurrence_start: "2026-01-01T09:00:00Z" },
+     { id: "x", title: "no path", start: "2026-01-01" }],
+  );
+  assert.deepEqual(items.map((i) => i.title), ["ev", "late", "none"]);
+  assert.equal(items[0].kind, "event");
+  assert.equal(items[0].occurrence, "2026-01-01T09:00:00Z");
+  assert.equal(dayOf("bad"), null);
+});
+
+test("overdue, limits, board rows and kpis", () => {
+  assert.equal(isOverdue("2026-01-01", "2026-01-02"), true);
+  assert.equal(isOverdue("2026-01-02", "2026-01-02"), false);
+  assert.equal(isOverdue(null, "2026-01-02"), false);
+  assert.deepEqual(limitRows([1, 2, 3], 2), { shown: [1, 2], hidden: 1 });
+  assert.deepEqual(limitRows([1], 5), { shown: [1], hidden: 0 });
+  const rows = boardRows([
+    { path: "a.md", title: "A", stats: { total: 4, done: 1, overdue: 1, lanes: [{ title: "Todo", count: 3 }, { title: "Done", count: 1, done: true }] } },
+    { path: "e.md", title: "Empty", stats: { total: 0, done: 0, overdue: 0, lanes: [] } },
+    { path: "n.md", title: "NoStats" },
+  ]);
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].pct, 25);
+  assert.equal(rows[0].lanes[1].done, true);
+  const pending = pendingItems([{ path: "a.md", board_title: "A", lane_id: "t", card_id: "1", title: "x", due: "2026-01-01" }], []);
+  assert.deepEqual(overviewKpis(pending, rows, "2026-01-05"),
+    { pending: 1, overdue: 1, cards: 1, events: 0, completedCards: 1, totalCards: 4 });
+});
+
+test("completion notices are activity and open the item", () => {
+  assert.equal(inboxKindKey("completion"), "completion");
+  const it = { id: 1, kind: "completion", title: "t", body: "", created_at: "", read_at: null, ref: { path: "Shared/x/b.md" } };
+  assert.deepEqual(inboxTarget(it), { tab: "none", vaultPath: "Shared/x/b.md" });
+  const req = { ...it, id: 2, kind: "shared_access_request" };
+  assert.deepEqual(activityFeed([it, req]).map((i) => i.id), [1]);
 });

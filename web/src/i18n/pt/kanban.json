@@ -148,5 +148,22 @@
   "kanban.home.running": "em execução",
   "kanban.home.failed": "com falha",
   "kanban.home.overdue": "atrasados",
-  "kanban.home.done": "concluídos"
+  "kanban.home.done": "concluídos",
+  "kanban.assignee.placeholder": "Buscar pessoa ou bot…",
+  "kanban.assignee.none": "Ninguém disponível. Só aparecem pessoas com acesso editor a este arquivo e seus bots.",
+  "kanban.assignee.bot": "bot",
+  "kanban.assignee.person": "pessoa",
+  "kanban.assignee.remove": "Remover {name}",
+  "kanban.assignee.botHint": "Bot assinalado executa o card assim que for assinalado.",
+  "kanban.comments.title": "Comentários",
+  "kanban.comments.empty": "Nenhum comentário ainda.",
+  "kanban.comments.placeholder": "Escreva um comentário…",
+  "kanban.comments.send": "Comentar",
+  "kanban.comments.delete": "Apagar comentário",
+  "kanban.comments.count": "{n} comentários",
+  "kanban.dialog.doneLane": "Coluna de concluídos",
+  "kanban.dialog.doneLaneHelp": "Cards que entram nesta coluna ficam concluídos (quem e quando são registrados); ao sair, são reabertos.",
+  "kanban.card.complete": "Concluir",
+  "kanban.card.reopen": "Reabrir",
+  "kanban.card.completedBy": "Concluído por {who}"
 }

@@ -60,7 +60,9 @@ When the user describes work without a spec:
 | `priority` | `low`, `med`, `high`, `urgent` | `high` |
 | `labels` | comma-separated tags | `backend, auth, security` |
 | `due` | ISO date `YYYY-MM-DD` | `2025-02-15` |
-| `assignees` | comma-separated names | `alice, bob` |
+| `assignees` | comma-separated: a person's e-mail, or `bot:<handle>` | `ana@acme.com, bot:revisor` |
+
+`bot:<handle>` makes that bot RUN the card the moment it is assigned (lane automation not needed; moving lanes later does not re-run it). Use `comment_card {card_id, text}` to log progress or decisions in the card's history instead of rewriting its body.
 
 Card metadata is stored as `<!-- nx:key=value -->` HTML comments inside the card body. Always preserve these when editing card content.
 

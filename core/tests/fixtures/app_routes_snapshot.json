@@ -587,7 +587,27 @@
   ],
   [
    "POST",
+   "/vault/kanban/cards/{card_id}/complete",
+   "APIRoute"
+  ],
+  [
+   "POST",
+   "/vault/kanban/cards/{card_id}/reopen",
+   "APIRoute"
+  ],
+  [
+   "POST",
    "/vault/kanban/cards",
+   "APIRoute"
+  ],
+  [
+   "POST",
+   "/vault/kanban/cards/{card_id}/comments",
+   "APIRoute"
+  ],
+  [
+   "DELETE",
+   "/vault/kanban/cards/{card_id}/comments/{comment_id}",
    "APIRoute"
   ],
   [
@@ -668,6 +688,16 @@
   [
    "DELETE",
    "/vault/calendar/events/{event_id}",
+   "APIRoute"
+  ],
+  [
+   "POST",
+   "/vault/calendar/events/{event_id}/complete",
+   "APIRoute"
+  ],
+  [
+   "POST",
+   "/vault/calendar/events/{event_id}/reopen",
    "APIRoute"
   ],
   [

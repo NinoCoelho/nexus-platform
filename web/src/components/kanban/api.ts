@@ -11,6 +11,15 @@ export type CardError = "iteration_limit" | "exception" | "incomplete" | "cancel
 export type RetryMode = "continue" | "restart";
 export type Priority = "low" | "med" | "high" | "urgent";
 
+export interface CardComment {
+  id: string;
+  /** E-mail, "bot:<handle>" or "agent". */
+  author: string;
+  /** ISO-8601 UTC. */
+  at: string;
+  text: string;
+}
+
 export interface Card {
   id: string;
   title: string;
@@ -24,7 +33,12 @@ export interface Card {
   due?: string;
   priority?: Priority;
   labels?: string[];
+  /** E-mails (people) or "bot:<handle>" (a bot, which runs the card when assigned). */
   assignees?: string[];
+  comments?: CardComment[];
+  /** Human completion (ISO UTC + e-mail); independent of `status`, which is the agent's run. */
+  completed_at?: string;
+  completed_by?: string;
 }
 export interface Lane {
   id: string;
@@ -35,6 +49,8 @@ export interface Lane {
   bot?: string;
   wip_limit?: number;
   color?: string;
+  /** Cards entering this lane are completed; leaving it reopens them. */
+  done?: boolean;
 }
 export interface Board {
   path: string;
@@ -50,7 +66,14 @@ export interface BoardStats {
   running: number;
   failed: number;
   overdue: number;
-  lanes: { title: string; count: number; color?: string | null }[];
+  lanes: { id?: string; title: string; count: number; color?: string | null; done?: boolean }[];
+}
+/** A card found by the cross-board query (`POST /vault/kanban/query`). */
+export interface CardHit {
+  path: string; board_title: string; lane_id: string; lane_title: string; card_id: string;
+  title: string; due?: string | null; priority?: Priority | null; assignees: string[];
+  status?: CardStatus | null; completed: boolean; completed_at?: string | null;
+  completed_by?: string | null; lane_done: boolean;
 }
 export interface BoardSummary { path: string; title: string; stats?: BoardStats }
 export interface WebhookInfo { enabled: boolean; url: string | null; token: string | null }
@@ -64,6 +87,8 @@ export interface CardPatch {
   priority?: Priority | "" | null;
   labels?: string[];
   assignees?: string[];
+  /** true completes (moves to the first done lane, if any); false reopens. */
+  completed?: boolean;
 }
 
 async function call<T>(method: string, url: string, body?: unknown): Promise<T> {
@@ -97,6 +122,15 @@ export const kanban = {
     call<Card>("POST", `/vault/kanban/cards?${q(path)}`, c),
   patchCard: (path: string, id: string, patch: CardPatch) =>
     call<Card>("PATCH", `/vault/kanban/cards/${e(id)}?${q(path)}`, patch),
+  completeCard: (path: string, id: string) => call<Card>("POST", `/vault/kanban/cards/${e(id)}/complete?${q(path)}`),
+  reopenCard: (path: string, id: string) => call<Card>("POST", `/vault/kanban/cards/${e(id)}/reopen?${q(path)}`),
+  /** Cross-board search; the overview uses it with `assignee` + `completed:false`. */
+  queryCards: (f: { assignee?: string; completed?: boolean; limit?: number }) =>
+    call<{ hits: CardHit[] }>("POST", "/vault/kanban/query", f).then((r) => r.hits ?? []),
+  addComment: (path: string, id: string, text: string) =>
+    call<CardComment>("POST", `/vault/kanban/cards/${e(id)}/comments?${q(path)}`, { text }),
+  deleteComment: (path: string, id: string, commentId: string) =>
+    call<void>("DELETE", `/vault/kanban/cards/${e(id)}/comments/${e(commentId)}?${q(path)}`),
   deleteCard: (path: string, id: string) => call<void>("DELETE", `/vault/kanban/cards/${e(id)}?${q(path)}`),
   cancelCard: (path: string, id: string) => call<unknown>("POST", `/vault/kanban/cards/${e(id)}/cancel?${q(path)}`),
   retryCard: (path: string, id: string, mode: RetryMode = "restart") =>
@@ -105,7 +139,7 @@ export const kanban = {
   dispatchCard: (path: string, id: string) =>
     call<{ session_id: string }>("POST", "/vault/dispatch", { path, card_id: id, mode: "background" }),
   addLane: (path: string, title: string) => call<Lane>("POST", `/vault/kanban/lanes?${q(path)}`, { title }),
-  patchLane: (path: string, id: string, patch: { title?: string; prompt?: string | null; model?: string | null; bot?: string | null; wip_limit?: number | null; color?: string | null; position?: number }) =>
+  patchLane: (path: string, id: string, patch: { title?: string; prompt?: string | null; model?: string | null; bot?: string | null; wip_limit?: number | null; color?: string | null; done?: boolean; position?: number }) =>
     call<Lane>("PATCH", `/vault/kanban/lanes/${e(id)}?${q(path)}`, patch),
   deleteLane: (path: string, id: string) => call<void>("DELETE", `/vault/kanban/lanes/${e(id)}?${q(path)}`),
   getWebhook: (path: string, id: string) => call<WebhookInfo>("GET", `/vault/kanban/lanes/${e(id)}/webhook?${q(path)}`),

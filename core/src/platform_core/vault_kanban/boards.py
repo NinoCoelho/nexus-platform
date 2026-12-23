@@ -59,19 +59,30 @@ def update_board(path: str, updates: dict[str, Any]) -> Board:
 
 
 def _board_stats(board: Board) -> dict[str, Any]:
-    """Cheap summary for the home cards: totals, per lane, running, failures, overdue."""
+    """Cheap summary for the home cards: totals, per lane, running, failures, overdue.
+
+    "Done" = cards the people marked completed, plus cards sitting in a lane flagged
+    ``done``. Boards with no flagged lane fall back to the old heuristic (the last
+    lane, when there is more than one).
+    """
     today = date.today().isoformat()
     cards = [c for lane in board.lanes for c in lane.cards]
-    # the last lane is "done" only when there is more than one lane
-    last = board.lanes[-1] if len(board.lanes) > 1 else None
-    done_ids = {id(c) for c in last.cards} if last else set()
+    done_lanes = [ln for ln in board.lanes if ln.done]
+    if not done_lanes and len(board.lanes) > 1:
+        done_lanes = [board.lanes[-1]]  # legacy heuristic
+    done_ids = {id(c) for ln in done_lanes for c in ln.cards}
+    done_ids |= {id(c) for c in cards if c.completed}
     return {
         "total": len(cards),
         "done": len(done_ids),
         "running": sum(1 for c in cards if c.status == "running"),
         "failed": sum(1 for c in cards if c.status == "failed"),
         "overdue": sum(1 for c in cards if c.due and c.due < today and id(c) not in done_ids),
-        "lanes": [{"title": lane.title, "count": len(lane.cards), "color": lane.color} for lane in board.lanes],
+        "lanes": [
+            {"id": lane.id, "title": lane.title, "count": len(lane.cards),
+             "color": lane.color, "done": lane.done}
+            for lane in board.lanes
+        ],
     }
 
 
@@ -120,6 +131,7 @@ def query_boards(
     due_before: str | None = None,
     due_after: str | None = None,
     lane: str | None = None,
+    completed: bool | None = None,
     limit: int = 100,
 ) -> list[dict[str, Any]]:
     """Search every kanban board in the vault for cards matching the criteria.
@@ -152,6 +164,8 @@ def query_boards(
                 continue
             for card in ln.cards:
                 if status and card.status != status:
+                    continue
+                if completed is not None and card.completed != completed:
                     continue
                 if priority and card.priority != priority:
                     continue
@@ -186,6 +200,10 @@ def query_boards(
                     "assignees": list(card.assignees),
                     "status": card.status,
                     "session_id": card.session_id,
+                    "completed": card.completed,
+                    "completed_at": card.completed_at,
+                    "completed_by": card.completed_by,
+                    "lane_done": ln.done,
                 })
                 if len(hits) >= limit:
                     return hits

@@ -71,9 +71,20 @@ class Event:
     # Other users (e-mails) this event is assigned to; they are notified and, in a shared
     # calendar, can interact with it. Free-text roles stay in ``assignee``.
     people: list[str] = field(default_factory=list)
+    # @handle (no "@") of the bot this event is assigned to: it runs the event when it fires.
+    bot: str | None = None
+    # E-mail of whoever assigned the bot: bots are per-user, so in a shared calendar only that
+    # user's worker fires the event (every member's worker sees the file).
+    bot_owner: str | None = None
+    # Human completion: when/who last completed it (one-off: the event; recurring: the most
+    # recent occurrence, whose instant lives in ``completed_occurrences``).
+    completed_at: str | None = None  # ISO-8601 UTC
+    completed_by: str | None = None  # e-mail
 
     @property
     def is_agent_assigned(self) -> bool:
+        if self.bot:
+            return True
         if not self.assignee:
             return False
         return "agent" in (a.strip() for a in self.assignee.split(","))
@@ -128,6 +139,14 @@ class Event:
             out["remind_before_min"] = self.remind_before_min
         if self.people:
             out["people"] = list(self.people)
+        if self.bot:
+            out["bot"] = self.bot
+        if self.bot_owner:
+            out["bot_owner"] = self.bot_owner
+        if self.completed_at:
+            out["completed_at"] = self.completed_at
+            if self.completed_by:
+                out["completed_by"] = self.completed_by
         return out
 
 

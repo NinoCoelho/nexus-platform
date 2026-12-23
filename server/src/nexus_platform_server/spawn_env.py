@@ -94,6 +94,8 @@ def _apply_base(
         {
             "HOME": str(user["home_path"]),
             "NEXUS_USER_ID": user_id,
+            # Author stamp for card comments (worker is single-user; never used for auth).
+            "NEXUS_USER_EMAIL": str(user.get("email") or ""),
             "NEXUS_USER_HOME": str(user["home_path"]),
             "NEXUS_INSTANCE_TOKEN": token,
             "NEXUS_GATEWAY_IPC": uds_path,

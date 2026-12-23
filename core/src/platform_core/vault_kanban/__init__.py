@@ -55,8 +55,8 @@ attribute access like ``vault_kanban.parse(...)`` keep working.
 """
 
 from .boards import create_empty, list_boards, query_boards, read_board, update_board, write_board
-from .cards import add_card, delete_card, move_card, update_card
-from .hooks import LaneChangeHook, _lane_change_hook, set_lane_change_hook
+from .cards import add_card, add_comment, complete_card, delete_card, delete_comment, move_card, reopen_card, update_card
+from .hooks import add_card_listener, remove_card_listener, BotAssignHook, LaneChangeHook, _lane_change_hook, set_bot_assign_hook, set_lane_change_hook
 from .lanes import add_lane, delete_lane, move_lane, update_lane
 from .models import (
     CARD_PRIORITIES,
@@ -64,6 +64,7 @@ from .models import (
     KANBAN_PLUGIN_KEY,
     Board,
     Card,
+    Comment,
     Lane,
     is_kanban_file,
 )
@@ -73,6 +74,7 @@ __all__ = [
     # models
     "Board",
     "Card",
+    "Comment",
     "Lane",
     "CARD_PRIORITIES",
     "CARD_STATUSES",
@@ -92,7 +94,11 @@ __all__ = [
     "add_card",
     "update_card",
     "move_card",
+    "complete_card",
+    "reopen_card",
     "delete_card",
+    "add_comment",
+    "delete_comment",
     # lanes
     "add_lane",
     "update_lane",
@@ -101,5 +107,9 @@ __all__ = [
     # hooks
     "LaneChangeHook",
     "set_lane_change_hook",
+    "BotAssignHook",
+    "add_card_listener",
+    "remove_card_listener",
+    "set_bot_assign_hook",
     "_lane_change_hook",
 ]

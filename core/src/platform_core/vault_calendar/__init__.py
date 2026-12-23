@@ -48,12 +48,14 @@ from .calendars import (
 )
 from .events import (
     add_event,
+    complete_event,
     delete_event,
     effective_model,
     effective_trigger,
     find_event,
     fire_event,
     move_event,
+    reopen_event,
     update_event,
 )
 from .models import (
@@ -90,6 +92,8 @@ __all__ = [
     "add_event",
     "update_event",
     "move_event",
+    "complete_event",
+    "reopen_event",
     "delete_event",
     "find_event",
     "fire_event",

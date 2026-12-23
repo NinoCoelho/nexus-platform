@@ -193,7 +193,7 @@ MUTATING: dict[str, frozenset[str]] = {
     "teams": _s("create", "update"),
     "calendar_manage": _s(
         "create_calendar", "update_calendar", "add_event", "update_event",
-        "move_event", "delete_event",
+        "move_event", "delete_event", "complete_event", "reopen_event",
     ),
     "dashboard_manage": _s(
         "set_operations", "add_operation", "remove_operation", "set_widgets",
@@ -209,6 +209,7 @@ MUTATING: dict[str, frozenset[str]] = {
     "kanban_manage": _s(
         "create_board", "update_board", "add_card", "move_card", "update_card",
         "delete_card", "add_lane", "update_lane", "move_lane", "delete_lane",
+        "comment_card", "complete_card", "reopen_card",
     ),
     "manage_heartbeat": _s("create", "delete", "enable", "disable"),
     "ontology_manage": _s(

@@ -175,6 +175,8 @@ export default function Calendar({ onlyPath }: { onlyPath?: string } = {}) {
           fire_every_min: d.fire_every_min ?? undefined,
           model: d.model ?? undefined,
           assignee: d.assignee ?? undefined,
+          people: d.people.length ? d.people : undefined,
+          bot: d.bot ?? undefined,
           remind_before_min: d.remind_before_min,
         });
         return;
@@ -192,6 +194,8 @@ export default function Calendar({ onlyPath }: { onlyPath?: string } = {}) {
         fire_every_min: d.fire_every_min,
         model: d.model,
         assignee: d.assignee,
+        people: d.people,
+        bot: d.bot ?? "",
         remind_before_min: d.remind_before_min,
       };
       // "Completed" on a series occurrence applies only to it; the parent stays scheduled.
@@ -229,6 +233,19 @@ export default function Calendar({ onlyPath }: { onlyPath?: string } = {}) {
     const ev = evModal?.event;
     if (!ev?.path) return;
     if (await run(() => cal.fireEvent(ev.path!, ev.id))) {
+      setEvModal(null);
+      void loadEvents();
+    }
+  }
+
+  /** A person marks the event (or this occurrence of a series) done / not done. */
+  async function toggleComplete() {
+    const ev = evModal?.event;
+    if (!ev?.path) return;
+    const done = ev.completed ?? ev.status === "done";
+    const occ = ev.rrule ? ev.occurrence_start : undefined;
+    const call = done ? cal.reopenEvent : cal.completeEvent;
+    if (await run(() => call(ev.path!, ev.id, occ))) {
       setEvModal(null);
       void loadEvents();
     }
@@ -383,6 +400,7 @@ export default function Calendar({ onlyPath }: { onlyPath?: string } = {}) {
           onSave={(d) => void saveEvent(d)}
           onDelete={() => setConfirmDeleteEv(true)}
           onFire={() => void fireNow()}
+          onToggleComplete={() => void toggleComplete()}
           onClose={() => { if (!confirmDeleteEv) setEvModal(null); }}
         />
       )}

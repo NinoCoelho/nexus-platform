@@ -470,6 +470,45 @@ def _install_lane_change_hook(agent: Agent, sessions: SessionStore) -> None:
     _vk.set_lane_change_hook(_lane_change_hook)
 
 
+def _install_bot_assign_hook(agent: Agent, sessions: SessionStore) -> None:
+    """A card that gains a ``bot:<handle>`` assignee is run by that bot, whatever its lane does
+    (lane automation is irrelevant). Same cycle/depth guards as the lane-change hook; a card that is
+    already running is left alone."""
+    from .. import vault_kanban as _vk
+    from ..agent.context import DISPATCH_CHAIN
+    from ..vault_kanban import bot_runs as _bot_runs
+    from .routes.vault_dispatch import _dispatch_impl
+
+    def _hook(*, path: str, card_id: str, bot: str) -> None:
+        chain = DISPATCH_CHAIN.get()
+        if card_id in chain or len(chain) >= _MAX_DISPATCH_DEPTH:
+            log.info("bot_assign_hook: skipping card %s (cycle/depth, chain=%s)", card_id, chain)
+            return
+        try:
+            card = _vk.cards._find_card(_vk.read_board(path), card_id)
+        except Exception:  # noqa: BLE001
+            log.exception("bot_assign_hook: could not read %s", path)
+            return
+        if card is None or card[1].status == "running":
+            return
+        try:
+            loop = asyncio.get_running_loop()
+        except RuntimeError:
+            return  # sync context (tests/CLI): nothing to run on
+
+        async def _run() -> None:
+            try:
+                await _dispatch_impl(path=path, card_id=card_id, mode="background",
+                                     a=agent, store=sessions, bot=bot)
+            except Exception:  # noqa: BLE001
+                log.exception("bot_assign_hook: dispatch to @%s failed for card %s", bot, card_id)
+
+        loop.create_task(_run())
+
+    _vk.set_bot_assign_hook(_hook)
+    _vk.add_card_listener(_bot_runs.on_card_event)
+
+
 def create_app(
     *,
     agent: Agent,
@@ -543,6 +582,7 @@ def create_app(
     _wire_agent_dispatch(agent, sessions)
     _wire_agent_runners(agent, sessions, job_tracker, _publish_job_event)
     _install_lane_change_hook(agent, sessions)
+    _install_bot_assign_hook(agent, sessions)
 
     # ── transcription + bundled UI (catch-all last) ────────────────────────────
     from . import transcribe as _transcribe_mod
