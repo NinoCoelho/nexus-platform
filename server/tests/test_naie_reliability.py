@@ -495,6 +495,32 @@ async def test_requested_key_is_a_separate_row_and_pinned_is_not_stored(tmp_path
     assert n == 2
 
 
+async def test_explicit_strategy_is_reranked_on_each_message_but_stable_in_tool_loop(
+    tmp_path: Path,
+) -> None:
+    """`strategy:performance` without a pinned model is the user's choice, not a heuristic:
+    a model stored earlier (here a cheap one, tier "advanced") must not stick through the
+    tier ratchet on later messages. Inside a tool loop the stored pick is still reused."""
+    up = _Up()
+    p = _tiered(tmp_path, up)
+    p.store.upsert_session_routing(
+        "u1", "s1", "strategy:performance", selected_model="cheap", tier="advanced"
+    )
+    r = await _call(p, SIMPLE, model="strategy:performance")  # fresh user message
+    assert up.models[-1] == "smart" and _source(r) == "classified"
+    row = p.store.get_session_routing("u1", "s1", "strategy:performance")
+    assert row["selected_model"] == "smart"
+    # same turn's tool loop keeps the pick (provider prompt cache) ...
+    r = await _call(p, TOOL_LOOP, model="strategy:performance")
+    assert up.models[-1] == "smart" and _source(r) == "affinity"
+    # ... and the next user message is ranked again (no ratchet by heuristic tier)
+    p.store.upsert_session_routing(
+        "u1", "s1", "strategy:performance", selected_model="mid", tier="advanced"
+    )
+    r = await _call(p, SIMPLE, model="strategy:performance")
+    assert up.models[-1] == "smart" and _source(r) == "classified"
+
+
 async def test_clear_session_routing_resets_affinity(tmp_path: Path) -> None:
     up = _Up()
     p = _tiered(tmp_path, up)
