@@ -10,6 +10,7 @@ import { Input } from "../Input";
 import { ConfirmDialog, Dialog } from "../ui";
 import { api } from "../../api";
 import { errorMessage, useT } from "../../i18n";
+import { useRemoteChange } from "../../hooks/useRemoteChange";
 import { IconByName, type BotItem } from "../chat/bots";
 import { ActivityDialog } from "./ActivityDialog";
 import { assigneeLabel } from "../common/AssigneePicker";
@@ -70,15 +71,26 @@ export function BoardView({ path, onBack, onGone, onMoved }: { path: string; onB
   const [overCard, setOverCard] = useState("");
   const [bots, setBots] = useState<BotItem[]>([]);
   const dragging = useRef(false);
+  const dlgRef = useRef<Dlg | null>(null);
+  dlgRef.current = dlg;
   
+  // Edits by other people on a shared board: auto-reload when idle, else offer a refresh.
+  const reloadRef = useRef<() => Promise<void>>(async () => {});
+  const remote = useRemoteChange([path], {
+    isIdle: () => !dragging.current && dlgRef.current === null,
+    onChange: () => void reloadRef.current(),
+  });
+  const mark = remote.mark;
   const reload = useCallback(async () => {
     try {
+      await mark();
       setBoard(await kanban.getBoard(path));
       setError("");
     } catch (e) {
       setError(errorMessage(e));
     }
-  }, [path]);
+  }, [path, mark]);
+  reloadRef.current = reload;
   useEffect(() => { void reload(); }, [reload]);
   // Bots are fetched once: lane.bot (handle) resolves to the executor's icon/color.
   useEffect(() => {
@@ -145,6 +157,12 @@ export function BoardView({ path, onBack, onGone, onMoved }: { path: string; onB
       </div>
       <FilterBar filters={filters} onChange={setFilters} />
       {error && <p className="banner kb-banner" role="alert">{error}</p>}
+      {remote.stale && (
+        <p className="banner kb-banner kb-stale" role="status">
+          {t("kanban.board.changedRemote")}{" "}
+          <Button size="compact" variant="secondary" onClick={() => void reload()}>{t("kanban.board.refresh")}</Button>
+        </p>
+      )}
 
       <div className="kanban-columns kb-columns kbx-columns">
         {board.lanes.map((lane, li) => {

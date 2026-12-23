@@ -165,5 +165,7 @@
   "kanban.dialog.doneLaneHelp": "Cards que entram nesta coluna ficam concluídos (quem e quando são registrados); ao sair, são reabertos.",
   "kanban.card.complete": "Concluir",
   "kanban.card.reopen": "Reabrir",
-  "kanban.card.completedBy": "Concluído por {who}"
+  "kanban.card.completedBy": "Concluído por {who}",
+  "kanban.board.changedRemote": "Este board foi alterado por outra pessoa.",
+  "kanban.board.refresh": "Atualizar"
 }

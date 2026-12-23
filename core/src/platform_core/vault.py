@@ -128,6 +128,23 @@ def resolve_path(rel_path: str) -> Path:
     return _safe_resolve(rel_path, _vault_root())
 
 
+def file_versions(paths: list[str]) -> dict[str, str | None]:
+    """Cheap change token per vault path (``mtime_ns-size``; ``None`` if missing).
+
+    Resolves like ``read_file`` (so ``Shared/<name>/...`` mounts work) but never
+    reads content. Clients poll it to notice edits made by someone else.
+    """
+    root = _vault_root()
+    out: dict[str, str | None] = {}
+    for rel in paths:
+        try:
+            st = _safe_resolve(rel, root).stat()
+            out[rel] = f"{st.st_mtime_ns}-{st.st_size}"
+        except (OSError, ValueError, PermissionError):
+            out[rel] = None
+    return out
+
+
 def read_file(
     rel_path: str,
     *,

@@ -110,5 +110,7 @@
   "calendar.form.assigneesHint": "Pessoas com acesso ao calendário ou um dos seus bots. O bot executa o evento no horário.",
   "calendar.action.complete": "Concluir",
   "calendar.action.reopen": "Reabrir",
-  "calendar.form.completedBy": "Concluído por {who}"
+  "calendar.form.completedBy": "Concluído por {who}",
+  "calendar.changedRemote": "Este calendário foi alterado por outra pessoa.",
+  "calendar.refresh": "Atualizar"
 }

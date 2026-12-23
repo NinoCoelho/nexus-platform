@@ -110,5 +110,7 @@
   "calendar.form.assigneesHint": "People with access to the calendar, or one of your bots. The bot runs the event when it starts.",
   "calendar.action.complete": "Mark done",
   "calendar.action.reopen": "Reopen",
-  "calendar.form.completedBy": "Completed by {who}"
+  "calendar.form.completedBy": "Completed by {who}",
+  "calendar.changedRemote": "This calendar was changed by someone else.",
+  "calendar.refresh": "Refresh"
 }
