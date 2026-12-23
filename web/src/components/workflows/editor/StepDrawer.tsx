@@ -39,7 +39,7 @@ interface Props {
   onClose: () => void;
 }
 
-const NATIVE_KEYS: Record<string, string[]> = { agent: ["goal", "bot", "choose", "default"], gate: ["prompt"], wait: ["seconds"], subflow: ["workflow", "input"], branch: [] };
+const NATIVE_KEYS: Record<string, string[]> = { agent: ["goal", "bot", "model", "reasoning", "choose", "default"], gate: ["prompt"], wait: ["seconds"], subflow: ["workflow", "input"], branch: [] };
 
 export function StepDrawer({ doc, stageId, catalog, triggerCatalog, run, widgets, problems, onChange, onRename, onDelete, onTestStage, onViewSession, onClose }: Props) {
   const { t } = useT();

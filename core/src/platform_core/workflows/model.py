@@ -20,6 +20,8 @@ import yaml
 
 from .expr import ExprError, compile_expr, referenced_outputs
 
+# Reasoning levels an agent stage may pin ("auto" = the model/gateway default).
+REASONING_CHOICES = frozenset({"auto", "off", "low", "medium", "high", "max"})
 STAGE_TYPES = {"tool", "agent", "gate", "branch", "wait", "subflow", "mcp_tool"}
 # Only triggers that actually fire. Accepting a type that nothing dispatches
 # would let a workflow validate, activate and then silently never run.
@@ -247,6 +249,20 @@ def validate(wf: Workflow) -> list[str]:
             isinstance(s.config["bot"], str) and s.config["bot"].strip()
         ):
             errs.append(f"stage {s.id}: 'bot' must be a bot id (string)")
+        for key in ("model", "reasoning"):
+            if key in s.config and s.type != "agent":
+                errs.append(f"stage {s.id}: '{key}' is only valid on agent stages")
+        if s.type == "agent" and s.config.get("model") is not None and not (
+            isinstance(s.config["model"], str) and s.config["model"].strip()
+        ):
+            errs.append(f"stage {s.id}: 'model' must be a model name (string)")
+        if s.type == "agent" and s.config.get("reasoning") is not None and (
+            not isinstance(s.config["reasoning"], str)
+            or s.config["reasoning"].strip().lower() not in REASONING_CHOICES
+        ):
+            errs.append(
+                f"stage {s.id}: 'reasoning' must be one of {', '.join(sorted(REASONING_CHOICES))}"
+            )
         if "choose" in s.config and s.type != "agent":
             errs.append(f"stage {s.id}: 'choose' is only valid on agent stages")
         if s.type == "agent" and "choose" in s.config:

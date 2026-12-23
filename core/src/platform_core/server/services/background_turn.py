@@ -36,6 +36,7 @@ from ...agent.context import (
     UNATTENDED,
     allowed_tools_for_context,
 )
+from ...agent.llm.reasoning_ctx import CURRENT_REASONING, normalize_reasoning
 from ..job_tracker import track_job
 
 #: Longest label the running-tasks indicator shows without truncating oddly.
@@ -48,6 +49,26 @@ def _job_label_from(seed: str) -> str:
     if not first:
         return "background turn"
     return first if len(first) <= _LABEL_MAX else first[: _LABEL_MAX - 1] + "…"
+
+DEFAULT_BACKGROUND_REASONING = "medium"
+
+
+def _effective_reasoning(requested: str | None) -> str | None:
+    """Explicit level > ``[agent].background_reasoning`` > ``medium``.
+
+    ``"auto"`` is a real choice (gateway/model default) and is passed through.
+    """
+    level = normalize_reasoning(requested)
+    if level:
+        return level
+    try:
+        from ...config_file import load_cached
+
+        level = normalize_reasoning(getattr(load_cached().agent, "background_reasoning", ""))
+    except Exception:  # noqa: BLE001 — config trouble must not fail the turn
+        level = None
+    return level or DEFAULT_BACKGROUND_REASONING
+
 
 if TYPE_CHECKING:
     from ...agent.loop import Agent
@@ -109,6 +130,7 @@ async def run_background_turn(
     job_type: str = "background_turn",
     job_label: str | None = None,
     max_iterations: int | None = None,
+    reasoning: str | None = None,
 ) -> TurnResult:
     """Run one agent turn outside a request, streaming into a ``TurnResult``.
 
@@ -131,8 +153,15 @@ async def run_background_turn(
     sites means new callers are covered without remembering to. ``job_type``
     and ``job_label`` let a caller say what the work *is*; the default label
     falls back to the seed message, trimmed.
+
+    ``reasoning`` is the level sent to the gateway for every LLM call of the turn
+    (``off|low|medium|high|max|auto``). Nobody is there to pick one, so it defaults
+    to ``[agent].background_reasoning`` (``medium``): leaving it unset reaches the
+    gateway as "auto" and the model's own default, which makes some models loop on
+    tool calls.
     """
     token = CURRENT_SESSION_ID.set(session_id)
+    reasoning_token = CURRENT_REASONING.set(_effective_reasoning(reasoning))
     unattended_token = UNATTENDED.set(True)
     budget_token = TURN_MAX_ITERATIONS.set(max_iterations)
     # Entered here and released in the outer `finally`, alongside the context
@@ -252,6 +281,7 @@ async def run_background_turn(
             ALLOWED_TOOLS.reset(allowed_token)
         TURN_MAX_ITERATIONS.reset(budget_token)
         UNATTENDED.reset(unattended_token)
+        CURRENT_REASONING.reset(reasoning_token)
         CURRENT_SESSION_ID.reset(token)
         job.__exit__(None, None, None)
 

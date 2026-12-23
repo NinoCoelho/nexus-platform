@@ -134,7 +134,7 @@ async def test_agent_stage_with_bot_runs_hidden_session_as_that_bot(tmp_path, mo
     st, sessions, proj = await _run_with_bot(tmp_path, monkeypatch, "real", fake_turn)
     out = st["stages"]["think"]["output"]
     assert st["status"] == "COMPLETED", st
-    assert out == {"text": "ok", "session_id": "s1", "bot": proj.id}
+    assert out == {"text": "ok", "session_id": "s1", "bot": proj.id, "model": "big-model"}
     assert sessions.created[0]["project_id"] == proj.id
     assert sessions.hidden == ["s1"]
     assert seen["model_id"] == "big-model"
@@ -158,3 +158,58 @@ async def test_failed_agent_turn_keeps_session_id(tmp_path, monkeypatch):
     stage = st["stages"]["think"]
     assert stage["status"] == "FAILED" and "boom" in stage["error"]
     assert stage["session_id"] == "s1"
+
+
+WF_PIN = """
+id: pinned
+triggers: [{type: manual}]
+stages:
+  - {id: think, type: agent, goal: "Assess", model: stage-model, reasoning: high}
+  - {id: plain, type: agent, goal: "Again", run_after: [think]}
+"""
+
+
+async def test_agent_stage_model_and_reasoning_precedence(tmp_path, monkeypatch):
+    """stage > [workflows] global > nothing (the runner then applies [agent].background_reasoning)."""
+    from platform_core.config_schema import NexusConfig, WorkflowsConfig
+
+    vault = tmp_path / "vault"
+    vault.mkdir()
+    monkeypatch.setenv("NEXUS_VAULT_DIR", str(vault))
+    monkeypatch.setattr("platform_core.home._ROOT", tmp_path)
+    cfg = NexusConfig(workflows=WorkflowsConfig(default_model="global-model", reasoning="low"))
+    monkeypatch.setattr("platform_core.config_file.load_cached", lambda: cfg)
+    calls: list[dict] = []
+
+    async def fake_turn(**kwargs):
+        calls.append(kwargs)
+        return TurnResult(status="done", accumulated_text="ok")
+
+    monkeypatch.setattr(background_turn, "run_background_turn", fake_turn)
+    app = SimpleNamespace(state=SimpleNamespace())
+    agent = SimpleNamespace(_loom=SimpleNamespace(_tools=None), _handlers=SimpleNamespace())
+    svc = workflow_wiring.start_workflows(app, agent, _Sessions())
+    try:
+        svc.save("pinned", WF_PIN)
+        res = await svc.run("pinned", {"type": "manual", "input": {}}, wait=True)
+        st = svc.status(res["run_id"], outputs=True)
+    finally:
+        workflow_wiring.set_service(None)
+    assert st["status"] == "COMPLETED", st
+    assert (calls[0]["model_id"], calls[0]["reasoning"]) == ("stage-model", "high")
+    assert (calls[1]["model_id"], calls[1]["reasoning"]) == ("global-model", "low")
+    assert st["stages"]["think"]["output"]["reasoning"] == "high"
+
+
+def test_background_turn_reasoning_defaults_to_medium(monkeypatch):
+    from platform_core.config_schema import NexusConfig
+
+    cfg = NexusConfig()
+    monkeypatch.setattr("platform_core.config_file.load_cached", lambda: cfg)
+    eff = background_turn._effective_reasoning
+    assert eff(None) == "medium"  # the stable floor, never "unset"
+    assert eff("high") == "high"
+    assert eff("auto") == "auto"  # explicit opt-out is respected
+    assert eff("bogus") == "medium"
+    cfg.agent.background_reasoning = "high"
+    assert eff(None) == "high"

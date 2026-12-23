@@ -110,6 +110,12 @@ class AgentConfig(BaseModel):
     # segments until this total is spent, then the run ends as failed with a
     # clear note. 0 disables auto-extension (one segment, like before).
     max_iterations_scheduled: int = 64
+    # Reasoning level for turns that have no client to ask for one (workflow
+    # agent stages, kanban/calendar runs, dashboard operations, skill wizard).
+    # Left unset they reach the gateway as "auto" and run on the model's own
+    # default, which loops on tool calls with some models; ``medium`` is the
+    # stable floor. One of off|low|medium|high|max|auto ("auto" = gateway default).
+    background_reasoning: str = "medium"
     # Kanban cards: total iteration budget per run (cards run unattended and
     # are usually longer than a chat turn) and how many automatic "continue"
     # retries a failed run gets before the card stays failed. Boards can
@@ -734,6 +740,15 @@ class ModesConfig(BaseModel):
     plan: ModesPlanConfig = Field(default_factory=ModesPlanConfig)
 
 
+class WorkflowsConfig(BaseModel):
+    """``[workflows]``: defaults for ``agent`` stages (a stage's own ``model`` /
+    ``reasoning`` override these). Empty = inherit (bot model / agent default;
+    ``[agent].background_reasoning``)."""
+
+    default_model: str = ""
+    reasoning: str = ""
+
+
 class NexusConfig(BaseModel):
     agent: AgentConfig = Field(default_factory=AgentConfig)
     providers: dict[str, ProviderConfig] = Field(default_factory=dict)
@@ -750,6 +765,7 @@ class NexusConfig(BaseModel):
     mcp: McpConfig = Field(default_factory=McpConfig)
     delegate: DelegateConfig = Field(default_factory=DelegateConfig)
     modes: ModesConfig = Field(default_factory=ModesConfig)
+    workflows: WorkflowsConfig = Field(default_factory=WorkflowsConfig)
 
     coordinator: CoordinatorConfig = Field(default_factory=CoordinatorConfig)
     browser: BrowserConfig = Field(default_factory=BrowserConfig)

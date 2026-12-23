@@ -242,6 +242,8 @@
   "workflows.ed.trigPicker.title": "Add trigger",
   "workflows.ed.trigPicker.search": "Search trigger…",
   "workflows.ed.step.botDefault": "Default agent",
+  "workflows.ed.step.modelDefault": "Workflow default",
+  "workflows.ed.step.reasoningDefault": "Workflow default (medium)",
   "workflows.ed.session.view": "View session",
   "workflows.ed.session.title": "Agent session",
   "workflows.ed.session.close": "Close",

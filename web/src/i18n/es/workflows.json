@@ -242,6 +242,8 @@
   "workflows.ed.trigPicker.title": "Añadir disparador",
   "workflows.ed.trigPicker.search": "Buscar disparador…",
   "workflows.ed.step.botDefault": "Agente predeterminado",
+  "workflows.ed.step.modelDefault": "Predeterminado del workflow",
+  "workflows.ed.step.reasoningDefault": "Predeterminado del workflow (medium)",
   "workflows.ed.session.view": "Ver sesión",
   "workflows.ed.session.title": "Sesión del agente",
   "workflows.ed.session.close": "Cerrar",

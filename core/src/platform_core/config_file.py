@@ -27,6 +27,7 @@ from .config_schema import (  # noqa: F401
     ModelEntry,
     ProviderConfig,
     ModesConfig,
+    WorkflowsConfig,
     ModesPlanConfig,
     AgentConfig,
     GraphRAGEmbeddingConfig,
@@ -236,6 +237,7 @@ def _cfg_to_dict(cfg: NexusConfig) -> dict[str, Any]:
         },
         # [modes.plan] must round-trip too (same lesson as [delegate]).
         "modes": {"plan": {"mcp_read_only": list(cfg.modes.plan.mcp_read_only)}},
+        "workflows": cfg.workflows.model_dump(),
         # Persisted — a save() that drops [delegate] silently wipes the
         # user's configured agents and unregisters agent_delegate on the
         # next restart (this actually happened: a settings save erased the
@@ -650,6 +652,7 @@ def _parse(raw: dict[str, Any]) -> NexusConfig:
         mcp=mcp,
         delegate=delegate,
         modes=ModesConfig.model_validate(dict(raw.get("modes", {}))),
+        workflows=WorkflowsConfig.model_validate(dict(raw.get("workflows", {}))),
         coordinator=CoordinatorConfig(**dict(raw.get("coordinator", {}))),
         browser=BrowserConfig(**dict(raw.get("browser", {}))),
         server=ServerConfig(**dict(raw.get("server", {}))),

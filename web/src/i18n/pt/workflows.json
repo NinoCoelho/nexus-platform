@@ -242,6 +242,8 @@
   "workflows.ed.trigPicker.title": "Adicionar gatilho",
   "workflows.ed.trigPicker.search": "Buscar gatilho…",
   "workflows.ed.step.botDefault": "Agente padrão",
+  "workflows.ed.step.modelDefault": "Padrão do workflow",
+  "workflows.ed.step.reasoningDefault": "Padrão do workflow (medium)",
   "workflows.ed.session.view": "Ver sessão",
   "workflows.ed.session.title": "Sessão do agente",
   "workflows.ed.session.close": "Fechar",

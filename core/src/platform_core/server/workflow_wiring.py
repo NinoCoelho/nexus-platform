@@ -51,7 +51,14 @@ def start_workflows(app: Any, agent: Any, sessions: Any) -> WorkflowService | No
                 raise RuntimeError(res.to_text()[:500])
             return res.to_text()
 
-        async def agent_turn(goal: str, ctx: dict[str, Any], bot: str | None = None) -> dict[str, Any]:
+        async def agent_turn(
+            goal: str,
+            ctx: dict[str, Any],
+            bot: str | None = None,
+            model: str | None = None,
+            reasoning: str | None = None,
+        ) -> dict[str, Any]:
+            from ..config_file import load_cached
             from ..workflows.executor import StageError
             from .services.background_turn import run_background_turn
 
@@ -73,7 +80,21 @@ def start_workflows(app: Any, agent: Any, sessions: Any) -> WorkflowService | No
             )
             sid = getattr(session, "id", None) or session["id"]
             sessions.mark_hidden(sid, True)  # never in the chat list; readable by id via GET /sessions/{id}
+            # Precedence — model: stage > bot pin > [workflows].default_model > agent default.
+            # reasoning: stage > [workflows].reasoning > [agent].background_reasoning (inside the runner).
+            wf_cfg = load_cached().workflows
+            eff_model = (
+                (model or "").strip()
+                or (getattr(project, "model", "") or "" if project else "")
+                or (wf_cfg.default_model or "").strip()
+                or None
+            )
+            eff_reasoning = (reasoning or "").strip() or (wf_cfg.reasoning or "").strip() or None
             meta: dict[str, Any] = {"session_id": sid, **({"bot": bot} if bot else {})}
+            if eff_model:
+                meta["model"] = eff_model
+            if eff_reasoning:
+                meta["reasoning"] = eff_reasoning
             try:
                 result = await run_background_turn(
                     session_id=sid,
@@ -81,7 +102,8 @@ def start_workflows(app: Any, agent: Any, sessions: Any) -> WorkflowService | No
                     agent_=agent,
                     store=sessions,
                     history_override=[],
-                    model_id=(getattr(project, "model", "") or None) if project else None,
+                    model_id=eff_model,
+                    reasoning=eff_reasoning,
                     job_type="workflow",
                     job_label=f"workflow {run_id[:8]}",
                 )

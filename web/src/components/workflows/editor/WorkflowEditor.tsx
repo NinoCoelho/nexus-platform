@@ -8,6 +8,7 @@ import { errorMessage, useT } from "../../../i18n";
 import { Button } from "../../Button";
 import { Combobox } from "../../Popover";
 import { api } from "../../../api";
+import { listModelCatalog, strategyLabel } from "../../../apiModels";
 import { ConfirmDialog, toast } from "../../ui";
 import {
   ValidationFailed, workflows, type CatalogAction, type Connector, type RecommendedMcp, type RunStatus, type TriggerDef,
@@ -220,7 +221,27 @@ export default function WorkflowEditor({ id, onBack, draft }: Props) {
 
   useEffect(() => { api<BotLite[]>("GET", "/api/bots").then((b) => setBots(Array.isArray(b) ? b : [])).catch(() => setBots([])); }, []);
 
+  // Models/strategies the agent stage can pin (same catalog the chat picker uses).
+  const [modelOpts, setModelOpts] = useState<{ value: string; label: string; hint?: string }[]>([]);
+  useEffect(() => {
+    listModelCatalog().then((c) => setModelOpts([
+      ...c.strategies.map((sid) => ({ value: `strategy:${sid}`, label: strategyLabel(sid), hint: "strategy" })),
+      ...c.models.map((m) => ({ value: m.name, label: m.name })),
+    ])).catch(() => setModelOpts([]));
+  }, []);
+
   const widgets: Widgets = useMemo(() => ({
+    model: ({ value, onChange, label }) => (
+      <Combobox aria-label={label} value={String(value ?? "")} allowCustom onChange={(v) => onChange(v || undefined)}
+        options={[{ value: "", label: t("workflows.ed.step.modelDefault") }, ...modelOpts]} />
+    ),
+    reasoning: ({ value, onChange, label }) => (
+      <Combobox aria-label={label} value={String(value ?? "")} onChange={(v) => onChange(v || undefined)}
+        options={[
+          { value: "", label: t("workflows.ed.step.reasoningDefault") },
+          ...["auto", "off", "low", "medium", "high", "max"].map((l) => ({ value: l, label: l })),
+        ]} />
+    ),
     bot: ({ value, onChange, label }) => (
       <Combobox aria-label={label} value={String(value ?? "")} onChange={(v) => onChange(v || undefined)}
         options={botOptions(bots, t("workflows.ed.step.botDefault"))} />
@@ -229,7 +250,7 @@ export default function WorkflowEditor({ id, onBack, draft }: Props) {
       <Combobox aria-label={label} value={String(value ?? "")} allowCustom onChange={(v) => onChange(v || undefined)}
         options={all.filter((w) => w.id !== id).map((w) => ({ value: w.id, label: w.name || w.id, hint: w.id }))} />
     ),
-  }), [all, id, bots, t]);
+  }), [all, id, bots, modelOpts, t]);
 
   // ---- keyboard: Ctrl/Cmd+S, Ctrl/Cmd+Z, Shift+Ctrl/Cmd+Z / Y ----
   // on the document (not the wrapper): after clicking the canvas the focus sits on <body>
