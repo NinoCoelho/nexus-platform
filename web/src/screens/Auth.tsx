@@ -213,6 +213,8 @@ function Accept({ tokenParam, onAuthed }: { tokenParam: string; onAuthed: (token
             e.preventDefault();
             try {
               const r = await api<{ token: string }>("POST", "/auth/accept", { token: tokenParam, password });
+              // The invite token is single-use: drop it from the URL so a refresh doesn't land on it again.
+              window.history.replaceState({}, "", window.location.pathname);
               onAuthed(r.token);
             } catch (err) {
               setError(errorMessage(err));
