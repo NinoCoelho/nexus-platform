@@ -48,6 +48,9 @@ stages:
   - id: summarize
     type: agent
     goal: "Summarize in 5 bullets: ${payload.outputs.fetch.result}"
+    model: glm-5.3        # optional; else the bot's model, else [workflows] default_model
+    reasoning: medium     # optional: off|low|medium|high|max|auto; default medium. Raise it (high)
+                          # if an agent stage repeats the same tool call and fails.
     run_after: [fetch]
   - id: approve
     type: gate

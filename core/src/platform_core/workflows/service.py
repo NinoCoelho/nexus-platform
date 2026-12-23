@@ -62,8 +62,8 @@ def _scoped(ctx: dict[str, Any]):
 
 WORKFLOW_DIR = "workflows"
 ToolCall = Callable[[str, dict[str, Any]], Awaitable[str]]
-# (goal, ctx[, bot=<bot id>]) -> reply text, or {"text", "session_id", "bot"}. ``bot`` is only
-# passed when the stage sets one.
+# (goal, ctx[, bot=<bot id>][, model=...][, reasoning=...]) -> reply text, or
+# {"text", "session_id", "bot", "model", "reasoning"}. Each kwarg is only passed when the stage sets it.
 AgentTurn = Callable[..., Awaitable["str | dict[str, Any]"]]
 McpCall = Callable[[str, str, dict[str, Any]], Awaitable[str]]
 SubflowRun = Callable[[str, dict[str, Any], dict[str, Any]], Awaitable[dict[str, Any]]]
@@ -145,12 +145,17 @@ def build_handlers(
                 f"one final line exactly like `DECISION: <label>` where <label> is one of: {', '.join(choose)}."
             )
         bot = str(stage.config["bot"]).strip() if stage.config.get("bot") else None
+        kwargs: dict[str, Any] = {"bot": bot} if bot else {}
+        for key in ("model", "reasoning"):
+            val = stage.config.get(key)
+            if isinstance(val, str) and val.strip():
+                kwargs[key] = val.strip()
         with _scoped(ctx):
-            res = await (agent_turn(goal, ctx, bot=bot) if bot else agent_turn(goal, ctx))
+            res = await agent_turn(goal, ctx, **kwargs)
         meta: dict[str, Any] = {}
         if isinstance(res, dict):
             text = str(res.get("text") or "")
-            meta = {k: res[k] for k in ("session_id", "bot") if res.get(k)}
+            meta = {k: res[k] for k in ("session_id", "bot", "model", "reasoning") if res.get(k)}
         else:
             text = res
         if not choose:

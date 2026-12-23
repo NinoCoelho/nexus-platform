@@ -1001,7 +1001,8 @@ def _apply_affinity(
     (stability + provider prompt cache). Inside a tool
     loop (last message is not from the user) it ALWAYS reuses; on a
     new message it only switches if the tier ROSE (ratchet — never downgrades within the
-    conversation). Discarded row: 2 consecutive failures or ineligible model."""
+    conversation; explicit strategies skip the ratchet and re-rank on every user message).
+    Discarded row: 2 consecutive failures or ineligible model."""
     store = platform.store
     signal = _classify(platform, messages).signal
     cls_version = _classifier_version(platform)
@@ -1024,7 +1025,16 @@ def _apply_affinity(
     else:
         assert stored is not None
         in_tool_loop = _last_role(messages) not in (None, "user")
-        if in_tool_loop or _tier_index(signal.tier) <= _tier_index(str(state["tier"])):
+        # An explicit strategy (economy/balanced/performance/local) is the user's/admin's
+        # policy, not a guess: the heuristic tier has no say, so there is no ratchet. A
+        # model stored on an earlier message (e.g. a cheap one) must never stick under
+        # "Performance". The tool loop of the SAME turn still reuses the pick (stability,
+        # provider prompt cache); the next user message is ranked again.
+        explicit_strategy = fresh.strategy in EXPLICIT_STRATEGIES
+        keeps_tier = not explicit_strategy and _tier_index(signal.tier) <= _tier_index(
+            str(state["tier"])
+        )
+        if in_tool_loop or keeps_tier:
             # Model and tier stay (ratchet), but the DOMAIN is that of the current request: the hint
             # ("code", "text"…) and the audit describe this message, not the first
             # of the conversation. In a tool loop the last item is a tool result,
