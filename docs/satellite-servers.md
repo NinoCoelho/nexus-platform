@@ -159,6 +159,8 @@ Other flags only touch satellites indirectly: `can_workflows` (hooks and sensors
 
 ## 4. Step-by-step installation
 
+> In the web UI (Settings → Devices → Connect computer) pick the device type (Mac / Linux server / Windows) to see the matching download link and procedure; the Linux tab shows the code and the one-liner below.
+
 ### 4.1 Publish the binaries to the gateway (once per release)
 
 The gateway only serves what is in `<NEXUS_PLATFORM_HOME>/satellite-dist/` (and the checkout's own `install.sh`).

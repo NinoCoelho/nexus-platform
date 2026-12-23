@@ -560,7 +560,7 @@ Keywords: satellite, install satellite, instalar, bridge, relay, /relay/ws, brid
 ## satellite install and pairing on mac, linux and windows
 
 ### Pairing code flow (all platforms)
-1. Web: Settings -> Devices -> "Connect computer". The web asks for the PASSWORD again (reauth ticket), then `POST /api/satellite/pair-code` returns a code `XXXX-XXXX` (8 chars, single use, valid 10 min, max 3 active per user, only its hash is stored). The invite may carry `alias`, `tags`, `make_default` (reserved alias `server` = 400 `alias_reserved`, duplicate = 409 `alias_taken`).
+1. Web: Settings -> Devices -> "Connect computer". After the password step the dialog shows a device-type selector (Mac / Linux server / Windows, pre-selected from the browser): Mac shows the DMG download link + "Open the app" deep link + manual code; Linux server shows the code, the `curl | sudo sh` one-liner and the tar.gz binaries for manual install; Windows is "coming soon" (no installer). The web asks for the PASSWORD again (reauth ticket), then `POST /api/satellite/pair-code` returns a code `XXXX-XXXX` (8 chars, single use, valid 10 min, max 3 active per user, only its hash is stored). The invite may carry `alias`, `tags`, `make_default` (reserved alias `server` = 400 `alias_reserved`, duplicate = 409 `alias_taken`).
 2. App exchanges the code at `POST /satellite/pair` (no auth). Errors are uniform `pair_code_invalid` (400); rate limit 5 attempts/min per IP and 40 global -> 429 `pair_rate_limited`.
 3. Tokens: 15-min access token (`NEXUS_SATELLITE_ACCESS_TTL_S`=900) + 90-day rotating refresh (`NEXUS_SATELLITE_REFRESH_TTL_S`=7776000, renewed on each rotation; grace `NEXUS_SATELLITE_REFRESH_GRACE_S`=60). `POST /satellite/refresh`: only 401 unpairs; network/5xx/429 = retry later.
 4. The gateway Ed25519 public key (`server_key`) is PINNED in settings.json at pairing; changing it requires re-pairing.
@@ -585,7 +585,7 @@ No Windows release exists: CI `satellite-desktop-check` only compiles/tests the 
 
 ### Revoking
 Settings -> Devices -> Revoke (`DELETE /api/satellite/devices/<id>`): gateway closes the WebSocket with code 4401; the satellite deletes its token and goes to "Not paired". A headless service keeps running idle (systemd does not restart it); re-pair with a new code. Reusing an OLD refresh token outside the 60 s grace is treated as a cloned token and REVOKES the device: never clone a VM/disk or copy `device-token.json` after pairing.
-Keywords: pair, pairing code, XXXX-XXXX, install, instalar, install.sh, journalctl -u nexus-satellite, systemd, nexus-satellite user, DMG, Keychain, LaunchAgent, Windows, Linux one-liner, revoke, 4401, refresh token, pair_rate_limited, pair_code_invalid, pareamento, instalar satélite, código de pareamento, revogar dispositivo, servidor Linux, Mac
+Keywords: pair, pairing code, XXXX-XXXX, install, instalar, install.sh, journalctl -u nexus-satellite, systemd, nexus-satellite user, DMG, Keychain, LaunchAgent, Windows, Linux one-liner, revoke, 4401, refresh token, pair_rate_limited, pair_code_invalid, pareamento, seletor de tipo de dispositivo, device type selector, instalar satélite, código de pareamento, revogar dispositivo, servidor Linux, Mac
 
 ## satellite voice call: talk to your agent from the Mac (Talk button, /voice/ws, limits, errors)
 

@@ -24,6 +24,14 @@ import {
   type SatelliteDownload,
 } from "./satelliteApi";
 import { fmtLeft, usePairing } from "./usePairing";
+import {
+  detectOs,
+  hasInstallScript as hasScript,
+  linuxBinaries,
+  linuxOneLiner,
+  macInstaller,
+  type DeviceOs,
+} from "./satelliteInstallModel";
 
 
 export function SatellitePairDialog({
@@ -55,7 +63,10 @@ export function SatellitePairDialog({
   /** device that consumed THIS invite (null = invite still active/expired) */
   const [consumedBy, setConsumedBy] = useState<{ id: string; alias: string } | null>(null);
   const [showCode, setShowCode] = useState(false);
-  const hasInstallScript = !!dl?.files.some((f) => f.filename === "install.sh");
+  const [os, setOs] = useState<DeviceOs>(() => detectOs(typeof navigator === "undefined" ? "" : navigator.userAgent));
+  const files = dl?.files ?? [];
+  const hasInstallScript = hasScript(files);
+  const mac = macInstaller(files);
 
   useEffect(() => {
     if (!open) {
@@ -148,26 +159,58 @@ export function SatellitePairDialog({
         </p>
       ) : (
         <div className="qr-stage">
-          <ol className="ext-steps">
-            <li>
-              {t("settings.sat.s1")}
-              {dl?.available &&
-                dl.files.map((f) => (
-                  <>
-                    {" "}
-                    <a key={f.filename} href={f.url} download title={f.filename}>
-                      {t("settings.sat.download", { target: f.platform === "macos" ? "macOS" : f.filename, size: fmtMb(f.size) })}
-                    </a>
-                  </>
-                ))}
-            </li>
-            <li>{t("settings.sat.s2")}</li>
-            <li>{t("settings.sat.s3")}</li>
-          </ol>
-          {p.error && <div className="banner">{p.error}</div>}
-          {p.pair ? (
+          <div role="tablist" aria-label={t("settings.sat.os.label")} style={{ display: "flex", gap: 8, marginBottom: 8 }}>
+            {(["macos", "linux", "windows"] as DeviceOs[]).map((o) => (
+              <button
+                key={o}
+                type="button"
+                role="tab"
+                aria-selected={os === o}
+                className={`btn compact ${os === o ? "btn-primary" : "btn-secondary"}`}
+                onClick={() => setOs(o)}
+              >
+                {t(`settings.sat.os.${o}`)}
+              </button>
+            ))}
+          </div>
+          {os === "macos" && (
             <>
-              {/* Desktop: deep link remains the primary path */}
+              <ol className="ext-steps">
+                <li>
+                  {t("settings.sat.os.mac.s1")}{" "}
+                  {mac ? (
+                    <a href={mac.url} download title={mac.filename}>
+                      {t("settings.sat.os.mac.download", { version: dl?.version ?? "", size: fmtMb(mac.size) })}
+                    </a>
+                  ) : (
+                    <span className="muted">{dl ? t("settings.sat.os.mac.none") : ""}</span>
+                  )}
+                </li>
+                <li>{t("settings.sat.os.mac.s2")}</li>
+                <li>{t("settings.sat.os.mac.s3")}</li>
+              </ol>
+            </>
+          )}
+          {os === "linux" && (
+            <ol className="ext-steps">
+              <li>{t("settings.sat.os.linux.s1")}</li>
+              <li>{t("settings.sat.os.linux.s2")}</li>
+              <li>{t("settings.sat.os.linux.s3")}</li>
+            </ol>
+          )}
+          {os === "windows" && (
+            <div className="set-row">
+              <div className="set-row-text">
+                <span className="set-row-label">{t("settings.sat.os.win.title")}</span>
+                <span className="set-row-help">{t("settings.sat.os.win.help")}</span>
+              </div>
+            </div>
+          )}
+          {p.error && <div className="banner">{p.error}</div>}
+          {p.pair && os !== "windows" ? (
+            <>
+              {/* Mac: deep link is the primary path */}
+              {os === "macos" && (<>
               <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
                 <a className="btn btn-primary" href={p.pair.deep_link} aria-disabled={p.expired}>
                   {t("settings.sat.openApp")}
@@ -181,12 +224,12 @@ export function SatellitePairDialog({
                   {t("settings.sat.manualHelp", { server: p.pair.server, code: p.pair.code })}
                 </p>
               )}
+              </>)}
 
-              {/* Server (Linux): code and one-liner as first-class — visible from the start */}
+              {os === "linux" && (<>
+              {/* Server (Linux): code and one-liner */}
               <div className="set-row" style={{ marginTop: 12 }}>
                 <div className="set-row-text">
-                  <span className="set-row-label">{t("settings.sat.serverTitle")}</span>
-                  <span className="set-row-help">{t("settings.sat.serverHelp")}</span>
                   <code
                     className="pair-code"
                     style={{
@@ -243,16 +286,14 @@ export function SatellitePairDialog({
                           background: "var(--bg-muted, #eee)",
                         }}
                       >
-                        {`curl -fsSL ${p.pair.server}/download/satellite/install.sh | sudo sh -s -- --server ${p.pair.server} --code ${p.pair.code}`}
+                        {linuxOneLiner(p.pair.server, p.pair.code)}
                       </code>
                       <button
                         type="button"
                         className="btn btn-secondary compact"
                         onClick={() => {
                           void navigator.clipboard
-                            .writeText(
-                              `curl -fsSL ${p.pair!.server}/download/satellite/install.sh | sudo sh -s -- --server ${p.pair!.server} --code ${p.pair!.code}`,
-                            )
+                            .writeText(linuxOneLiner(p.pair!.server, p.pair!.code))
                             .then(() => {
                               toast(t("settings.sat.copiedCmd"), "success");
                             })
@@ -264,7 +305,20 @@ export function SatellitePairDialog({
                     </div>
                   </div>
                 </div>
-              ) : null}
+              ) : (
+                <p className="muted settings-help">{dl ? t("settings.sat.os.linux.noScript") : ""}</p>
+              )}
+              {linuxBinaries(files).length > 0 && (
+                <p className="muted settings-help">
+                  {t("settings.sat.os.linux.manual")}{" "}
+                  {linuxBinaries(files).map((f) => (
+                    <a key={f.filename} href={f.url} download title={f.filename} style={{ marginRight: 8 }}>
+                      {f.filename.includes("aarch64") ? "aarch64" : f.filename.includes("x86_64") ? "x86_64" : f.filename}
+                    </a>
+                  ))}
+                </p>
+              )}
+              </>)}
 
               <p className="muted settings-help">
                 {p.expired
@@ -272,7 +326,7 @@ export function SatellitePairDialog({
                   : t("settings.sat.waitingAdd", { time: fmtLeft(p.left) })}
               </p>
             </>
-          ) : (
+          ) : p.pair ? null : (
             <span className="muted">{p.error ? "—" : t("settings.sat.generating")}</span>
           )}
         </div>
