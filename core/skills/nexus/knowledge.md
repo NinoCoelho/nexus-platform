@@ -1038,7 +1038,7 @@ Keywords: tools, tool catalog, vault_read, vault_write, memory_write, skill_mana
 | `csv` helper via `vault_csv` | see previous section | | |
 
 Other registered tools:
-- `http_call`: outbound HTTP from the server (SSRF/TLS grants in `tools/tls_grants.py`); asks the user when needed; hidden behind `tool_search`; NOT allowed in Plan.
+- `http_call`: outbound HTTP from the server (SSRF/TLS grants in `tools/tls_grants.py`); `headers` must be a JSON object (`{"Authorization": "Bearer $TOKEN"}`; lists of `"Name: value"` strings or pairs and JSON strings are coerced, anything else returns a clear error instead of an `unpack` crash); asks the user when needed; hidden behind `tool_search`; NOT allowed in Plan.
 - `notify_user`: fire-and-forget status ping/toast (and TTS ack when the turn was voice); core; NOT allowed in Plan.
 - `ask_user`: HITL (kinds confirm/choice/text/form); core; ALWAYS allowed in Plan.
 - `plan`: phased plan files in the vault; core. In Plan mode only create/revise/get/get_active.
