@@ -7,6 +7,7 @@
 
 from __future__ import annotations
 
+import json
 import re
 import uuid
 from typing import Any
@@ -20,10 +21,11 @@ from .models import (
     KANBAN_PLUGIN_KEY,
     Board,
     Card,
+    Comment,
     Lane,
 )
 
-_NX_LINE = re.compile(r"^\s*<!--\s*nx:([a-z][a-z0-9-]*)(?:=(.*?))?\s*-->\s*$", re.I)
+_NX_LINE = re.compile(r"^\s*<!--\s*nx:([a-z][a-z0-9_-]*)(?:=(.*?))?\s*-->\s*$", re.I)
 
 
 def _slug(text: str) -> str:
@@ -39,6 +41,23 @@ def _parse_nx(line: str) -> tuple[str, str | None] | None:
     return m.group(1).lower(), (m.group(2).strip() if m.group(2) is not None else None)
 
 
+def encode_comment(c: Comment) -> str:
+    """One-line JSON; ``--`` is escaped so the HTML comment can never terminate early."""
+    return json.dumps(c.to_dict(), ensure_ascii=False).replace("--", "-\\u002d")
+
+
+def _decode_comments(raw: str) -> list[Comment]:
+    out: list[Comment] = []
+    for line in raw.split("\n"):
+        try:
+            d = json.loads(line)
+            out.append(Comment(id=str(d["id"]), author=str(d.get("author") or ""),
+                               at=str(d.get("at") or ""), text=str(d.get("text") or "")))
+        except (ValueError, KeyError, TypeError):
+            continue  # a hand-mangled line is dropped, never fatal
+    return out
+
+
 def _extract_card_meta(body_lines: list[str]) -> tuple[dict[str, str], str]:
     """Return ({key: value}, body_without_nx_lines)."""
     meta: dict[str, str] = {}
@@ -50,7 +69,10 @@ def _extract_card_meta(body_lines: list[str]) -> tuple[dict[str, str], str]:
             continue
         key, value = parsed
         if value is not None:
-            meta[key] = value
+            if key == "comment":  # repeatable: one JSON document per line
+                meta[key] = f"{meta[key]}\n{value}" if key in meta else value
+            else:
+                meta[key] = value
     # Trim leading/trailing blank lines
     while kept and not kept[0].strip():
         kept.pop(0)
@@ -90,6 +112,12 @@ def _apply_card_meta(card: Card, meta: dict[str, str]) -> None:
         card.labels = [s.strip() for s in meta["labels"].split(",") if s.strip()]
     if "assignees" in meta:
         card.assignees = [s.strip() for s in meta["assignees"].split(",") if s.strip()]
+    if "comment" in meta:
+        card.comments = _decode_comments(meta["comment"])
+    if "completed_at" in meta:
+        card.completed_at = meta["completed_at"]
+        if "completed_by" in meta:
+            card.completed_by = meta["completed_by"]
 
 
 def parse(content: str) -> Board:
@@ -227,7 +255,10 @@ def parse(content: str) -> Board:
     lane_webhooks: dict[str, dict[str, Any]] = frontmatter.get("lane_webhooks") or {}
     lane_wip: dict[str, Any] = frontmatter.get("lane_wip") or {}
     lane_colors: dict[str, Any] = frontmatter.get("lane_colors") or {}
+    lane_done_raw = frontmatter.get("lane_done") or []
+    lane_done = {str(x) for x in lane_done_raw} if isinstance(lane_done_raw, list) else set()
     for ln in board.lanes:
+        ln.done = ln.id in lane_done
         lp = lane_prompts.get(ln.id)
         if lp:
             ln.prompt = str(lp)
@@ -255,7 +286,7 @@ def parse(content: str) -> Board:
 
 
 def _check_char(card: Card) -> str:
-    return "x" if (card.checked or card.status == "done") else " "
+    return "x" if (card.checked or card.completed_at or card.status == "done") else " "
 
 
 def _indent_body(body: str) -> list[str]:
@@ -302,6 +333,11 @@ def serialize(board: Board) -> str:
         fm["lane_colors"] = lc
     else:
         fm.pop("lane_colors", None)
+    ld = [ln.id for ln in board.lanes if ln.done]
+    if ld:
+        fm["lane_done"] = ld
+    else:
+        fm.pop("lane_done", None)
     wh: dict[str, dict[str, Any]] = {}
     for ln in board.lanes:
         if ln.webhook_token:
@@ -335,6 +371,12 @@ def serialize(board: Board) -> str:
                 out.append(f"    <!-- nx:labels={','.join(card.labels)} -->")
             if card.assignees:
                 out.append(f"    <!-- nx:assignees={','.join(card.assignees)} -->")
+            if card.completed_at:
+                out.append(f"    <!-- nx:completed_at={card.completed_at} -->")
+                if card.completed_by:
+                    out.append(f"    <!-- nx:completed_by={card.completed_by} -->")
+            for c in card.comments:
+                out.append(f"    <!-- nx:comment={encode_comment(c)} -->")
             body = (card.body or "").strip()
             if body:
                 out.append("")

@@ -32,9 +32,17 @@ export interface CalendarEvent {
   model?: string | null;
   /** "agent", "user" ou "agent,user". */
   assignee?: string | null;
+  /** E-mails of other people this event is assigned to. */
+  people?: string[];
+  /** @handle (no "@") of the bot that runs the event when it fires. */
+  bot?: string | null;
   remind_before_min?: number | null;
   completed_occurrences?: string[];
+  /** Human completion: latest completion (ISO UTC) and who did it. */
+  completed_at?: string;
+  completed_by?: string;
   /** Presentes nas consultas por janela. */
+  completed?: boolean;
   occurrence_start?: string;
   path?: string;
   calendar_title?: string;
@@ -74,6 +82,8 @@ export interface NewEvent {
   fire_every_min?: number;
   model?: string;
   assignee?: string;
+  people?: string[];
+  bot?: string;
   remind_before_min?: number | null;
 }
 
@@ -91,6 +101,9 @@ export type EventPatch = Partial<{
   fire_every_min: number | null;
   model: string | null;
   assignee: string | null;
+  people: string[];
+  /** Empty string clears. */
+  bot: string;
   remind_before_min: number | null;
   complete_occurrence: string;
   uncomplete_occurrence: string;
@@ -148,4 +161,21 @@ export async function deleteEvent(path: string, id: string): Promise<void> {
 
 export function fireEvent(path: string, id: string): Promise<{ session_id: string }> {
   return api("POST", `/api/vault/calendar/events/${q(id)}/fire?path=${q(path)}`);
+}
+
+/** Mark an event done; recurring events need the instance's UTC start (`occurrence_start`). */
+export function completeEvent(path: string, id: string, occurrence?: string): Promise<CalendarEvent> {
+  return api("POST", `/api/vault/calendar/events/${q(id)}/complete?path=${q(path)}`, { occurrence });
+}
+
+export function reopenEvent(path: string, id: string, occurrence?: string): Promise<CalendarEvent> {
+  return api("POST", `/api/vault/calendar/events/${q(id)}/reopen?path=${q(path)}`, { occurrence });
+}
+
+/** Not-yet-completed events of a window that list `person` (e-mail) in `people`. */
+export async function pendingEventsFor(person: string, from: string, to: string): Promise<CalendarEvent[]> {
+  const r = await api<{ events: CalendarEvent[] }>("POST", "/api/vault/calendar/query", {
+    from, to, person, completed: false, limit: 50,
+  });
+  return Array.isArray(r.events) ? r.events : [];
 }

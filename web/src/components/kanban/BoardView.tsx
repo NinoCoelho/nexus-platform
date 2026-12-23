@@ -12,6 +12,7 @@ import { api } from "../../api";
 import { errorMessage, useT } from "../../i18n";
 import { IconByName, type BotItem } from "../chat/bots";
 import { ActivityDialog } from "./ActivityDialog";
+import { assigneeLabel } from "../common/AssigneePicker";
 import { CardDialog, priorityLabel } from "./CardDialog";
 import { CardStatusBadge } from "./CardStatusBadge";
 import { FilterBar, NO_FILTERS, isFiltering, matches, type Filters } from "./FilterBar";
@@ -223,16 +224,20 @@ export function BoardView({ path, onBack, onGone, onMoved }: { path: string; onB
                     if (cid !== card.id) dropCard(cid, lane.id, lane.cards.findIndex((c) => c.id === card.id));
                   }}
                 >
-                  <div className="kanban-card-title kb-card-title">{card.title}</div>
+                  <div className="kanban-card-title kb-card-title">
+                    {card.completed_at && <span className="kbx-done-mark" title={t("kanban.card.completedBy", { who: card.completed_by ?? "" })} aria-label={t("kanban.card.completedBy", { who: card.completed_by ?? "" })}>✓</span>}
+                    {card.title}
+                  </div>
                   <div className="kb-card-meta kbx-meta">
                     <CardStatusBadge card={card} boardPath={path} maxRetries={board.card_max_retries} onChanged={reload} />
                     {card.priority && <span className={`kb-chip kbx-prio-${card.priority}`}>{priorityLabel(card.priority)}</span>}
-                    {card.due && <span className={`kb-due${card.due < today() && lane.id !== board.lanes[board.lanes.length - 1]?.id ? " kbx-late" : ""}`}>{t("kanban.card.due", { date: card.due })}</span>}
+                    {(card.comments?.length ?? 0) > 0 && <span className="kb-chip kbx-ncomments" title={t("kanban.comments.count", { n: card.comments!.length })}>💬 {card.comments!.length}</span>}
+                    {card.due && <span className={`kb-due${card.due < today() && !card.completed_at && !lane.done && !(board.lanes.every((l) => !l.done) && lane.id === board.lanes[board.lanes.length - 1]?.id) ? " kbx-late" : ""}`}>{t("kanban.card.due", { date: card.due })}</span>}
                   </div>
                   {((card.labels?.length ?? 0) > 0 || (card.assignees?.length ?? 0) > 0) && (
                     <div className="kb-card-meta kbx-meta">
                       {card.labels?.map((l) => <span key={l} className="kbx-tag">#{l}</span>)}
-                      {card.assignees?.map((a) => <span key={a} className="kbx-tag">@{a}</span>)}
+                      {card.assignees?.map((a) => <span key={a} className="kbx-tag" title={a}>@{assigneeLabel(a).replace(/^@/, "")}</span>)}
                     </div>
                   )}
                 </div>

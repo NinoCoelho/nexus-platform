@@ -8,6 +8,7 @@ import { Button } from "../Button";
 import { Input } from "../Input";
 import { Dialog } from "../ui";
 import { fmtDate, useT } from "../../i18n";
+import { AssigneePicker, botHandle, isBotEntry } from "../common/AssigneePicker";
 import type { CalendarEvent, CalendarSummary, EventStatus, EventTrigger } from "./api";
 import { occurrenceDate, parseEventDate, toIsoUtc, toLocalInput } from "./dates";
 import RepeatPicker from "./RepeatPicker";
@@ -27,6 +28,10 @@ export interface EventDraft {
   fire_every_min: number | null;
   model: string | null;
   assignee: string | null;
+  /** E-mails of other people (only people with access to the calendar are offered). */
+  people: string[];
+  /** @handle of the bot that runs the event, or null. */
+  bot: string | null;
   remind_before_min: number | null;
 }
 
@@ -41,11 +46,13 @@ interface Props {
   onSave: (draft: EventDraft) => void;
   onDelete?: () => void;
   onFire?: () => void;
+  /** Mark done / reopen (this occurrence, for a series). */
+  onToggleComplete?: () => void;
   onClose: () => void;
 }
 
 export default function EventDialog({
-  event: ev, defaultStart, defaultDurationMin, calendars, defaultPath, onSave, onDelete, onFire, onClose,
+  event: ev, defaultStart, defaultDurationMin, calendars, defaultPath, onSave, onDelete, onFire, onToggleComplete, onClose,
 }: Props) {
   const { t } = useT();
   const remindOptions: [string, string][] = [
@@ -72,12 +79,20 @@ export default function EventDialog({
   const [status, setStatus] = useState<EventStatus>(ev?.status ?? "scheduled");
   const [agent, setAgent] = useState(ev?.assignee?.includes("agent") ?? false);
   const [user, setUser] = useState(ev?.assignee?.includes("user") ?? false);
+  // People and the (single) bot share one picker; entries are e-mails or "bot:<handle>".
+  const [assignees, setAssignees] = useState<string[]>([
+    ...(ev?.people ?? []),
+    ...(ev?.bot ? [`bot:${ev.bot}`] : []),
+  ]);
   const [remind, setRemind] = useState(ev?.remind_before_min != null ? String(ev.remind_before_min) : "");
   const [trigger, setTrigger] = useState<EventTrigger | "">((ev?.trigger as EventTrigger | null) ?? "");
   const [model, setModel] = useState(ev?.model ?? "");
   const [fireFrom, setFireFrom] = useState(ev?.fire_from ?? "");
   const [fireTo, setFireTo] = useState(ev?.fire_to ?? "");
   const [fireEvery, setFireEvery] = useState(ev?.fire_every_min ? String(ev.fire_every_min) : "");
+
+  // A bot assignee makes the event run by itself, so the run options apply even with no "agent" tick.
+  const runs = agent || assignees.some(isBotEntry);
 
   const occ = ev?.occurrence_start ? occurrenceDate(ev) : null;
   const valid = title.trim() !== "" && path !== "" && !Number.isNaN(new Date(start).getTime());
@@ -94,14 +109,16 @@ export default function EventDialog({
       start: allDay ? start.slice(0, 10) : toIsoUtc(new Date(start)),
       end: hasEnd ? (allDay ? end.slice(0, 10) : toIsoUtc(new Date(end))) : null,
       status,
-      trigger: agent ? trigger : "",
+      trigger: runs ? trigger : "",
       rrule: rrule.trim(),
       all_day: allDay,
-      fire_from: agent && allDay && fireFrom ? fireFrom : null,
-      fire_to: agent && allDay && fireTo ? fireTo : null,
-      fire_every_min: agent && allDay && everyNum > 0 ? everyNum : null,
-      model: agent && model.trim() ? model.trim() : null,
+      fire_from: runs && allDay && fireFrom ? fireFrom : null,
+      fire_to: runs && allDay && fireTo ? fireTo : null,
+      fire_every_min: runs && allDay && everyNum > 0 ? everyNum : null,
+      model: runs && model.trim() ? model.trim() : null,
       assignee: roles.length ? roles.join(",") : null,
+      people: assignees.filter((a) => !isBotEntry(a)),
+      bot: assignees.filter(isBotEntry).map(botHandle)[0] ?? null,
       // without "user" there is no alarm; with an empty "user" = at the start time
       remind_before_min: user ? remindNum : null,
     });
@@ -121,7 +138,12 @@ export default function EventDialog({
           {ev && onDelete && (
             <Button variant="destructive" onClick={onDelete} style={{ marginRight: "auto" }}>{t("calendar.action.delete")}</Button>
           )}
-          {ev && onFire && agent && (status === "scheduled" || status === "missed") && (
+          {ev && onToggleComplete && (
+            <Button variant="secondary" onClick={onToggleComplete}>
+              {(ev.completed ?? ev.status === "done") ? t("calendar.action.reopen") : t("calendar.action.complete")}
+            </Button>
+          )}
+          {ev && onFire && runs && (status === "scheduled" || status === "missed") && (
             <Button variant="secondary" onClick={onFire}>{t("calendar.form.fire")}</Button>
           )}
           <Button variant="ghost" onClick={onClose}>{t("calendar.action.cancel")}</Button>
@@ -169,6 +191,9 @@ export default function EventDialog({
             </select>
           </label>
         </div>
+        {ev?.completed_by && (ev.completed ?? ev.status === "done") && (
+          <p className="calx-hint">{t("calendar.form.completedBy", { who: ev.completed_by })}</p>
+        )}
         {ev && rrule && occ && (
           <p className="calx-hint">{t("calendar.form.seriesHint", { date: fmtDate(occ, { dateStyle: "short" }) })}</p>
         )}
@@ -188,13 +213,19 @@ export default function EventDialog({
           )}
         </fieldset>
 
+        <div className="calx-field">
+          <span>{t("calendar.form.assignees")}</span>
+          <AssigneePicker value={assignees} onChange={setAssignees} path={path} maxBots={1} label={t("calendar.form.assignees")} />
+          <small className="calx-hint">{t("calendar.form.assigneesHint")}</small>
+        </div>
+
         <fieldset className="calx-fieldset">
           <legend>{t("calendar.form.agent")}</legend>
           <label className="calx-check">
             <input type="checkbox" checked={agent} onChange={(e) => setAgent(e.target.checked)} />
             {t("calendar.form.runAgent")}
           </label>
-          {agent && (
+          {runs && (
             <>
               <div className="calx-row">
                 <label className="calx-field">

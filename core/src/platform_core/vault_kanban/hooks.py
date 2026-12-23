@@ -29,6 +29,18 @@ def set_lane_change_hook(fn: LaneChangeHook | None) -> None:
     _lane_change_hook = fn
 
 
+# Fired after a card gains a ``bot:<handle>`` assignee: the server makes that bot run the
+# card (regardless of the lane's prompt/automation). Separate slot from the lane-change one
+# so neither can displace the other. Kwargs: ``path``, ``card_id``, ``bot``.
+BotAssignHook = Callable[..., None]
+_bot_assign_hook: BotAssignHook | None = None
+
+
+def set_bot_assign_hook(fn: BotAssignHook | None) -> None:
+    global _bot_assign_hook
+    _bot_assign_hook = fn
+
+
 # Additional, independent observers of card events (created / moved / failed /
 # done). Separate from the single lane-change slot above, which the server owns
 # for lane auto-dispatch; listeners here must never be able to displace it.

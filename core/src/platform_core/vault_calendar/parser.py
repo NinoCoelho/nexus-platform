@@ -123,11 +123,19 @@ def parse(content: str) -> Calendar:
             event.assignee = "agent"
         if "people" in meta:
             event.people = [x.strip() for x in meta["people"].split(",") if x.strip()]
+        if "bot" in meta and meta["bot"].strip():
+            event.bot = meta["bot"].strip().lstrip("@")
+        if "bot-owner" in meta and meta["bot-owner"].strip():
+            event.bot_owner = meta["bot-owner"].strip().lower()
         if "remind-before" in meta:
             try:
                 event.remind_before_min = int(meta["remind-before"])
             except ValueError:
                 pass
+        if meta.get("completed-at"):
+            event.completed_at = meta["completed-at"].strip()
+            if meta.get("completed-by"):
+                event.completed_by = meta["completed-by"].strip().lower()
         if "completed" in meta:
             raw = meta["completed"] or ""
             event.completed_occurrences = [
@@ -188,12 +196,20 @@ def serialize(cal: Calendar) -> str:
             out.append(f"<!-- nx:assignee={event.assignee} -->")
         if event.people:
             out.append(f"<!-- nx:people={','.join(event.people)} -->")
+        if event.bot:
+            out.append(f"<!-- nx:bot={event.bot} -->")
+            if event.bot_owner:
+                out.append(f"<!-- nx:bot-owner={event.bot_owner} -->")
         if event.remind_before_min is not None:
             out.append(f"<!-- nx:remind-before={event.remind_before_min} -->")
         if event.completed_occurrences:
             out.append(
                 f"<!-- nx:completed={','.join(event.completed_occurrences)} -->"
             )
+        if event.completed_at:
+            out.append(f"<!-- nx:completed-at={event.completed_at} -->")
+            if event.completed_by:
+                out.append(f"<!-- nx:completed-by={event.completed_by} -->")
         body = (event.body or "").strip()
         if body:
             out.append("")

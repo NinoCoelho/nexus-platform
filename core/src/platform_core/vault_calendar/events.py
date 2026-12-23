@@ -7,6 +7,7 @@
 
 from __future__ import annotations
 
+import os
 import uuid
 from typing import Any
 
@@ -57,6 +58,19 @@ def _validate_fire_every(value: int | None) -> None:
         raise ValueError(f"fire_every_min must be 1..1440; got {value!r}")
 
 
+
+def _current_user_email() -> str | None:
+    return os.environ.get("NEXUS_USER_EMAIL", "").strip().lower() or None
+
+
+def _clean_bot(raw: Any) -> str | None:
+    """Normalise a bot handle (``@x``/``bot:x``/``x`` -> ``x``); empty clears."""
+    h = str(raw or "").strip()
+    if h.lower().startswith("bot:"):
+        h = h[4:]
+    h = h.strip().lstrip("@").lower()
+    return h or None
+
 @_shared.locked
 def add_event(
     path: str,
@@ -77,6 +91,7 @@ def add_event(
     remind_before_min: int | None = None,
     people: list[str] | None = None,
     grant_access: bool = False,
+    bot: str | None = None,
 ) -> Event:
     if status not in EVENT_STATUSES:
         raise ValueError(f"invalid status {status!r}; allowed: {sorted(EVENT_STATUSES)}")
@@ -87,6 +102,9 @@ def add_event(
     _validate_fire_every(fire_every_min)
     cal = read_calendar(path)
     refs = assignments.new_refs(people)
+    bot_handle = _clean_bot(bot)
+    if bot_handle:
+        assignments.check_bots([bot_handle])
     event_id = str(uuid.uuid4())
     assignments.check("calendar_event", path, event_id, title, refs, grant=grant_access)
     event = Event(
@@ -106,6 +124,8 @@ def add_event(
         assignee=(assignee.strip() if isinstance(assignee, str) and assignee.strip() else None),
         remind_before_min=remind_before_min,
         people=[p.strip().lower() for p in (people or []) if p and p.strip()],
+        bot=bot_handle,
+        bot_owner=_current_user_email() if bot_handle else None,
     )
     cal.events.append(event)
     write_calendar(path, cal)
@@ -202,6 +222,16 @@ def update_event(path: str, event_id: str, updates: dict[str, Any]) -> Event:
         added = assignments.new_refs(ev.people, before)
         assignments.check("calendar_event", path, ev.id, ev.title, added,
                           grant=bool(updates.get("grant_access")))
+    if "bot" in updates:
+        before_bot = ev.bot
+        new_bot = _clean_bot(updates["bot"])
+        if new_bot and new_bot != ev.bot:
+            assignments.check_bots([new_bot])
+        ev.bot = new_bot
+        if not new_bot:
+            ev.bot_owner = None
+        elif new_bot != before_bot:
+            ev.bot_owner = _current_user_email()
     if "remind_before_min" in updates:
         v = updates["remind_before_min"]
         if v is None or v == "":
@@ -211,6 +241,69 @@ def update_event(path: str, event_id: str, updates: dict[str, Any]) -> Event:
     write_calendar(path, cal)
     assignments.notify("calendar_event", path, ev.id, ev.title, added, due=ev.start,
                          grant=bool(updates.get("grant_access")))
+    return ev
+
+
+def _now_iso() -> str:
+    from datetime import datetime, timezone
+
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+@_shared.locked
+def complete_event(path: str, event_id: str, by: str | None = None,
+                   occurrence: str | None = None) -> Event:
+    """Mark an event completed by a person.
+
+    One-off events become ``status=done``. Recurring events need ``occurrence`` (the UTC ISO
+    start of the instance) and only that instance is recorded in ``completed_occurrences``,
+    so the other occurrences keep firing. ``completed_by/at`` hold the latest completion.
+    """
+    cal = read_calendar(path)
+    found = find_event(cal, event_id)
+    if found is None:
+        raise KeyError(f"event {event_id!r} not found")
+    ev, _ = found
+    if ev.rrule:
+        iso = (occurrence or "").strip()
+        if not iso:
+            raise ValueError("`occurrence` is required to complete a recurring event")
+        if iso in ev.completed_occurrences:
+            return ev
+        ev.completed_occurrences.append(iso)
+    else:
+        if ev.status == "done" and ev.completed_at:
+            return ev
+        ev.status = "done"
+    ev.completed_at = _now_iso()
+    ev.completed_by = (by or "").strip().lower() or None
+    write_calendar(path, cal)
+    assignments.notify_completion("calendar_event", path, ev.id, ev.title,
+                                  ev.people, by=by, due=ev.start)
+    return ev
+
+
+@_shared.locked
+def reopen_event(path: str, event_id: str, by: str | None = None,
+                 occurrence: str | None = None) -> Event:
+    """Undo :func:`complete_event` (one-off: back to ``scheduled``; recurring: that occurrence)."""
+    cal = read_calendar(path)
+    found = find_event(cal, event_id)
+    if found is None:
+        raise KeyError(f"event {event_id!r} not found")
+    ev, _ = found
+    if ev.rrule:
+        iso = (occurrence or "").strip()
+        if not iso:
+            raise ValueError("`occurrence` is required to reopen a recurring event")
+        ev.completed_occurrences = [x for x in ev.completed_occurrences if x != iso]
+        if not ev.completed_occurrences:
+            ev.completed_at = ev.completed_by = None
+    else:
+        if ev.status == "done":
+            ev.status = "scheduled"
+        ev.completed_at = ev.completed_by = None
+    write_calendar(path, cal)
     return ev
 
 

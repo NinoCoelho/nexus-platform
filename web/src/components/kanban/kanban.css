@@ -138,3 +138,24 @@
 .kbx-retry-menu button:hover:not(:disabled), .kbx-retry-menu button:focus-visible { background: var(--hover, rgba(127,127,127,.15)); }
 .kbx-retry-menu button:disabled { opacity: .5; cursor: default; }
 .kbx-retry-why { margin: 2px 6px 6px; font-size: 12px; color: var(--text-muted, #666); }
+
+/* comments */
+.kbx-hint { color: var(--text-secondary); font-size: var(--text-xs); }
+.kbx-comments { margin-top: var(--space-4); border-top: 1px solid var(--border); padding-top: var(--space-3); }
+.kbx-comments-title { margin: 0 0 var(--space-2); font-size: var(--text-sm); display: flex; gap: var(--space-2); align-items: center; }
+.kbx-comments-n { font-size: var(--text-xs); color: var(--text-secondary); }
+.kbx-comment-list { list-style: none; margin: 0 0 var(--space-3); padding: 0; display: flex; flex-direction: column; gap: var(--space-2); max-height: 260px; overflow: auto; }
+.kbx-comment { padding: var(--space-2) var(--space-3); border: 1px solid var(--border); border-radius: var(--radius-md); }
+.kbx-comment.is-bot { border-color: var(--accent); }
+.kbx-comment-head { display: flex; gap: var(--space-2); align-items: baseline; font-size: var(--text-xs); color: var(--text-secondary); }
+.kbx-comment-head strong { color: var(--text-primary); }
+.kbx-comment-del { margin-left: auto; border: 0; background: none; color: var(--text-secondary); cursor: pointer; font-size: 16px; line-height: 1; }
+.kbx-comment-del:hover { color: var(--danger); }
+.kbx-comment-text { margin: 4px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--text-sm); }
+.kbx-comment-form { display: flex; gap: var(--space-2); }
+.kbx-comment-form .input { flex: 1; }
+.kbx-ncomments { font-size: var(--text-xs); }
+
+/* completed cards + the "done lane" lane-dialog checkbox */
+.kbx-done-mark { color: var(--success, #2e9e5b); font-weight: 700; margin-right: 6px; }
+.kbx-check { display: flex; align-items: center; gap: 8px; font-size: 13px; }

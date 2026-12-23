@@ -45,11 +45,42 @@ def new_refs(after: Iterable[str] | None, before: Iterable[str] | None = ()) -> 
     return [r for r in user_refs(after) if r not in set(user_refs(before))]
 
 
+BOT_PREFIX = "bot:"
+
+
+def bot_refs(assignees: Iterable[str] | None) -> list[str]:
+    """Handles (lower-case, no ``@``) of the ``bot:<handle>`` entries, sorted and unique."""
+    out = {a.strip()[len(BOT_PREFIX):].strip().lstrip("@").lower()
+           for a in (assignees or []) if a.strip().lower().startswith(BOT_PREFIX)}
+    return sorted(h for h in out if h)
+
+
+def new_bot_refs(after: Iterable[str] | None, before: Iterable[str] | None = ()) -> list[str]:
+    prev = set(bot_refs(before))
+    return [h for h in bot_refs(after) if h not in prev]
+
+
+def bot_exists(handle: str) -> bool:
+    """True when a bot with this @handle exists in this worker (same source as ``GET /bots``)."""
+    from .home import sessions_db
+    from .server.project_store import ProjectStore
+
+    return ProjectStore(sessions_db()).get_by_handle(handle) is not None
+
+
+def check_bots(handles: list[str]) -> None:
+    """Raise :class:`AssignmentError` when a bot handle is unknown (runs BEFORE the write)."""
+    for h in handles:
+        if not bot_exists(h):
+            raise AssignmentError(f"bot @{h} não existe; escolha um bot da lista")
+
+
 def _call(kind: str, path: str, item_id: str, title: str, refs: list[str], *, dry_run: bool,
-          due: str | None = None, grant: bool = False) -> dict[str, Any]:
+          due: str | None = None, grant: bool = False, event: str = "assigned") -> dict[str, Any]:
     assert _hook is not None
     return _hook({"kind": kind, "path": path, "item_id": item_id, "title": title,
-                  "assignees": refs, "dry_run": dry_run, "due": due, "grant": grant})
+                  "assignees": refs, "dry_run": dry_run, "due": due, "grant": grant,
+                  "event": event})
 
 
 def check(kind: str, path: str, item_id: str, title: str, refs: list[str], *, grant: bool = False) -> None:
@@ -72,3 +103,21 @@ def notify(kind: str, path: str, item_id: str, title: str, refs: list[str], *, d
         _call(kind, path, item_id, title, refs, dry_run=False, due=due, grant=grant)
     except Exception:  # noqa: BLE001 — a failed notification must never break the write
         log.warning("assignments: notify failed (%s %s)", kind, item_id, exc_info=True)
+
+
+def notify_completion(kind: str, path: str, item_id: str, title: str,
+                      assignees: Iterable[str] | None, *, by: str | None = None,
+                      due: str | None = None) -> None:
+    """Tell the OTHER user-assignees that ``by`` completed the item (best-effort).
+
+    Free-text and bot assignees are ignored; the completer is excluded. The gateway does
+    not know who assigned the item (it is not recorded), so co-assignees are the audience.
+    """
+    me = (by or "").strip().lower()
+    refs = [r for r in user_refs(assignees) if r.lower() != me]
+    if not refs or _hook is None:
+        return
+    try:
+        _call(kind, path, item_id, title, refs, dry_run=False, due=due, event="completed")
+    except Exception:  # noqa: BLE001 — never break the write over a notification
+        log.warning("assignments: completion notify failed (%s %s)", kind, item_id, exc_info=True)

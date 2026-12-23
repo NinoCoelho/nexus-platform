@@ -369,6 +369,51 @@ async def test_manager_can_grant_on_assign_but_a_plain_editor_cannot(app) -> Non
         assert "grant_on_assign" in [a["action"] for a in p.store.list_shared_audit(fid)]
 
 
+async def _assignable(c, app, email, path, q=""):
+    r = await c.get("/api/shared-assignable", headers=_h(app, email), params={"path": path, "q": q})
+    assert r.status_code == 200
+    return r.json()
+
+
+async def test_assignable_lists_only_editors_of_the_folder(app) -> None:
+    async with _client(app) as c:
+        fid = await _create(c, app)
+        path = "Shared/Status Report/board.md"
+        await c.put(f"/api/shared-folders/{fid}/grants", headers=_h(app, "c@x.com"),
+                    json={"subject_type": "user", "subject_id": _uid(app, "g@x.com"), "role": "editor"})
+        r = await c.put(f"/api/shared-folders/{fid}/grants", headers=_h(app, "c@x.com"),
+                        json={"subject_type": "user", "subject_id": _uid(app, "z@x.com"), "role": "reader"})
+        assert r.status_code == 200  # z really is a member, just not an editor
+        got = await _assignable(c, app, "c@x.com", path)
+        assert got["shared"] is True
+        assert sorted(u["email"] for u in got["users"]) == ["c@x.com", "g@x.com"]  # reader z excluded
+        only_g = await _assignable(c, app, "c@x.com", path, q="G@")
+        assert [u["email"] for u in only_g["users"]] == ["g@x.com"]
+
+
+async def test_assignable_private_file_or_non_member_only_offers_self(app) -> None:
+    async with _client(app) as c:
+        await _create(c, app)
+        priv = await _assignable(c, app, "c@x.com", "notes/b.md")
+        assert [u["email"] for u in priv["users"]] == ["c@x.com"] and priv["shared"] is False
+        # z is not a member: no list of members leaks, same shape as a private file
+        out = await _assignable(c, app, "z@x.com", "Shared/Status Report/board.md")
+        assert [u["email"] for u in out["users"]] == ["z@x.com"] and out["shared"] is False
+
+
+async def test_assignable_agrees_with_assign_validation(app) -> None:
+    """Everything the picker offers must also pass the write-time check."""
+    async with _client(app) as c:
+        fid = await _create(c, app)
+        path = "Shared/Status Report/board.md"
+        await c.put(f"/api/shared-folders/{fid}/grants", headers=_h(app, "c@x.com"),
+                    json={"subject_type": "user", "subject_id": _uid(app, "g@x.com"), "role": "editor"})
+        hc = _as_worker(app, "c@x.com", "tok-c")
+        offered = [u["email"] for u in (await _assignable(c, app, "c@x.com", path))["users"]]
+        r = await _assign(c, hc, path, offered, dry=True)
+        assert all(x["status"] in ("ok", "self") for x in r["results"])
+
+
 # --- phase 4: skills shared at the source --------------------------------------
 
 
@@ -494,3 +539,28 @@ async def test_grants_come_with_human_labels(app) -> None:
         assert labels == {("user", "g@x.com"), ("group", "Ops"), ("*", "")}
         assert got["owner_email"] == "c@x.com"
         assert (await c.get("/api/shared-folders", headers=h)).json()[0]["owner_email"] == "c@x.com"
+
+
+async def test_completion_notifies_co_assignees_without_granting_or_blocking(app) -> None:
+    p = app.state.platform
+    async with _client(app) as c:
+        fid = await _create(c, app)
+        await c.put(f"/api/shared-folders/{fid}/grants", headers=_h(app, "c@x.com"),
+                    json={"subject_type": "user", "subject_id": _uid(app, "g@x.com"), "role": "editor"})
+        path = "Shared/Status Report/board.md"
+        hg = _as_worker(app, "g@x.com", "tok-g")
+        body = {"kind": "kanban_card", "path": path, "item_id": "k1", "title": "Close books",
+                "dry_run": False, "event": "completed"}
+        # g completes; co-assignees: c (owner) and z (no access, must be skipped silently)
+        r = (await c.post("/internal/shared/assign", headers=hg,
+                          json={**body, "assignees": ["c@x.com", "z@x.com", "g@x.com"]})).json()
+        assert r["ok"] is True
+        got = p.store.inbox_list(_uid(app, "c@x.com"))
+        assert [n["kind"] for n in got] == ["completion"]
+        assert got[0]["ref"]["path"] == path and "g@x.com completed a card" in got[0]["title"]
+        assert p.store.inbox_list(_uid(app, "z@x.com")) == []
+        assert p.store.inbox_list(_uid(app, "g@x.com")) == []  # the completer is never told
+        # an unknown event is rejected
+        bad = await c.post("/internal/shared/assign", headers=hg,
+                           json={**body, "assignees": ["c@x.com"], "event": "nope"})
+        assert bad.status_code == 422

@@ -282,8 +282,12 @@ async def _dispatch_impl(
     store: "SessionStore",
     event_id: str | None = None,
     occurrence_start: str | None = None,
+    bot: str | None = None,
 ) -> dict:
     """Shared implementation for /vault/dispatch and the dispatch_card tool.
+
+    ``bot`` (an @handle) makes that bot execute the run; it wins over the lane's bot. It is how a
+    card/event *assigned* to a bot runs regardless of lane automation.
 
     Either ``card_id`` or ``event_id`` may be provided (mutually exclusive).
     A bare path with neither acts as a generic vault dispatch (chat mode only).
@@ -360,6 +364,10 @@ async def _dispatch_impl(
         entity_kind = "event"
         is_fire_window_event = ev.has_fire_window
         lane_model = vault_calendar.effective_model(ev, cal)
+        lane_bot = (ev.bot or "").strip() or None
+
+    if bot and bot.strip().lstrip("@"):
+        lane_bot = bot.strip().lstrip("@")
 
     if mode == "background" and not (card_id or event_id):
         raise ValueError("background dispatch requires a card_id or event_id")

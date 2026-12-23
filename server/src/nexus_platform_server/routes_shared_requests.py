@@ -27,6 +27,7 @@ from .routes_shared import _ctx, _push
 
 router = APIRouter(prefix="/api/shared-access-requests")
 inbox_router = APIRouter(prefix="/api/inbox")
+assignable_router = APIRouter(prefix="/api/shared-assignable")
 internal_router = APIRouter(prefix="/internal/shared")
 
 MAX_PENDING_PER_USER = 20
@@ -152,6 +153,40 @@ def mark_read(payload: ReadPayload, request: Request) -> dict[str, Any]:
     return {"ok": True, "marked": platform.store.inbox_mark_read(str(user["id"]), payload.ids)}
 
 
+# --- assignee picker (who can be given a card / event in this file) ----------------
+
+ASSIGNABLE_LIMIT = 20
+
+
+@assignable_router.get("")
+def assignable(request: Request, path: str = "", q: str = "", limit: int = ASSIGNABLE_LIMIT) -> dict[str, Any]:
+    """People who can be assigned an item living at ``path``: the same rule ``_assess`` enforces
+    on write (active user with editor+ on the shared folder), so the picker never offers someone
+    the save would refuse. A private file (or a folder the caller cannot see) offers only the
+    caller; nothing about other members leaks to non-members."""
+    platform, user = _ctx(request)
+    store = platform.store
+    me = {"email": str(user["email"]), "display_name": str(user["email"]).split("@")[0], "role": "self"}
+    name = _shared_name(path[:500])
+    folder = store.find_shared_folder_by_name(name) if name else None
+    my_role = store.shared_role_for_user(folder, user) if folder else None
+    needle = q.strip().lower()[:64]
+    cap = max(1, min(int(limit), ASSIGNABLE_LIMIT))
+    out = [me] if not needle or needle in me["email"].lower() else []
+    if folder is not None and my_role is not None:
+        for u in store.list_users():
+            if len(out) >= cap:
+                break
+            if u.get("status") != "active" or str(u["id"]) == str(user["id"]):
+                continue
+            if needle and needle not in str(u["email"]).lower():
+                continue
+            role = store.shared_role_for_user(folder, u)
+            if role and SF.ROLE_RANK[role] >= SF.ROLE_RANK["editor"]:
+                out.append({"email": str(u["email"]), "display_name": str(u["email"]).split("@")[0], "role": role})
+    return {"users": out[:cap], "shared": folder is not None and my_role is not None}
+
+
 # --- worker (ephemeral instance token) ---------------------------------------
 
 
@@ -203,6 +238,9 @@ class AssignPayload(BaseModel):
     dry_run: bool = True
     due: str | None = None
     grant: bool = False
+    # "assigned" (default) or "completed": a completion only informs the other assignees,
+    # it never grants access nor blocks on a failing verdict.
+    event: str = Field(default="assigned", max_length=20)
 
 
 def _shared_name(path: str) -> str | None:
@@ -253,7 +291,22 @@ async def internal_assign(payload: AssignPayload, request: Request) -> Any:
     platform, user = got
     if payload.kind not in ("kanban_card", "calendar_event"):
         return JSONResponse({"ok": False, "error": "invalid kind"}, status_code=422)
+    if payload.event not in ("assigned", "completed"):
+        return JSONResponse({"ok": False, "error": "invalid event"}, status_code=422)
     results = _assess(platform, user, payload)
+    if payload.event == "completed":
+        label = "card" if payload.kind == "kanban_card" else "event"
+        for r in results:
+            if r["status"] != "ok":
+                continue
+            await notify(
+                platform, r["user_id"], kind="completion",
+                title=f"{user['email']} completed a {label}: {payload.title or payload.item_id}",
+                ref={"item_kind": payload.kind, "path": payload.path, "item_id": payload.item_id,
+                     "due": payload.due, "folder_id": r.get("folder_id")},
+                actor_id=str(user["id"]),
+            )
+        return {"ok": True, "dry_run": False, "results": results}
     if payload.dry_run or any(r["status"] not in ("ok", "self") for r in results):
         return {"ok": True, "dry_run": payload.dry_run, "results": results}
     folder = platform.store.get_shared_folder(next((r["folder_id"] for r in results if "folder_id" in r), ""))

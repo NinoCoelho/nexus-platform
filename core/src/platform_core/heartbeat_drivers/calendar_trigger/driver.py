@@ -101,7 +101,9 @@ class Driver(HeartbeatDriver):
 
                 # A shared calendar is visible to every member's worker: only the owner-less
                 # user alarms run everywhere; agent dispatch would fire once per member.
-                is_agent = ev.is_agent_assigned and not summary.path.startswith("Shared/")
+                is_agent = ev.is_agent_assigned and (
+                    not summary.path.startswith("Shared/") or _owns_bot_event(ev)
+                )
                 is_user = ev.has_user_alarm
 
                 if not is_agent and not is_user:
@@ -322,6 +324,14 @@ async def _handle_user_alarm(
         ))
 
     alarmed_events[ev.id] = due_iso
+
+
+def _owns_bot_event(ev) -> bool:
+    """In a shared calendar only the worker of whoever assigned the bot fires a bot event."""
+    import os
+
+    me = os.environ.get("NEXUS_USER_EMAIL", "").strip().lower()
+    return bool(ev.bot and me and (ev.bot_owner or "") == me)
 
 
 async def _dispatch_event(

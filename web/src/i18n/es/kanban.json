@@ -148,5 +148,22 @@
   "kanban.home.running": "en ejecución",
   "kanban.home.failed": "con error",
   "kanban.home.overdue": "vencidas",
-  "kanban.home.done": "hechas"
+  "kanban.home.done": "hechas",
+  "kanban.assignee.placeholder": "Buscar persona o bot…",
+  "kanban.assignee.none": "Nadie disponible. Solo aparecen personas con acceso de editor a este archivo y tus bots.",
+  "kanban.assignee.bot": "bot",
+  "kanban.assignee.person": "persona",
+  "kanban.assignee.remove": "Quitar {name}",
+  "kanban.assignee.botHint": "Un bot asignado ejecuta la tarjeta en cuanto se asigna.",
+  "kanban.comments.title": "Comentarios",
+  "kanban.comments.empty": "Aún no hay comentarios.",
+  "kanban.comments.placeholder": "Escribe un comentario…",
+  "kanban.comments.send": "Comentar",
+  "kanban.comments.delete": "Eliminar comentario",
+  "kanban.comments.count": "{n} comentarios",
+  "kanban.dialog.doneLane": "Columna de completadas",
+  "kanban.dialog.doneLaneHelp": "Las tarjetas que entran en esta columna quedan completadas (se registra quién y cuándo); al salir, se reabren.",
+  "kanban.card.complete": "Completar",
+  "kanban.card.reopen": "Reabrir",
+  "kanban.card.completedBy": "Completada por {who}"
 }

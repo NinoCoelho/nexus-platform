@@ -19,8 +19,9 @@ export type InboxItem = {
 };
 
 /** i18n key suffix for an inbox kind; unknown kinds fall back to a generic label. */
-export function inboxKindKey(kind: string): "request" | "decision" | "assignment" | "skill" | "other" {
+export function inboxKindKey(kind: string): "request" | "decision" | "assignment" | "completion" | "skill" | "other" {
   switch (kind) {
+    case "completion": return "completion";
     case "shared_access_request": return "request";
     case "shared_access_decision": return "decision";
     case "assignment": return "assignment";
@@ -36,7 +37,7 @@ export function inboxTarget(item: InboxItem): { tab: "folders" | "skills" | "non
   if (k === "skill") return { tab: "skills" };
   if (k === "decision") return { tab: "folders" };
   const path = typeof item.ref.path === "string" ? item.ref.path : "";
-  if (k === "assignment" && path) return { tab: "none", vaultPath: path };
+  if ((k === "assignment" || k === "completion") && path) return { tab: "none", vaultPath: path };
   return { tab: "none" };
 }
 
@@ -114,3 +115,93 @@ export function sharedWithSummary(names: string[], max = 3): { shown: string[]; 
 /** Pending requests first (newest decision needed), already-decided after. */
 export const pendingFirst = <T extends { status: string }>(rows: T[]): T[] =>
   [...rows].sort((a, b) => Number(b.status === "pending") - Number(a.status === "pending"));
+
+
+// --- overview (pending work, board indicators, activity) ---------------------------
+
+/** One thing waiting on the signed-in person: a card or a calendar event. */
+export type PendingItem = {
+  key: string; kind: "card" | "event"; title: string; origin: string; due: string | null;
+  path: string; id: string;
+  /** Card: lane it sits in. Event: UTC start of this occurrence (recurring). */
+  laneId?: string; occurrence?: string;
+};
+
+type CardHitLike = { path: string; board_title: string; lane_id: string; card_id: string; title: string; due?: string | null };
+type EventLike = { path?: string; calendar_title?: string; id: string; title: string; start: string; occurrence_start?: string };
+
+/** Date part ("YYYY-MM-DD") of an ISO date/instant, or null. */
+export const dayOf = (iso: string | null | undefined): string | null => (iso && /^\d{4}-\d{2}-\d{2}/.test(iso) ? iso.slice(0, 10) : null);
+
+/** Cards + events merged, soonest due first, undated last (stable within ties). */
+export function pendingItems(cards: CardHitLike[], events: EventLike[]): PendingItem[] {
+  const rows: PendingItem[] = [
+    ...cards.map((c): PendingItem => ({
+      key: `c:${c.path}:${c.card_id}`, kind: "card", title: c.title, origin: c.board_title,
+      due: dayOf(c.due), path: c.path, id: c.card_id, laneId: c.lane_id,
+    })),
+    ...events.filter((e) => e.path).map((e): PendingItem => ({
+      key: `e:${e.path}:${e.id}:${e.occurrence_start ?? ""}`, kind: "event", title: e.title,
+      origin: e.calendar_title ?? "", due: dayOf(e.occurrence_start ?? e.start), path: e.path as string,
+      id: e.id, occurrence: e.occurrence_start,
+    })),
+  ];
+  return rows
+    .map((r, i) => ({ r, i }))
+    .sort((a, b) => {
+      if (a.r.due === b.r.due) return a.i - b.i;
+      if (a.r.due === null) return 1;
+      if (b.r.due === null) return -1;
+      return a.r.due < b.r.due ? -1 : 1;
+    })
+    .map((x) => x.r);
+}
+
+export const isOverdue = (due: string | null, today: string): boolean => !!due && due < today;
+
+/** First `n` rows plus how many were left out (for "see all (+k)"). */
+export function limitRows<T>(rows: T[], n: number): { shown: T[]; hidden: number } {
+  return { shown: rows.slice(0, n), hidden: Math.max(0, rows.length - n) };
+}
+
+type BoardLike = {
+  path: string; title: string;
+  stats?: { total: number; done: number; overdue: number; lanes: { id?: string; title: string; count: number; color?: string | null; done?: boolean }[] };
+};
+
+export type BoardRow = {
+  path: string; title: string; total: number; done: number; overdue: number; pct: number;
+  lanes: { id?: string; title: string; count: number; color?: string | null; done: boolean }[];
+};
+
+/** Boards with at least one card, busiest first; `pct` is the completed share (0-100). */
+export function boardRows(boards: BoardLike[]): BoardRow[] {
+  return boards
+    .filter((b) => b.stats && b.stats.total > 0)
+    .map((b): BoardRow => {
+      const st = b.stats!;
+      return {
+        path: b.path, title: b.title, total: st.total, done: st.done, overdue: st.overdue,
+        pct: Math.round((st.done / st.total) * 100),
+        lanes: st.lanes.map((l) => ({ ...l, done: !!l.done })),
+      };
+    })
+    .sort((a, b) => b.total - a.total || a.title.localeCompare(b.title));
+}
+
+export type Kpis = { pending: number; overdue: number; cards: number; events: number; completedCards: number; totalCards: number };
+
+/** Headline numbers: what is on my plate, what is late, and how the boards I can see are doing. */
+export function overviewKpis(pending: PendingItem[], boards: BoardRow[], today: string): Kpis {
+  return {
+    pending: pending.length,
+    overdue: pending.filter((p) => isOverdue(p.due, today)).length,
+    cards: pending.filter((p) => p.kind === "card").length,
+    events: pending.filter((p) => p.kind === "event").length,
+    completedCards: boards.reduce((n, b) => n + b.done, 0),
+    totalCards: boards.reduce((n, b) => n + b.total, 0),
+  };
+}
+
+/** Activity = everything in the inbox except access requests (decided in their own block). */
+export const activityFeed = (items: InboxItem[]): InboxItem[] => items.filter((i) => inboxKindKey(i.kind) !== "request");

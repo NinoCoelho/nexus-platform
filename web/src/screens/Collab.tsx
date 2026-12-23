@@ -3,7 +3,7 @@
 // See LICENSE for details.
 // Commercial use requires a separate license.
 
-// Collaboration: inbox (what needs a decision + activity), shared folders and who can use them,
+// Collaboration: overview (decisions, my pending work, board indicators, activity), shared folders and who can use them,
 // and skills shared at the source. The panes live in components/collab/.
 
 import { useCallback, useEffect, useState } from "react";
@@ -59,7 +59,7 @@ export default function Collab({ onOpenInVault, onUnread, me = "" }: {
         ]}
       >
         {tab === "inbox" && (
-          <InboxPane items={inbox} guard={guard} reload={loadInbox} goTab={setTab} onOpenInVault={onOpenInVault} />
+          <InboxPane items={inbox} guard={guard} reload={loadInbox} goTab={setTab} onOpenInVault={onOpenInVault} me={me} />
         )}
         {tab === "folders" && <FoldersPane guard={guard} onOpenInVault={onOpenInVault} me={me} />}
         {tab === "skills" && <SkillsPane guard={guard} />}

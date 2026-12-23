@@ -105,5 +105,10 @@
   "calendar.repeat.year_one": "ano",
   "calendar.repeat.year_other": "anos",
   "calendar.repeat.describe_one": "A cada {unit}",
-  "calendar.repeat.describe_other": "A cada {n} {unit}"
+  "calendar.repeat.describe_other": "A cada {n} {unit}",
+  "calendar.form.assignees": "Responsáveis",
+  "calendar.form.assigneesHint": "Pessoas com acesso ao calendário ou um dos seus bots. O bot executa o evento no horário.",
+  "calendar.action.complete": "Concluir",
+  "calendar.action.reopen": "Reabrir",
+  "calendar.form.completedBy": "Concluído por {who}"
 }
