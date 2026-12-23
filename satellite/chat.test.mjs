@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { applyEvent, beginTurn, classifyError, newChat, queueTurn } from "./src/chat.ts";
-import { route, botLabel, pickTrigger, botMatches, applyPick, fileInsert } from "./src/route.ts";
+import { route, botLabel, pickTrigger, botMatches, applyPick, fileInsert, cmdMatches, parseCommand } from "./src/route.ts";
 
 const fmtErr = (d) => `ERR:${d}`;
 const fmtNote = (k, d) => `${k}:${d.name ?? d.handle ?? ""}`;
@@ -124,4 +124,15 @@ test("a message sent while a turn runs waits as a chip, then gets its own turn",
   ev(c, "delta", { text: "A2" });
   ev(c, "end");
   assert.deepEqual(c.msgs.map((m) => m.text), ["first", "A1", "second", "A2"]);
+});
+
+test("/ command autocomplete and /clear parsing", () => {
+  assert.deepEqual(pickTrigger("/"), { kind: "cmd", query: "", start: 0 });
+  assert.deepEqual(pickTrigger("/cl"), { kind: "cmd", query: "cl", start: 0 });
+  assert.equal(pickTrigger("veja /cl"), null); // only at the start
+  assert.equal(pickTrigger("/home/x"), null); // a path is not a command
+  assert.deepEqual(cmdMatches("ze").map((c) => c.name), ["clear"]);
+  assert.equal(cmdMatches("x").length, 0);
+  for (const t of ["/clear", " /zerar ", "/NEW", "/limpar"]) assert.equal(parseCommand(t), "clear");
+  for (const t of ["/clearx", "oi /clear", "/clear now", "clear"]) assert.equal(parseCommand(t), null);
 });

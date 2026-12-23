@@ -31,10 +31,12 @@ export function route(bots: readonly Bot[], text: string): Routed | null {
   return null;
 }
 
-export interface Trigger { kind: "bot" | "file"; query: string; start: number }
+export interface Trigger { kind: "bot" | "file" | "cmd"; query: string; start: number }
 
 /** `@name` / `#file` (or `#"path with spaces`) right before the caret — same grammar as the web composer. */
 export function pickTrigger(before: string): Trigger | null {
+  const c = /^\/([\p{L}-]*)$/u.exec(before);
+  if (c) return { kind: "cmd", query: c[1].toLowerCase(), start: 0 };
   const h = /(^|\s)#("[^"\n]*|[^\s#"]*)$/.exec(before);
   if (h) return { kind: "file", query: h[2].replace(/^"/, "").toLowerCase(), start: before.length - h[2].length - 1 };
   const m = /(^|\s)@([\p{L}\p{N}_.\-]*)$/u.exec(before);
@@ -56,6 +58,22 @@ export const fileInsert = (path: string): string => (/\s/.test(path) ? `#"${path
 export function applyPick(text: string, caret: number, trig: Trigger, insert: string): { text: string; caret: number } {
   const next = text.slice(0, trig.start) + insert + " " + text.slice(caret);
   return { text: next, caret: trig.start + insert.length + 1 };
+}
+
+/** Chat commands typed as `/name` (alone in the message). Mirrors public/route.js. */
+export const COMMANDS = [{ name: "clear", aliases: ["new", "zerar", "limpar", "reset"] }] as const;
+
+export function cmdMatches(query: string): (typeof COMMANDS)[number][] {
+  const q = query.toLowerCase();
+  return COMMANDS.filter((c) => c.name.startsWith(q) || c.aliases.some((a) => a.startsWith(q)));
+}
+
+/** The command a whole message is (`/clear`, `/zerar`, …), or null. */
+export function parseCommand(text: string): "clear" | null {
+  const m = /^\/([\p{L}-]+)$/u.exec((text || "").trim());
+  if (!m) return null;
+  const n = m[1].toLowerCase();
+  return COMMANDS.some((c) => c.name === n || (c.aliases as readonly string[]).includes(n)) ? "clear" : null;
 }
 
 export const botLabel = (r: Routed): string => `${r.bot.kind === "coordinator" ? "★ " : ""}@${r.bot.handle}`;

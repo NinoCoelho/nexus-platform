@@ -13,11 +13,16 @@
     border-radius:14px;padding:10px 14px;box-shadow:0 12px 40px rgba(0,0,0,.45),0 0 0 1px rgba(255,255,255,.12);cursor:text}
   #spot input{width:100%;background:transparent;border:0;outline:0;color:#fff;font:500 18px -apple-system,Segoe UI,sans-serif}
   #spot input::placeholder{color:rgba(255,255,255,.5)}
+  #list{display:none;margin-top:8px;max-height:220px;overflow:auto;border-top:1px solid rgba(255,255,255,.12);padding-top:6px}
+  .row{display:flex;justify-content:space-between;gap:12px;padding:6px 8px;border-radius:7px;color:#fff;font:500 13px -apple-system,Segoe UI,sans-serif;cursor:pointer}
+  .row span{color:rgba(255,255,255,.55);font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .row.on,.row:hover{background:rgba(91,140,255,.35)}
+  .row.none{cursor:default;color:rgba(255,255,255,.55)}
   #spot small{display:block;margin-top:4px;color:rgba(255,255,255,.6);font:500 11px -apple-system,Segoe UI,sans-serif;min-height:14px}
 </style></head>
 <body>
 <div id="box"></div><div id="tag"></div><div id="hint"></div>
-<div id="spot"><input id="q" autocomplete="off" spellcheck="false"><small id="to"></small></div>
+<div id="spot"><input id="q" autocomplete="off" spellcheck="false"><small id="to"></small><div id="list" role="listbox"></div></div>
 <script src="route.js"></script>
 <script>
   const inv = window.__TAURI_INTERNALS__.invoke;
@@ -45,13 +50,73 @@
     qin.focus();
     inv("pointchat_bots").then((b) => { bots = b; showTo(); }).catch(() => {});
     spot.addEventListener("mousedown", (e) => e.stopPropagation());
-    qin.addEventListener("input", showTo);
+    qin.addEventListener("input", () => { showTo(); updateList(); });
     qin.addEventListener("keydown", (e) => {
-      if (e.key !== "Enter" || e.isComposing) return;
+      if (e.isComposing) return;
+      if (items.length) {
+        const mv = (d) => { e.preventDefault(); act = (act + d + items.length) % items.length; drawList(); };
+        if (e.key === "ArrowDown") return mv(1);
+        if (e.key === "ArrowUp") return mv(-1);
+        if (e.key === "Enter" || e.key === "Tab") { e.preventDefault(); e.stopPropagation(); return choose(act); }
+      }
+      if (e.key === "Escape" && items.length) { e.stopPropagation(); items = []; drawList(); return; }
+      if (e.key !== "Enter") return;
       e.preventDefault();
+      // `/clear`: reset the quick chat's context right here, nothing to point at
+      if (R.isClear(qin.value)) { inv("pointchat_new_quick").catch(() => {}); inv("pick_cancel"); return; }
       // Enter = point at what is under the pointer right now and send
       if (over && pos) { const [x, y] = unit(pos.clientX, pos.clientY); inv("pick_select", { x, y, depth, draft: qin.value, submit: !!qin.value.trim() }); }
     });
+  }
+  // `@bot`, `#file` and `/command` autocomplete (same grammar as the chat tab).
+  const R = window.NexusRoute, list = document.getElementById("list");
+  let items = [], act = 0, trig = null, fileTimer;
+  const noHit = pt ? "Nada encontrado" : "Nothing found";
+  const clearHint = pt ? "Zera o contexto e começa uma nova conversa" : "Reset the context and start a new conversation";
+  function drawList() {
+    list.style.display = items.length || trig?.kind === "file" ? "block" : "none";
+    list.replaceChildren(...(items.length ? items : [{ none: true, label: noHit, sub: "" }]).map((it, i) => {
+      const row = document.createElement("div");
+      row.className = "row" + (it.none ? " none" : i === act ? " on" : "");
+      const b = document.createElement("b"); b.textContent = it.label;
+      const sp = document.createElement("span"); sp.textContent = it.sub;
+      row.append(b, sp);
+      if (!it.none) row.addEventListener("mousedown", (e) => { e.preventDefault(); e.stopPropagation(); choose(i); });
+      return row;
+    }));
+  }
+  function updateList() {
+    clearTimeout(fileTimer);
+    trig = R.trigger(qin.value.slice(0, qin.selectionStart ?? qin.value.length));
+    act = 0;
+    if (!trig) { items = []; return drawList(); }
+    if (trig.kind === "cmd") {
+      items = "clear".startsWith(trig.query) || R.CLEAR.some((a) => a.startsWith(trig.query)) ? [{ label: "/clear", sub: clearHint, insert: "/clear" }] : [];
+      return drawList();
+    }
+    if (trig.kind === "bot") {
+      items = R.botMatches(bots, trig.query).map((b) => ({ label: R.label({ bot: b }), sub: b.name, insert: "@" + b.handle }));
+      return drawList();
+    }
+    const mine = trig;
+    items = [];
+    fileTimer = setTimeout(() => {
+      inv("pointchat_files", { query: mine.query }).catch(() => []).then((paths) => {
+        if (trig !== mine) return; // the text moved on
+        items = (paths || []).map((p) => ({ label: p.split("/").pop() || p, sub: p, insert: R.fileInsert(p) }));
+        drawList();
+      });
+    }, 120);
+    drawList();
+  }
+  function choose(i) {
+    const it = items[i];
+    if (!it || !trig) return;
+    const v = qin.value, caret = qin.selectionStart ?? v.length;
+    qin.value = v.slice(0, trig.start) + it.insert + " " + v.slice(caret);
+    const pos2 = trig.start + it.insert.length + 1;
+    qin.setSelectionRange(pos2, pos2);
+    items = []; trig = null; drawList(); showTo(); qin.focus();
   }
   function showTo() {
     const r = window.NexusRoute.route(bots, qin.value);
