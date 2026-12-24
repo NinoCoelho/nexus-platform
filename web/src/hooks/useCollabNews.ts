@@ -31,6 +31,9 @@ const readSeen = (): DueSeen => {
   }
 };
 
+const sameItems = (a: InboxItem[], b: InboxItem[]): boolean =>
+  a.length === b.length && a.every((x, i) => x.id === b[i].id && x.read_at === b[i].read_at);
+
 export function useCollabNews(signedIn: boolean, me: string, open: () => void) {
   const [items, setItems] = useState<InboxItem[]>([]);
   const [unread, setUnread] = useState(0);
@@ -42,7 +45,8 @@ export function useCollabNews(signedIn: boolean, me: string, open: () => void) {
   const poll = useCallback(() => {
     api<{ items: InboxItem[]; unread: number }>("GET", "/api/inbox?limit=20")
       .then((r) => {
-        setItems(r.items);
+        // Same answer, same array: the shell must not re-render every poll for nothing.
+        setItems((cur) => (sameItems(cur, r.items) ? cur : r.items));
         setUnread(r.unread);
         // The first answer only sets the mark: what piled up while away is not announced.
         const fresh = last.current === null ? [] : freshItems(r.items, last.current);
@@ -63,10 +67,11 @@ export function useCollabNews(signedIn: boolean, me: string, open: () => void) {
     const today = localDay();
     const res = dueReminders(pendingItems(cards, events, today), today, readSeen(), Date.now());
     localStorage.setItem(DUE_KEY, JSON.stringify(res.seen));
-    setDue(res.all.map((r) => ({
+    const lines = res.all.map((r) => ({
       key: r.key, at: r.at, title: r.title,
       label: t(r.late ? "collab.news.overdue" : "collab.news.dueToday"),
-    })));
+    }));
+    setDue((cur) => (JSON.stringify(cur) === JSON.stringify(lines) ? cur : lines));
     if (res.fresh.length) {
       notify(t("collab.news.due", { n: res.fresh.length }), res.fresh.map((r) => r.title).join(", "), () => openRef.current());
     }

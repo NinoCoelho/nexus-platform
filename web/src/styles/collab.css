@@ -132,6 +132,7 @@
 .co-icon-spacer { display: inline-block; width: 40px; flex-shrink: 0; }
 
 .co-filters { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-bottom: var(--space-2); }
+.co-filters .input { width: auto; flex: 1 1 220px; }
 .co-day { margin: var(--space-3) 0 var(--space-1); font-size: 11px; font-weight: 600; text-transform: uppercase; color: var(--text-muted); }
 .co-history > summary { cursor: pointer; font-weight: 600; font-size: var(--text-sm); margin-bottom: var(--space-2); }
 .co-team { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-2); }

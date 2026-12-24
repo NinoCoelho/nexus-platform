@@ -1686,6 +1686,19 @@ Chat window behaviour (satellite): the Chat tab uses icon buttons inside the mes
 - Autocomplete in the chat box AND in the Spotlight field: `@` lists bots, `#` searches vault files, `/` lists commands. `/clear` (aliases `/new`, `/zerar`, `/limpar`, `/reset`; must be the whole message) resets the context of the quick chat: stops a running answer and the next message opens a fresh thread, same as the "New conversation" button. It does not clear a bot's thread (use the web chat for that).
 Keywords: quick chat, chat rápido, satellite-quick, strategy:economy, suggestions, sugestões, mention, menção, autocomplete, point and chat, point, apontar, apontar e conversar, spotlight, hotkey, atalho, screenshot, captura de tela, accessibility, acessibilidade, vision, visão, @bot, master, coordinator, satellite popover, bandeja, tray icon, surface satellite, dock, minimized chat, maximize chat, queued message, resizable window, chat minimizado, maximizar chat, fila de mensagens, /clear, zerar contexto, limpar contexto, reset context, slash command, comando, autocompletar
 
+## collaboration screen: activity, notifications, mentions, team view, folder history
+
+The web screen Collaboration has the tabs Overview, Team, Shared folders and Shared skills.
+- Overview: access requests waiting for a decision, the user's pending cards and events, board counts and Activity. Activity is grouped by day, filtered by type (assignment, comment, completion, access decision, folder access, shared skill), searchable, paged ("Load more"), and each row can be marked read/unread and opens the card, folder or skill it is about. An item that was removed or is no longer accessible says so.
+- Who is notified: assignment and completion of cards/events; a card comment (assignees, earlier commenters and anyone mentioned as `@email@company.com`, only people who can read the shared folder, never the author; private files notify nobody); folder access granted, changed or removed (user or group; "Everyone" grants do not notify); a skill shared with a user or group ("Everyone" does not notify); access requests and their decision.
+- Where notices show: the Collaboration badge, the header bell and browser notifications (Settings > Notifications, only when the tab is not focused). The web checks every 30 s and when the tab gets focus. Cards/events due today or overdue are announced once a day, only while the app is open (there is no background reminder or e-mail).
+- Team tab: per person, open and overdue cards and cards finished in the last 7 days, over the boards this user can see; counts are marked partial above 500 cards. "Automatic runs" lists what the user's own bots ran on their own.
+- Folder history: in Shared folders, managers see who got access, lost it, asked and decided (append-only).
+- API: `GET /api/inbox` (`limit` up to 200, `before_id`, `kind` comma list, `q`, `unread`), `POST /api/inbox/read`, `POST /api/inbox/unread`, `GET /api/shared-folders/{id}/audit`.
+- "Why was I not notified?": the action was your own, the file is not in a shared folder, you have no access to it, the mention lacked the full e-mail, or the access came through "Everyone". Browser popups also need permission and an unfocused tab.
+
+Keywords: collaboration, activity, inbox, notifications, bell, mention, comment, team view, workload, overdue, folder history, audit, colaboração, atividade, avisos, notificação, sino, menção, comentário, equipe, atrasados, histórico da pasta
+
 ## shared folders Shared/<name> vault folders shared between users and groups
 
 A shared folder is a vault folder that several users work in together (notes, data tables, kanban boards, calendars, apps are all plain vault files, so they work inside it). It shows up in each member's vault as `Shared/<name>/...`, next to their private folders; everything outside `Shared/` stays private to the user.
