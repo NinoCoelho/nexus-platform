@@ -48,7 +48,10 @@ You can reuse the login app or create a dedicated one (**single tenant**).
    - **Pack `tasks`**: `Tasks.Read`, `Tasks.ReadWrite` (writing). **Pack `people`**: `People.Read`, `User.ReadBasic.All`, `Calendars.Read.Shared`. **Pack `meetings`**: `OnlineMeetings.Read`, `OnlineMeetingTranscript.Read.All` (**tenant-admin consent**). **Pack `mailbox`**: `MailboxSettings.Read`, `MailboxSettings.ReadWrite` (writing).
    - **Pack `lists`** (optional): write scope `Sites.ReadWrite.All` (SharePoint Lists create/update; reading lists needs nothing new).
    - **Pack `teams`** (optional, Admin → Microsoft 365 → Features): `Chat.Read`, `ChannelMessage.Read.All`,
-     `Team.ReadBasic.All`, `Channel.ReadBasic.All`; with writing also `ChatMessage.Send`, `ChannelMessage.Send`.
+     `Team.ReadBasic.All`, `Channel.ReadBasic.All`; with writing also `ChatMessage.Send`, `ChannelMessage.Send`,
+     `Chat.Create` (opens a 1:1 chat for `send_direct`). **Upgrading with this pack already on:** add `Chat.Create` to the
+     app registration (and grant it, if your tenant blocks user consent) BEFORE updating, or new sign-ins may fail; existing
+     connections keep working, but `send_direct` answers `write_not_granted` until the user reconnects.
      `ChannelMessage.Read.All` **requires tenant-admin consent**: grant it BEFORE enabling the pack, otherwise
      every user's sign-in fails. Enabling a pack changes the requested scopes, so users must *Reconnect*.
 4. Grant admin consent (or let users consent, if your tenant allows it).
@@ -73,7 +76,7 @@ redirect_uri, allow_write, max_attachment_mb, packs = ["teams", "lists", "tasks"
 | `m365_tasks` (pack `tasks`) | `todo_lists`, `todo_tasks`, `plans`, `plan_tasks` | `todo_create`, `todo_update`, `plan_create`, `plan_complete` |
 | `m365_people` (pack `people`) | `find` (name → e-mail), `search` (mail + files) | — |
 | `m365_meetings` (pack `meetings`) | `list` (online meetings), `transcript` (paged text) | — |
-| `m365_teams` (pack `teams`) | `chats`, `messages`, `teams`, `channels`, `channel_messages` | `send_chat`, `send_channel` (plain text ≤ 28k chars) |
+| `m365_teams` (pack `teams`) | `chats`, `messages`, `teams`, `channels`, `channel_messages` | `send_chat`, `send_direct` (`to` = one e-mail in the organization; opens the 1:1 chat if needed; no guests/external), `send_channel` (plain text ≤ 28k chars) |
 | `m365_calendar` | `list` (start/end, timezone), `get` | `create` (attendees get invitations; `online_meeting` adds a Teams link), `update`, `delete` (attendees notified), `respond` (accept/decline/tentative; organizer notified); pack `people`: `find_times`, `free_busy` (no titles) |
 | `m365_sharepoint` | `search`, `list` (sites → libraries → items; `drive_id="me"` = personal OneDrive), `read` (pdf/docx/xlsx/pptx/md/txt/csv → text), `info`, `permissions`, `versions`; pack `lists`: `lists`, `list_items` (OData `filter`), `list_item` | `upload` (text ≤ 25 MB, session above 4 MB; never overwrites unless `overwrite`), `mkdir`, `rename`, `move`, `copy` (never overwrite), `delete` (recycle bin only), `share_link` (view/edit; organization scope by default, `anonymous` flagged in the card); pack `lists`: `item_create`, `item_update` |
 | `m365_excel` | `sheets`, `read` (range ≤ 2000 cells) | `write` (card shows current → new; formulas refused), `add_rows` (Excel table) |
@@ -138,7 +141,7 @@ before users hit it. Enabling is blocked until config, secret and redirect are O
 - [ ] Revoke the app for the user in Microsoft → next call answers `not_connected`.
 - [ ] Enable writing, reconnect; `draft`, then `send` to yourself with the card; decline once.
 - [ ] Folders: `folders` lists the tree; `search` with `folder=trash` and a custom folder id; `attachment` reads a PDF; `forward` shows the original in the card.
-- [ ] Teams: grant admin consent, enable the pack, reconnect; `chats`/`messages`/`channel_messages` return data; `send_chat` to yourself (card shows members), decline once; `pack_disabled` before enabling.
+- [ ] Teams: grant admin consent, enable the pack, reconnect; `chats`/`messages`/`channel_messages` return data; `send_chat` to yourself (card shows members), decline once; `send_direct` to a colleague with no chat yet, then again (same chat is reused); `pack_disabled` before enabling.
 - [ ] `cal_create` with an attendee sends an invite; `cal_delete` shows the event first.
 - [ ] SharePoint: `mkdir`/`rename`/`move`/`copy` refuse existing names; `delete` lands in the recycle bin; `share_link` default is organization-only, `anonymous` shows the warning card; a >4 MB `upload` succeeds via session; `drive_id=me` lists OneDrive.
 - [ ] Lists (enable pack `lists`, reconnect): `list_items` with a `filter`; `item_update` card shows before → after. Excel: `read`, then `write` and `add_rows` on a test workbook (not verified: Graph workbook sessions on large files).

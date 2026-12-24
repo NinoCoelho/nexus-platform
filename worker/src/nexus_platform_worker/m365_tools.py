@@ -49,6 +49,7 @@ ACTIONS: dict[str, dict[str, str]] = {
         "chats": "teams_chats", "messages": "teams_chat_messages", "teams": "teams_list",
         "channels": "teams_channels", "channel_messages": "teams_channel_messages",
         "send_chat": "teams_chat_send", "send_channel": "teams_channel_send",
+        "send_direct": "teams_direct_send",
     },
     "m365_calendar": {
         "list": "cal_list", "get": "cal_get", "create": "cal_create",
@@ -101,8 +102,9 @@ DESCRIPTIONS = {
         "Microsoft Teams DO USUÁRIO. Leitura: action=chats (chats 1:1/grupo recentes, com membros), "
         "action=messages (`chat_id`, `limit`), action=teams (equipes do usuário), action=channels "
         "(`team_id`), action=channel_messages (`team_id`, `channel_id`, `limit`). Escrita (o usuário aprova "
-        "CADA mensagem num card): action=send_chat (`chat_id`, `body`), action=send_channel (`team_id`, "
-        "`channel_id`, `body`); texto puro. Só responda/poste quando o usuário pedir. " + _NOTE
+        "CADA mensagem num card): action=send_chat (`chat_id`, `body`), action=send_direct (`to` = UM e-mail da "
+        "organização, `body`; mensagem 1:1 que abre o chat se ainda não existir — use quando não houver "
+        "`chat_id`), action=send_channel (`team_id`, `channel_id`, `body`); texto puro. Só responda/poste quando o usuário pedir. " + _NOTE
     ),
     "m365_tasks": (
         "Tarefas DO USUÁRIO (recurso `tasks` do admin). Microsoft To Do: todo_lists; todo_tasks (`list_id`, "
@@ -186,6 +188,7 @@ PROPS: dict[str, dict[str, Any]] = {
     "m365_teams": {
         "chat_id": {"type": "string"}, "team_id": {"type": "string"}, "channel_id": {"type": "string"},
         "limit": {"type": "integer"}, "body": {"type": "string"},
+        "to": {"type": "string", "description": "send_direct: e-mail de login do destinatário"},
     },
     "m365_calendar": {
         "start": {"type": "string"}, "end": {"type": "string"}, "timezone": {"type": "string"},
@@ -354,6 +357,13 @@ def approval_prompt(op: str, a: dict[str, Any], current: dict[str, Any] | None =
             f"Participantes: {_list(chat.get('members'))}"
             + (f"\nTópico: {_clip(chat.get('topic'), 120)}" if chat.get("topic") else "")
             + f"\n\n{_clip(a.get('body'), 800)}"
+        )
+    if op == "teams_direct_send":
+        return (
+            "ENVIAR mensagem no Teams (chat 1:1)\n"
+            f"Para: {_list(a.get('to'))}\n"
+            "Se ainda não houver conversa com essa pessoa, ela será criada."
+            f"\n\n{_clip(a.get('body'), 800)}"
         )
     if op == "teams_channel_send":
         ch = (current or {}).get("channel") or {}

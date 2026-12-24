@@ -28,6 +28,7 @@ class FakeGraph:
         self.att_name, self.att_size = "contract.txt", 24
         self.chunks: list[str] = []
         self.batched: list[tuple[str, str, Any]] = []
+        self.chat_status = 201
 
     def _batch(self, request: httpx.Request) -> httpx.Response:
         import json as _j
@@ -68,6 +69,9 @@ class FakeGraph:
                 if "taken.md" in path and "fail" in request.content.decode():
                     return httpx.Response(409, json={})
                 return httpx.Response(200, json={"uploadUrl": "https://upload.sp/s1"})
+            if path == "/v1.0/chats":
+                body = {"id": "19:a_b@unq.gbl.spaces"} if self.chat_status == 201 else {"error": {"message": "SECRET-INTERNALS"}}
+                return httpx.Response(self.chat_status, json=body)
             if path.endswith("/createLink"):
                 j = __import__("json").loads(request.content)
                 return httpx.Response(201, json={"link": {"webUrl": "https://sp/share", **j}})
@@ -186,6 +190,8 @@ class FakeGraph:
                 "id": "AAA=", "subject": "Hello", "from": {"emailAddress": {"name": "Bob", "address": "b@x.com"}},
                 "receivedDateTime": "2026-01-01T00:00:00Z", "bodyPreview": "p", "isRead": True,
                 "hasAttachments": False, "webLink": "https://o/1"}]})
+        if path == "/v1.0/me":
+            return httpx.Response(200, json={"id": "ME-ID", "userPrincipalName": "me@x.com", "mail": "Me.Alias@x.com"})
         if path == "/v1.0/me/chats":
             return httpx.Response(200, json={"value": [{
                 "id": "C1", "topic": None, "chatType": "oneOnOne", "lastUpdatedDateTime": "2026-01-01T00:00:00Z",
@@ -473,7 +479,7 @@ async def test_sharepoint_upload_never_overwrites_by_default(tmp_path: Path) -> 
         assert huge.status_code == 413 and len(graph.writes) == n
 
 
-TEAMS_GRANT = ALL_SCOPES + " Chat.Read ChatMessage.Send ChannelMessage.Send"
+TEAMS_GRANT = ALL_SCOPES + " Chat.Read ChatMessage.Send ChannelMessage.Send Chat.Create"
 
 
 async def test_mail_folders_any_folder_attachment_and_forward(tmp_path: Path) -> None:
@@ -569,6 +575,56 @@ async def test_teams_sends(tmp_path: Path) -> None:
         assert len(graph.writes) == n
 
 
+async def test_teams_direct_opens_the_chat_and_sends(tmp_path: Path) -> None:
+    import json as _j
+
+    app, graph, _, _ = await _env(tmp_path, allow_write=True, grant=TEAMS_GRANT, packs=["teams"])
+    url = "/internal/m365/teams_direct_send"
+    async with client(app) as c:
+        r = await c.post(url, headers=_w(), json={"to": "bob#1@x.com", "body": " oi "})
+        assert r.status_code == 200 and r.json()["sent"] is True
+        assert r.json()["chat_id"] == "19:a_b@unq.gbl.spaces"
+        (m1, p1, b1), (m2, p2, b2) = graph.writes
+        assert (m1, p1, m2, p2) == ("POST", "/chats", "POST", "/chats/19:a_b@unq.gbl.spaces/messages")
+        chat = _j.loads(b1)
+        assert chat["chatType"] == "oneOnOne" and [m["roles"] for m in chat["members"]] == [["owner"]] * 2
+        assert [m["user@odata.bind"] for m in chat["members"]] == [
+            f"{GRAPH}/users('ME-ID')", f"{GRAPH}/users('bob%231@x.com')"]
+        assert _j.loads(b2) == {"body": {"contentType": "text", "content": "oi"}}
+        graph.writes.clear()
+        for bad in ({"body": "x"}, {"to": "nope", "body": "x"}, {"to": "a'b@x.com", "body": "x"},
+                    {"to": ["a@x.com", "b@x.com"], "body": "x"}, {"to": "bob@x.com"},
+                    {"to": "bob@x.com", "body": "x" * 28_001},
+                    {"to": "ME@x.com", "body": "x"}, {"to": "me.alias@x.com", "body": "x"}):
+            assert (await c.post(url, headers=_w(), json=bad)).status_code in (400, 413)
+        assert graph.writes == []  # nothing is created for an invalid request
+        for status in (400, 403, 404):
+            graph.writes.clear()
+            graph.chat_status = status
+            r = await c.post(url, headers=_w(), json={"to": "ghost@x.com", "body": "x"})
+            assert r.status_code == status and "SECRET" not in r.text
+            assert ("recipient not found" in r.json()["error"]) is (status != 403)
+            assert [w[1] for w in graph.writes] == ["/chats"]  # no chat -> no message
+
+
+async def test_teams_direct_gates(tmp_path: Path) -> None:
+    old_grant = TEAMS_GRANT.replace(" Chat.Create", "")  # connected before Chat.Create existed
+    app, graph, master, _ = await _env(tmp_path, grant=old_grant)
+    body = {"to": "bob@x.com", "body": "x"}
+    for change, code in (({}, "pack_disabled"), ({"packs": ["teams"]}, "write_disabled"),
+                         ({"allow_write": True}, "write_not_granted")):
+        if change:
+            async with client(app, master) as m:
+                await m.put("/admin/m365", json=change)
+        async with client(app) as c:
+            r = await c.post("/internal/m365/teams_direct_send", headers=_w(), json=body)
+            assert r.status_code == 403 and r.json()["code"] == code
+    async with client(app) as c:  # the older sends keep working without reconnecting
+        r = await c.post("/internal/m365/teams_chat_send", headers=_w(), json={"chat_id": "C1", "body": "x"})
+        assert r.status_code == 200
+    assert [w[1] for w in graph.writes] == ["/chats/C1/messages"]
+
+
 async def test_teams_write_needs_scope_and_allow_write(tmp_path: Path) -> None:
     app, graph, master, _ = await _env(tmp_path, grant=ALL_SCOPES, packs=["teams"])  # allow_write off
     async with client(app) as c:
@@ -587,7 +643,7 @@ def test_every_write_op_has_a_scope_and_the_gate_set_matches() -> None:
 
     assert set(WRITE_OPS) == set(WRITE_SCOPES) == {
         "mail_draft", "mail_send", "mail_forward", "cal_create", "cal_update", "cal_delete",
-        "sp_upload", "teams_chat_send", "teams_channel_send",
+        "sp_upload", "teams_chat_send", "teams_channel_send", "teams_direct_send",
         "sp_mkdir", "sp_rename", "sp_move", "sp_copy", "sp_delete", "sp_share_link",
         "list_item_create", "list_item_update", "xl_range_write", "xl_table_add",
         "mail_mark_read", "mail_flag", "mail_categorize", "mail_move", "mail_delete", "mailbox_auto_reply_set",

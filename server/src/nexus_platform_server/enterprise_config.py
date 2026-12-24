@@ -182,7 +182,7 @@ class M365Config:
         # * ChannelMessage.Read.All needs admin consent
         "teams": (
             ("Chat.Read", "ChannelMessage.Read.All", "Team.ReadBasic.All", "Channel.ReadBasic.All"),
-            ("ChatMessage.Send", "ChannelMessage.Send"),
+            ("ChatMessage.Send", "ChannelMessage.Send", "Chat.Create"),
         ),
         # SharePoint Lists: reading needs no new scope (Sites.Read.All is already requested)
         "lists": ((), ("Sites.ReadWrite.All",)),
