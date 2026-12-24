@@ -13,6 +13,7 @@ redirect is uncacheable, and the exact shape of a failed exchange.
 
 from __future__ import annotations
 
+import time
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
@@ -123,3 +124,125 @@ async def test_exchange_for_an_account_disabled_after_the_callback_is_403_and_bu
     again = await exchange(app, cb)
     assert again.status_code == 401
     assert again.json()["detail"] == "oidc exchange failed: handoff"
+
+
+# --- iOS app: ASWebAuthenticationSession return + device token -------------------
+
+
+async def _mobile_sso(app, idp, **claims):
+    async with client(app) as c:
+        r = await c.get("/auth/oidc/login", params={"client": "ios"})
+        assert r.status_code == 302, r.text
+        q = {k: v[0] for k, v in parse_qs(urlparse(r.headers["location"]).query).items()}
+        code = f"code-{len(idp.codes)}"
+        idp.codes[code] = {
+            "challenge": q["code_challenge"],
+            "id_token": idp.id_token(q["nonce"], **claims),
+        }
+        return await c.get("/auth/oidc/callback", params={"code": code, "state": q["state"]})
+
+
+async def test_mobile_login_returns_to_the_app_scheme_and_exchange_issues_a_device(
+    tmp_path: Path,
+) -> None:
+    app, idp, directory, _ = await _enabled(tmp_path)
+    directory.users["oid-user-1"] = {"enabled": True, "groups": []}
+    cb = await _mobile_sso(app, idp)
+    assert cb.status_code == 302
+    loc = cb.headers["location"]
+    assert loc.startswith("nexusplatform-mobile://oidc?code=")
+    assert cb.headers["cache-control"] == "no-store"
+    code = parse_qs(urlparse(loc).query)["code"][0]
+    async with client(app) as c:
+        r = await c.post(
+            "/auth/oidc/mobile-exchange",
+            json={"code": code, "name": "iPhone do Nino", "client_version": "1.0"},
+        )
+        assert r.status_code == 200, r.text
+        body = r.json()
+        assert body["device_token"] and body["token"] and body["user"]["email"]
+        # the device token renews the session like a QR-paired one
+        again = await c.post("/mobile/device-token", json={"device_token": body["device_token"]})
+        assert again.status_code == 200
+        # the handoff is single use
+        reuse = await c.post("/auth/oidc/mobile-exchange", json={"code": code})
+        assert reuse.status_code == 401
+        assert reuse.json()["detail"] == "oidc exchange failed: handoff"
+
+
+async def test_mobile_idp_denial_returns_to_the_app_with_an_error(tmp_path: Path) -> None:
+    app, _, _, _ = await _enabled(tmp_path)
+    async with client(app) as c:
+        login = await c.get("/auth/oidc/login", params={"client": "ios"})
+        state = parse_qs(urlparse(login.headers["location"]).query)["state"][0]
+        r = await c.get("/auth/oidc/callback", params={"error": "access_denied", "state": state})
+    assert r.headers["location"] == "nexusplatform-mobile://oidc?error=idp_denied"
+
+
+async def test_web_login_still_returns_to_the_web(tmp_path: Path) -> None:
+    app, idp, directory, _ = await _enabled(tmp_path)
+    directory.users["oid-user-1"] = {"enabled": True, "groups": []}
+    cb = await sso(app, idp)
+    assert cb.headers["location"].startswith("/?oidc_code=")
+
+
+# --- step-up before pairing a device (accounts without a usable password) --------
+
+
+async def _reauth(app, idp, token: str, **claims):
+    async with client(app, token) as c:
+        begin = await c.post("/ext/reauth/oidc")
+        assert begin.status_code == 200, begin.text
+        q = {k: v[0] for k, v in parse_qs(urlparse(begin.json()["url"]).query).items()}
+        assert q["prompt"] == "login"
+        flow = begin.json()["flow_id"]
+        assert (await c.post(f"/ext/reauth/oidc/{flow}")).json() == {"status": "pending"}
+    code = f"code-{len(idp.codes)}"
+    idp.codes[code] = {"challenge": q["code_challenge"], "id_token": idp.id_token(q["nonce"], **claims)}
+    async with client(app) as c:
+        cb = await c.get("/auth/oidc/callback", params={"code": code, "state": q["state"]})
+    assert cb.status_code == 200
+    async with client(app, token) as c:
+        return await c.post(f"/ext/reauth/oidc/{flow}")
+
+
+async def _sso_token(app, idp, directory) -> str:
+    directory.users["oid-user-1"] = {"enabled": True, "groups": []}
+    return (await exchange(app, await sso(app, idp))).json()["token"]
+
+
+async def test_entra_reauth_issues_a_pairing_ticket(tmp_path: Path) -> None:
+    app, idp, directory, _ = await _enabled(tmp_path)
+    token = await _sso_token(app, idp, directory)
+    async with client(app, token) as c:
+        assert (await c.get("/ext/reauth/methods")).json()["oidc"] is True
+    r = await _reauth(app, idp, token, auth_time=int(time.time()))
+    assert r.status_code == 200, r.text
+    async with client(app, token) as c:
+        pair = await c.post("/mobile/pair-code", json={"ticket": r.json()["ticket"]})
+    assert pair.status_code == 200, pair.text
+
+
+@pytest.mark.parametrize(
+    ("claims", "error"),
+    [
+        ({"auth_time": None}, "reauth_no_auth_time"),
+        ({"auth_time": int(time.time()) - 3600}, "reauth_not_fresh"),
+        ({"auth_time": int(time.time()), "oid": "oid-someone-else"}, "reauth_identity_mismatch"),
+    ],
+)
+async def test_entra_reauth_refuses_without_a_fresh_sign_in_of_the_same_person(
+    tmp_path: Path, claims: dict, error: str
+) -> None:
+    app, idp, directory, _ = await _enabled(tmp_path)
+    token = await _sso_token(app, idp, directory)
+    r = await _reauth(app, idp, token, **claims)
+    assert r.status_code == 403
+    assert r.json()["detail"] == f"reauthentication failed: {error}"
+
+
+async def test_entra_reauth_needs_a_linked_identity(tmp_path: Path) -> None:
+    app, _, _, master = await _enabled(tmp_path)
+    async with client(app, master) as c:
+        assert (await c.get("/ext/reauth/methods")).json()["oidc"] is False
+        assert (await c.post("/ext/reauth/oidc")).status_code == 400

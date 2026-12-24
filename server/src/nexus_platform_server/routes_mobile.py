@@ -96,9 +96,17 @@ def mobile_pair(payload: PairPayload, request: Request) -> dict[str, Any]:
     user = platform.store.get_user(str(row["user_id"]))
     if not user or user["status"] != "active":
         raise ApiProblem(400, "invalid pairing code", code="pair_code_invalid")
+    return issue_device(request, user, payload.name, payload.client_version)
+
+
+def issue_device(
+    request: Request, user: dict[str, Any], name: str | None, client_version: str | None
+) -> dict[str, Any]:
+    """Registers an iOS device for `user` and returns what `/mobile/pair` returns."""
+    platform = request.app.state.platform
     device_id = f"dev-{secrets.token_hex(5)}"
     device_token = gen_token(32)
-    name = (payload.name or "iPhone").strip()[:60] or "iPhone"
+    name = (name or "iPhone").strip()[:60] or "iPhone"
     platform.store.create_device(
         device_id=device_id,
         user_id=str(user["id"]),
@@ -107,7 +115,7 @@ def mobile_pair(payload: PairPayload, request: Request) -> dict[str, Any]:
         token_hash=sha256_hex(device_token),
         expires_at=None,
     )
-    platform.store.touch_device(device_id, ext._clean_version(payload.client_version))
+    platform.store.touch_device(device_id, ext._clean_version(client_version))
     session = platform.auth._issue_session(user, request.headers.get("user-agent", ""))
     return {
         "device_id": device_id,

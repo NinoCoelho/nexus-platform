@@ -35,7 +35,6 @@ final class PairingLinkTests: XCTestCase {
 final class PairingStoreTests: XCTestCase {
     override func setUp() {
         Keychain.service = "br.com.opex.nexus-platform.tests"
-        for a in ["session-token", "session-password", "device-token"] { Keychain.delete(account: a) }
     }
 
     private func defaults() -> UserDefaults {
@@ -82,8 +81,9 @@ final class PairingStoreTests: XCTestCase {
         XCTAssertTrue(store.isSignedIn)
         XCTAssertTrue(store.isPaired)
         XCTAssertEqual(store.currentToken, "jwt-1")
-        XCTAssertEqual(Keychain.getString(account: "device-token"), "dev-secret")
-        XCTAssertNil(Keychain.getString(account: "session-password"))
+        let id = try XCTUnwrap(store.profile?.id)
+        XCTAssertEqual(Keychain.getString(account: ServerStore.account(.device, id)), "dev-secret")
+        XCTAssertNil(Keychain.getString(account: ServerStore.account(.password, id)))
         XCTAssertEqual(store.profile?.email, "a@b.c")
         // The code goes in the pairing request body, along with the device name.
         let sent = StubProtocol.requests.first { $0.url?.path == "/mobile/pair" }
@@ -133,11 +133,12 @@ final class PairingStoreTests: XCTestCase {
         }
         let store = ServerStore(defaults: defaults(), auth: auth(), urlProtocols: [StubProtocol.self])
         try await store.pair(scanned: qr, deviceName: "x")
+        let id = try XCTUnwrap(store.profile?.id)
         _ = try? await store.client!.bots()
         try await Task.sleep(nanoseconds: 100_000_000)
         XCTAssertTrue(store.sessionExpired)
         XCTAssertFalse(store.isPaired)
-        XCTAssertNil(Keychain.getString(account: "device-token"))
+        XCTAssertNil(Keychain.getString(account: ServerStore.account(.device, id)))
     }
 
     @MainActor
@@ -162,9 +163,10 @@ final class PairingStoreTests: XCTestCase {
         StubProtocol.reset { req in req.url?.path == "/mobile/pair" ? self.pairReply() : .json("{\"ok\":true}") }
         let store = ServerStore(defaults: defaults(), auth: auth(), urlProtocols: [StubProtocol.self])
         try await store.pair(scanned: qr, deviceName: "x")
+        let id = try XCTUnwrap(store.profile?.id)
         await store.signOut()
         XCTAssertTrue(StubProtocol.requests.contains { $0.url?.path == "/mobile/unpair" })
-        XCTAssertNil(Keychain.getString(account: "device-token"))
+        XCTAssertNil(Keychain.getString(account: ServerStore.account(.device, id)))
         XCTAssertNil(store.profile)
     }
 }

@@ -61,6 +61,9 @@ def pkce_challenge(verifier: str) -> str:
     return _b64url(hashlib.sha256(verifier.encode("ascii")).digest())
 
 
+REAUTH_SKEW_S = 60  # tolerated clock drift between Entra and the gateway
+
+
 class OidcService:
     def __init__(self, ent: "Enterprise") -> None:
         self._ent = ent
@@ -120,14 +123,16 @@ class OidcService:
     def redirect_uri(self, cfg: OidcConfig, base_url: str) -> str:
         return cfg.redirect_uri or f"{base_url.rstrip('/')}/auth/oidc/callback"
 
-    async def begin(self, base_url: str) -> str:
+    async def begin(
+        self, base_url: str, client: str = "", extra: dict[str, str] | None = None
+    ) -> str:
         cfg = self._ent.oidc_config()
         if not cfg.ready:
             raise OidcError("not_enabled", "OIDC desligado", 404)
         meta = await self._metadata(cfg)
         state, nonce, verifier = (secrets.token_urlsafe(24), secrets.token_urlsafe(24), secrets.token_urlsafe(48))
         redirect = self.redirect_uri(cfg, base_url)
-        self._ent.estore.put_state(state, nonce, verifier, redirect)
+        self._ent.estore.put_state(state, nonce, verifier, redirect, client)
         query = urlencode(
             {
                 "client_id": cfg.client_id,
@@ -139,12 +144,42 @@ class OidcService:
                 "nonce": nonce,
                 "code_challenge": pkce_challenge(verifier),
                 "code_challenge_method": "S256",
+                **(extra or {}),
             }
         )
         return f"{meta['authorization_endpoint']}?{query}"
 
     async def complete(self, code: str, state: str, user_agent: str) -> str:
         """Callback → handoff code (single use). Raises OidcError."""
+        cfg, claims = await self._redeem(code, state)
+        identity = await self._identity_from_claims(cfg, claims)
+        user_id = self._resolve_user(cfg, identity)
+        self.sync_user_groups(user_id, identity["groups"])
+        return self._ent.estore.new_handoff(user_id, user_agent)
+
+    async def confirm_identity(self, code: str, state: str, user_id: str, since: float) -> None:
+        """Step-up of an ALREADY logged-in user: same Entra identity, signed in after `since`.
+
+        No session, provisioning or group sync. `prompt=login` can be stripped from the URL by
+        whoever holds the browser, so only the signed `auth_time` proves a fresh sign-in.
+        """
+        _, claims = await self._redeem(code, state)
+        linked = self._ent.estore.get_identity(user_id)
+        oid = str(claims.get("oid") or claims.get("sub")).lower()
+        if (
+            not linked
+            or str(linked["oid"]).lower() != oid
+            or str(linked["tid"]).lower() != str(claims.get("tid") or "").lower()
+        ):
+            raise OidcError("reauth_identity_mismatch", "signed in with another account", 403)
+        auth_time = claims.get("auth_time")
+        if not isinstance(auth_time, (int, float)):
+            raise OidcError("reauth_no_auth_time", "auth_time claim missing", 403)
+        if auth_time < since - REAUTH_SKEW_S:
+            raise OidcError("reauth_not_fresh", "no fresh sign-in", 403)
+
+    async def _redeem(self, code: str, state: str) -> tuple[OidcConfig, dict[str, Any]]:
+        """Consumes the state, exchanges the code and validates the ID token."""
         cfg = self._ent.oidc_config()
         if not cfg.ready:
             raise OidcError("not_enabled", "OIDC desligado", 404)
@@ -175,11 +210,7 @@ class OidcService:
         id_token = str(resp.json().get("id_token") or "")
         if not id_token:
             raise OidcError("token_invalid", "id_token missing")
-        claims = await self.validate_id_token(cfg, meta, id_token, saved["nonce"])
-        identity = await self._identity_from_claims(cfg, claims)
-        user_id = self._resolve_user(cfg, identity)
-        self.sync_user_groups(user_id, identity["groups"])
-        return self._ent.estore.new_handoff(user_id, user_agent)
+        return cfg, await self.validate_id_token(cfg, meta, id_token, saved["nonce"])
 
     async def validate_id_token(
         self, cfg: OidcConfig, meta: dict[str, Any], token: str, nonce: str
@@ -314,12 +345,16 @@ class OidcService:
             ent.estore.set_user_role(user_id, "user")  # only demotes what OIDC granted
             ent.estore.set_role_managed(user_id, False)
 
-    def exchange(self, code: str, user_agent: str) -> dict[str, Any]:
+    def consume_user(self, code: str) -> tuple[dict[str, Any], dict[str, Any]]:
+        """Single-use handoff → (active user, handoff row). Raises OidcError."""
         row = self._ent.estore.consume_handoff(code)
         if row is None:
             raise OidcError("handoff", "code invalid, expired or already used", 401)
         user = self._ent.store.get_user(str(row["user_id"]))
         if not user or user["status"] != "active":
             raise OidcError("disabled", "conta desativada", 403)
-        return self._ent.auth._issue_session(user, user_agent or str(row.get("user_agent") or ""))
+        return user, row
 
+    def exchange(self, code: str, user_agent: str) -> dict[str, Any]:
+        user, row = self.consume_user(code)
+        return self._ent.auth._issue_session(user, user_agent or str(row.get("user_agent") or ""))

@@ -11,19 +11,22 @@ struct SettingsView: View {
     @Environment(ServerStore.self) private var servers
     @State private var pushEnabled = false
     @State private var confirmSignOut = false
+    @State private var showAddServer = false
+    @State private var removing: ServerProfile?
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         NavigationStack {
             List {
                 accountSection
+                serversSection
                 serverSection
                 pushSection
                 aboutSection
                 Section {
                     Button("Sair desta conta", role: .destructive) { confirmSignOut = true }
                 } footer: {
-                    Text("Revoga a sessão no servidor e apaga o token e a senha deste aparelho.")
+                    Text("Revoga a sessão do servidor ativo e apaga o token e a senha dele neste aparelho. Os outros servidores continuam conectados.")
                 }
             }
             .scrollContentBackground(.hidden)
@@ -33,6 +36,13 @@ struct SettingsView: View {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Fechar") { dismiss() }
                 }
+            }
+            .sheet(isPresented: $showAddServer) { LoginView(adding: true) }
+            .confirmationDialog("Remover este servidor?", isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }), titleVisibility: .visible, presenting: removing) { p in
+                Button("Remover \(p.name)", role: .destructive) { Task { await servers.signOut(p.id) } }
+                Button("Cancelar", role: .cancel) {}
+            } message: { p in
+                Text("\(p.email) sai deste aparelho e a sessão é revogada no servidor.")
             }
             .confirmationDialog("Sair desta conta?", isPresented: $confirmSignOut, titleVisibility: .visible) {
                 Button("Sair", role: .destructive) { Task { await servers.signOut() } }
@@ -50,6 +60,36 @@ struct SettingsView: View {
                 Text(servers.isPaired || servers.rememberPassword ? L10n.tr("Renovada automaticamente") : L10n.tr("Expira e pede login"))
                     .foregroundStyle(Theme.subtleText)
             }
+        }
+        .listRowBackground(Theme.panel)
+    }
+
+    private var serversSection: some View {
+        Section {
+            ForEach(servers.profiles) { p in
+                Button {
+                    Task { await servers.switchTo(p.id) }
+                } label: {
+                    HStack {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(p.name).foregroundStyle(Theme.ink)
+                            Text(p.email).font(.footnote).foregroundStyle(Theme.subtleText)
+                        }
+                        Spacer()
+                        if p.id == servers.activeID {
+                            Image(systemName: "checkmark").foregroundStyle(Theme.accent)
+                        }
+                    }
+                }
+                .swipeActions {
+                    Button("Remover", role: .destructive) { removing = p }
+                }
+            }
+            Button { showAddServer = true } label: { Label("Adicionar servidor…", systemImage: "plus") }
+        } header: {
+            Text("Servidores")
+        } footer: {
+            Text("Toque para trocar de servidor. Deslize para remover.")
         }
         .listRowBackground(Theme.panel)
     }
