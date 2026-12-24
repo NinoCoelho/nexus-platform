@@ -166,5 +166,19 @@
   "collab.news.many": "{n} avisos novos",
   "collab.news.due": "{n} itens vencendo",
   "collab.news.overdue": "Atrasado",
-  "collab.news.dueToday": "Vence hoje"
+  "collab.news.dueToday": "Vence hoje",
+  "collab.tab.team": "Equipe",
+  "collab.team.title": "Trabalho da equipe",
+  "collab.team.hint": "Cards dos quadros que você vê. Concluídos = últimos 7 dias.",
+  "collab.team.partial": "Só os primeiros {n} cards foram contados; os números são parciais.",
+  "collab.team.emptyTitle": "Nenhum card ainda",
+  "collab.team.emptyText": "Cards abertos ou concluídos há pouco aparecem aqui.",
+  "collab.team.unassigned": "Sem responsável",
+  "collab.team.open": "{n} abertos",
+  "collab.team.overdue": "{n} atrasados",
+  "collab.team.done": "{n} concluídos",
+  "collab.team.openTitle": "Abertos",
+  "collab.team.doneTitle": "Concluídos",
+  "collab.team.runs": "Execuções automáticas",
+  "collab.team.runsHint": "O que seus bots executaram sozinhos."
 }

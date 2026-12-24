@@ -193,14 +193,14 @@ async def vault_kanban_boards() -> dict:
 @router.post("/vault/kanban/query")
 async def vault_kanban_query(body: dict) -> dict:
     """Cross-board card search. Body keys (all optional):
-    text, label, assignee, priority, status, due_before, due_after, lane, completed (bool), limit.
+    text, label, assignee, priority, status, due_before, due_after, lane, completed (bool), completed_after (ISO UTC), limit.
     """
     from ... import vault_kanban
     kwargs = {
         k: body[k]
         for k in (
             "text", "label", "assignee", "priority", "status",
-            "due_before", "due_after", "lane",
+            "due_before", "due_after", "lane", "completed_after",
         )
         if k in body and body[k] not in (None, "")
     }

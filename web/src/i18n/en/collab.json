@@ -166,5 +166,19 @@
   "collab.news.many": "{n} new notices",
   "collab.news.due": "{n} items due",
   "collab.news.overdue": "Overdue",
-  "collab.news.dueToday": "Due today"
+  "collab.news.dueToday": "Due today",
+  "collab.tab.team": "Team",
+  "collab.team.title": "Team work",
+  "collab.team.hint": "Cards on the boards you can see. Done = last 7 days.",
+  "collab.team.partial": "Only the first {n} cards were counted; the numbers are partial.",
+  "collab.team.emptyTitle": "No cards yet",
+  "collab.team.emptyText": "Open or recently finished cards show up here.",
+  "collab.team.unassigned": "Unassigned",
+  "collab.team.open": "{n} open",
+  "collab.team.overdue": "{n} overdue",
+  "collab.team.done": "{n} done",
+  "collab.team.openTitle": "Open",
+  "collab.team.doneTitle": "Done",
+  "collab.team.runs": "Automatic runs",
+  "collab.team.runsHint": "What your bots ran on their own."
 }

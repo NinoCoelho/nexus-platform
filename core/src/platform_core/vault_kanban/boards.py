@@ -132,6 +132,7 @@ def query_boards(
     due_after: str | None = None,
     lane: str | None = None,
     completed: bool | None = None,
+    completed_after: str | None = None,
     limit: int = 100,
 ) -> list[dict[str, Any]]:
     """Search every kanban board in the vault for cards matching the criteria.
@@ -166,6 +167,8 @@ def query_boards(
                 if status and card.status != status:
                     continue
                 if completed is not None and card.completed != completed:
+                    continue
+                if completed_after and (not card.completed_at or card.completed_at < completed_after):
                     continue
                 if priority and card.priority != priority:
                     continue
