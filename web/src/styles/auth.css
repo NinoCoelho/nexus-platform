@@ -96,3 +96,14 @@
 @media (prefers-reduced-motion: reduce) {
   .auth-wrap .auth-card { animation: none; }
 }
+
+.auth-wrap .auth-sso-btn { display: flex; align-items: center; justify-content: center; gap: var(--space-3); }
+.auth-ms-badge {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 24px; height: 24px; border-radius: 4px; background: #fff;
+}
+.auth-link {
+  align-self: center; background: none; border: 0; padding: var(--space-1) var(--space-2);
+  font: inherit; font-size: var(--text-sm); color: var(--text-secondary); cursor: pointer;
+}
+.auth-link:hover, .auth-link:focus-visible { color: var(--text); text-decoration: underline; }

@@ -9,6 +9,7 @@ import { api, setToken } from "../api";
 import type { Me } from "../types";
 import { Button } from "../components/Button";
 import { Input } from "../components/Input";
+import { Dialog } from "../components/ui";
 import { errorMessage, t, useT } from "../i18n";
 import type { I18nKey } from "../i18n";
 
@@ -116,53 +117,86 @@ function takeOidcError(): string {
   return t(OIDC_ERRORS[code] ?? "auth.oidc.unknown");
 }
 
-function Login({ onAuthed }: { onAuthed: (token: string) => void }) {
+function MicrosoftLogo() {
+  return (
+    <svg className="auth-ms-logo" width="18" height="18" viewBox="0 0 21 21" aria-hidden="true">
+      <rect x="1" y="1" width="9" height="9" fill="#F25022" />
+      <rect x="11" y="1" width="9" height="9" fill="#7FBA00" />
+      <rect x="1" y="11" width="9" height="9" fill="#00A4EF" />
+      <rect x="11" y="11" width="9" height="9" fill="#FFB900" />
+    </svg>
+  );
+}
+
+function PasswordForm({ onAuthed }: { onAuthed: (token: string) => void }) {
   const { t } = useT();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [error, setError] = useState(takeOidcError);
-  // The button only exists when the administrator enables OIDC (augments the password).
+  const [error, setError] = useState("");
+  return (
+    <>
+      <form
+        onSubmit={async (e) => {
+          e.preventDefault();
+          try {
+            const r = await api<{ token: string }>("POST", "/auth/login", { email, password });
+            onAuthed(r.token);
+          } catch (err) {
+            setError(t("auth.login.invalid"));
+          }
+        }}
+      >
+        <Input label={t("auth.field.email")} type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="email" />
+        <Input label={t("auth.field.password")} type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" />
+        <Button variant="primary" style={{ width: "100%" }} type="submit">
+          {t("auth.login.submit")}
+        </Button>
+      </form>
+      {error && <p className="error">{error}</p>}
+      <p className="muted auth-note" style={{ textAlign: "center", marginTop: "var(--space-4)" }}>{t("auth.login.forgot")}</p>
+    </>
+  );
+}
+
+function Login({ onAuthed }: { onAuthed: (token: string) => void }) {
+  const { t } = useT();
+  const [oidcError] = useState(takeOidcError);
+  // SSO only exists when the administrator enables OIDC; then it leads and the password moves to a modal.
   const [sso, setSso] = useState<{ enabled: boolean; label: string } | null>(null);
+  const [ssoLoaded, setSsoLoaded] = useState(false);
+  const [pwOpen, setPwOpen] = useState(false);
   useEffect(() => {
     api<{ enabled: boolean; label: string }>("GET", "/auth/oidc/status")
       .then(setSso)
-      .catch(() => setSso(null));
+      .catch(() => setSso(null))
+      .finally(() => setSsoLoaded(true));
   }, []);
   return (
     <Shell>
-        <h1 className="auth-title">{t("auth.login.title")}</h1>
-        <form
-          onSubmit={async (e) => {
-            e.preventDefault();
-            try {
-              const r = await api<{ token: string }>("POST", "/auth/login", { email, password });
-              onAuthed(r.token);
-            } catch (err) {
-              setError(t("auth.login.invalid"));
-            }
-          }}
-        >
-          <Input label={t("auth.field.email")} type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="email" />
-          <Input label={t("auth.field.password")} type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" />
-          <Button variant="primary" style={{ width: "100%" }} type="submit">
-            {t("auth.login.submit")}
+      <h1 className="auth-title">{t("auth.login.title")}</h1>
+      {!ssoLoaded ? null : sso?.enabled ? (
+        <>
+          <Button
+            variant="primary"
+            className="auth-sso-btn"
+            style={{ width: "100%" }}
+            type="button"
+            onClick={() => { window.location.href = "/auth/oidc/login"; }}
+          >
+            <span className="auth-ms-badge"><MicrosoftLogo /></span>
+            {sso.label || t("auth.login.microsoft")}
           </Button>
-        </form>
-        {sso?.enabled && (
-          <>
-            <p className="muted auth-note" style={{ textAlign: "center", margin: "var(--space-4) 0 var(--space-2)" }}>{t("auth.login.or")}</p>
-            <Button
-              variant="secondary"
-              style={{ width: "100%" }}
-              type="button"
-              onClick={() => { window.location.href = "/auth/oidc/login"; }}
-            >
-              {sso.label || t("auth.login.microsoft")}
-            </Button>
-          </>
-        )}
-        <p className="muted auth-note" style={{ textAlign: "center", marginTop: "var(--space-4)" }}>{t("auth.login.forgot")}</p>
-        {error && <p className="error">{error}</p>}
+          <button type="button" className="auth-link" onClick={() => setPwOpen(true)}>
+            {t("auth.login.usePassword")}
+          </button>
+          <Dialog open={pwOpen} title={t("auth.login.title")} onClose={() => setPwOpen(false)}>
+            <PasswordForm onAuthed={onAuthed} />
+          </Dialog>
+        </>
+      ) : (
+        <PasswordForm onAuthed={onAuthed} />
+      )}
+      {oidcError && <p className="error">{oidcError}</p>}
     </Shell>
   );
 }
