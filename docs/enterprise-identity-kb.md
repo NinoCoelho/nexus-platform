@@ -53,6 +53,7 @@ another for SharePoint. A single one also works (just use the same client ID/sec
 4. *Token configuration* → *Add groups claim* → **Security groups** → in the ID token, emit
    **Group ID**. (More than 200 groups causes "overage": the gateway resolves it via Graph, see below.)
    Optional: *optional claims* `email`, `upn` in the ID token.
+   Required to confirm identity when connecting devices: optional ID-token claim `auth_time`.
 5. *API permissions* (Microsoft Graph):
    - **Delegated**: `openid`, `profile`, `email` (login).
    - **Application** (only if you use the directory job and/or group overage):

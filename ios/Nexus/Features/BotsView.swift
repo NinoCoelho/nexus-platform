@@ -21,6 +21,7 @@ struct BotsView: View {
     @State private var sessions: [SessionSummary] = []
     @State private var error: String?
     @State private var deepLinkBot: Bot?
+    @State private var showAddServer = false
 
     /// Distinct navigation values so bot-tap (chat) and history don't collide.
     struct BotChatLaunch: Hashable { let bot: Bot }
@@ -56,6 +57,7 @@ struct BotsView: View {
             .safeAreaInset(edge: .top, spacing: 0) { header }
             .toolbar(.hidden, for: .navigationBar)
             .sheet(isPresented: $showSettings) { SettingsView() }
+            .sheet(isPresented: $showAddServer) { LoginView(adding: true) }
             .refreshable { await load() }
             .navigationDestination(for: BotChatLaunch.self) { launch in
                 ChatView(bot: launch.bot, sessionId: threadId(for: launch.bot))
@@ -82,10 +84,7 @@ struct BotsView: View {
     private var header: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack {
-                Text("Conectado a \(servers.profile?.name ?? L10n.tr("servidor"))")
-                    .font(.subheadline)
-                    .foregroundStyle(Theme.subtleText)
-                    .lineLimit(1)
+                ServerSwitcherMenu(onAdd: { showAddServer = true }, onManage: { showSettings = true })
                 Spacer()
                 Button { showSettings = true } label: {
                     Image(systemName: "gearshape").font(.title3)

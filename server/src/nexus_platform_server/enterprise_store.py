@@ -103,6 +103,9 @@ class EnterpriseStore:
         self._s = store
         with store.write_lock:
             store._conn.executescript(_SCHEMA)
+            cols = {r[1] for r in store._conn.execute("PRAGMA table_info(oidc_states)")}
+            if "client" not in cols:  # idempotent migration: which app started the login
+                store._conn.execute("ALTER TABLE oidc_states ADD COLUMN client TEXT NOT NULL DEFAULT ''")
             store._conn.commit()
 
     # helpers ---------------------------------------------------------------
@@ -225,14 +228,21 @@ class EnterpriseStore:
         return self._exec("DELETE FROM m365_tokens WHERE user_id=?", (user_id,)) > 0
 
     # oidc state / handoff ----------------------------------------------------
-    def put_state(self, state: str, nonce: str, verifier: str, redirect_uri: str) -> None:
+    def put_state(
+        self, state: str, nonce: str, verifier: str, redirect_uri: str, client: str = ""
+    ) -> None:
         cutoff = _iso(_now() - _dt.timedelta(seconds=STATE_TTL_SECS))
         self._exec("DELETE FROM oidc_states WHERE created_at < ?", (cutoff,))
         self._exec(
-            "INSERT INTO oidc_states(state,nonce,verifier,redirect_uri,created_at)"
-            " VALUES(?,?,?,?,?)",
-            (state, nonce, verifier, redirect_uri, _iso()),
+            "INSERT INTO oidc_states(state,nonce,verifier,redirect_uri,created_at,client)"
+            " VALUES(?,?,?,?,?,?)",
+            (state, nonce, verifier, redirect_uri, _iso(), client),
         )
+
+    def peek_state_client(self, state: str) -> str:
+        """Which app started this login ('' = web), without consuming the state."""
+        row = self._one("SELECT client FROM oidc_states WHERE state=?", (state,))
+        return str(row["client"]) if row else ""
 
     def pop_state(self, state: str) -> dict[str, Any] | None:
         """Single use: the state disappears once consumed (callback anti-replay)."""

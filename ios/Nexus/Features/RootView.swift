@@ -47,6 +47,8 @@ struct RootView: View {
                         .tag(Tab.brain)
                 }
                 .tint(Theme.accent)
+                // Another server = another world: rebuild every tab (chats, vault, sheets) from scratch.
+                .id(servers.activeID)
                 .sheet(item: $vaultNote) { note in
                     NavigationStack {
                         VaultFileView(path: note.path)
@@ -61,6 +63,11 @@ struct RootView: View {
             } else {
                 LoginView()
             }
+        }
+        .onChange(of: servers.activeID) { _, _ in
+            selectedTab = .bots
+            openSessionId = nil
+            vaultNote = nil
         }
         .onReceive(NotificationCenter.default.publisher(for: .openSession)) { note in
             if let sid = note.userInfo?["session_id"] as? String {
