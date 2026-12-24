@@ -114,5 +114,11 @@
   "err.account_offboarded": "A conta foi desligada e não pode ser reativada.",
   "err.feature_disabled": "Este recurso não está habilitado para o seu grupo.",
   "err.m365_not_enabled": "O conector do Microsoft 365 está desligado.",
-  "err.m365_no_secret": "O segredo do cliente do Microsoft 365 não está configurado."
+  "err.m365_no_secret": "O segredo do cliente do Microsoft 365 não está configurado.",
+  "err.destination_not_found": "Destino não encontrado.",
+  "err.kit_exists": "Já existe um kit de recuperação.",
+  "err.restore_not_checked": "Confira o backup antes de restaurar.",
+  "err.confirm_mismatch": "O nome da instalação não confere.",
+  "err.invalid_upload": "Arquivo de backup ou de metadados inválido.",
+  "err.invalid_id": "Nome de destino inválido."
 }

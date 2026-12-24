@@ -22,7 +22,15 @@ dependencies = [
     "sentencepiece>=0.2.3",
     "onnxruntime>=1.32.0",
     "numpy>=2.5.5",
+    # backup/restore: age encryption, signing, backup.toml
+    "pyrage>=1.2",
+    "cryptography>=42.0",
+    "tomli_w",
+    "boto3>=1.36",
 ]
+
+[project.scripts]
+nexus-platform-backup = "nexus_platform_server.backup.cli:main"
 
 [tool.uv.sources]
 # `nexus` = distribuição do membro `core` do workspace (motor legado +

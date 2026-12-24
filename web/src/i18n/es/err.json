@@ -114,5 +114,11 @@
   "err.account_offboarded": "La cuenta está dada de baja y no se puede reactivar.",
   "err.feature_disabled": "Esta función no está habilitada para tu grupo.",
   "err.m365_not_enabled": "El conector de Microsoft 365 está apagado.",
-  "err.m365_no_secret": "El secreto de cliente de Microsoft 365 no está configurado."
+  "err.m365_no_secret": "El secreto de cliente de Microsoft 365 no está configurado.",
+  "err.destination_not_found": "Destino no encontrado.",
+  "err.kit_exists": "Ya existe un kit de recuperación.",
+  "err.restore_not_checked": "Compruebe la copia antes de restaurar.",
+  "err.confirm_mismatch": "El nombre de la instalación no coincide.",
+  "err.invalid_upload": "Archivo de copia o de metadatos no válido.",
+  "err.invalid_id": "Nombre de destino no válido."
 }

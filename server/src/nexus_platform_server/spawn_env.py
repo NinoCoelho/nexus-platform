@@ -23,6 +23,7 @@ from typing import Any
 
 from platform_core.secrets import platform_env_name
 
+from .backup.boot import schedulers_paused
 from .capabilities import (
     bridge_tools_for_plan,
     capability_env,
@@ -50,7 +51,7 @@ def build_worker_env(
     _apply_seams(env, config)
     # An offboarded account's worker exists only for read-only handover: no heartbeat/calendar/
     # workflow triggers or dashboard republish may fire (the core skips them on this flag).
-    if user.get("status") == "offboarded":
+    if user.get("status") == "offboarded" or schedulers_paused(config.data_dir):
         env["NEXUS_PLATFORM_NO_SCHEDULERS"] = "1"
     else:
         env.pop("NEXUS_PLATFORM_NO_SCHEDULERS", None)

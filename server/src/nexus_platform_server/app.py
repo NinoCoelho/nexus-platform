@@ -14,7 +14,9 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import secrets
 from contextlib import asynccontextmanager
+from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
@@ -31,6 +33,11 @@ from .llm_proxy import router as llm_proxy_router
 from .proxy import router as api_proxy_router
 from .quota import QuotaEngine
 from .relay import RelayHub, router as relay_router
+from .backup.boot import RefuseWhileRestarting, apply_pending
+from .backup.jobs import Jobs
+from .backup.restore import gateway_lock
+from .routes_backup import admin_router as backup_admin_router
+from .routes_backup import setup_router as backup_setup_router
 from .routes_admin import router as admin_router
 from .routes_auth import router as auth_router
 from .routes_groups import router as groups_router
@@ -86,8 +93,15 @@ from .supervisor import OffboardedUserError, WorkerSupervisor
 
 
 def create_app(config: PlatformConfig | None = None) -> FastAPI:
+    given = config is not None
     config = config or PlatformConfig.load()
+    # a restore requested from the web swaps the home now, before any database is opened
+    if apply_pending(Path(config.data_dir)) and not given:
+        config = PlatformConfig.load()
     config.data_dir.mkdir(parents=True, exist_ok=True)
+    # held for the life of the process: a restore cannot swap the home under us
+    home_lock = gateway_lock(Path(config.data_dir), exclusive=False)
+    home_lock.__enter__()
     store = PlatformStore(config.db_path)
     # Model catalog seed (idempotent): empty table + [[models]]
     # in the toml ⇒ mirrors into the DB. After that the DB is the source of truth
@@ -200,18 +214,26 @@ def create_app(config: PlatformConfig | None = None) -> FastAPI:
         push_sender=NullPushSender(),  # APNs sending off by default
         ext_hub=ExtensionHub(),
     )
+    app.state.backup_jobs = Jobs()
+    app.state.restarting = False
+    app.state.home_lock = home_lock
+    boot_id = secrets.token_hex(8)  # lets the restore wizard see that the restart happened
+    app.add_middleware(RefuseWhileRestarting, state=app.state)
 
     @app.get("/healthz")
     def healthz() -> dict[str, object]:
         return {
             "ok": True,
             "service": "gateway",
+            "boot": boot_id,
             "users": store.count_users(),
             "workers": len(supervisor.status()),
         }
 
     app.include_router(auth_router)
     app.include_router(admin_router)
+    app.include_router(backup_admin_router)  # /admin/backup/*
+    app.include_router(backup_setup_router)  # /auth/restore/* (only with zero users)
     app.include_router(groups_router)
     app.include_router(settings_router)
     app.include_router(quota_router)

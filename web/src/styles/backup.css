@@ -1,0 +1,24 @@
+/* Backup/restore (Admin > Backup and the restore wizard). */
+.bk-stack { display: flex; flex-direction: column; gap: var(--space-3); min-width: 0; }
+.bk-label { display: flex; flex-direction: column; gap: var(--space-1); }
+.bk-label > span { font-size: var(--text-sm); color: var(--text-secondary); }
+.bk-check { display: flex; align-items: flex-start; gap: var(--space-2); cursor: pointer; font-size: var(--text-sm); }
+.bk-check input { width: auto; margin: 3px 0 0; flex: none; }
+.bk-note { margin: 0; font-size: var(--text-sm); color: var(--text-secondary); }
+.bk-box { display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-3); border: 1px solid var(--border); border-radius: var(--radius-md, 8px); font-size: var(--text-sm); }
+.bk-box pre, .bk-copy pre { margin: 0; white-space: pre-wrap; word-break: break-all; font-family: var(--font-mono); font-size: 12px; }
+.bk-box ul { margin: 0; padding-left: var(--space-4); }
+.bk-warn { border-color: var(--warning); background: var(--warning-bg); }
+.bk-copy { display: flex; flex-direction: column; gap: var(--space-1); align-items: flex-start; }
+.input.bk-mono { height: auto; width: 100%; padding: var(--space-2); font-family: var(--font-mono); font-size: 12px; }
+.bk-break { word-break: break-all; }
+.bk-scroll { overflow-x: auto; }
+.admin .bk-scroll td.num { white-space: nowrap; }
+.admin .bk-scroll td:first-child { min-width: 130px; }
+.admin .bk-scroll td.admin-actions-cell { white-space: normal; width: auto; min-width: 220px; }
+.bk-pick { display: flex; flex-direction: column; gap: var(--space-2); max-height: 320px; overflow-y: auto; }
+.bk-details { margin: 0; font-size: var(--text-sm); }
+.bk-details > div { display: grid; grid-template-columns: 130px 1fr; gap: var(--space-2); padding: 2px 0; }
+.bk-details dt { color: var(--text-secondary); }
+.bk-details dd { margin: 0; word-break: break-all; }
+.bk-job { margin-bottom: var(--space-4); max-width: 880px; }

@@ -10,6 +10,7 @@ import type { Me } from "../types";
 import { Button } from "../components/Button";
 import { Input } from "../components/Input";
 import { Dialog } from "../components/ui";
+import { RestoreWizard } from "../components/backup/RestoreWizard";
 import { errorMessage, t, useT } from "../i18n";
 import type { I18nKey } from "../i18n";
 
@@ -68,6 +69,7 @@ function Bootstrap({ onAuthed }: { onAuthed: (token: string) => void }) {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
+  const [restoring, setRestoring] = useState(false);
   return (
     <Shell>
         <h1 className="auth-title">{t("auth.bootstrap.title")}</h1>
@@ -92,6 +94,10 @@ function Bootstrap({ onAuthed }: { onAuthed: (token: string) => void }) {
           </Button>
         </form>
         {error && <p className="error">{error}</p>}
+        <button type="button" className="auth-link" onClick={() => setRestoring(true)}>
+          {t("backup.restore.fromBootstrap")}
+        </button>
+        {restoring && <RestoreWizard setup onClose={() => setRestoring(false)} />}
     </Shell>
   );
 }

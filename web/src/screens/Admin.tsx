@@ -31,6 +31,7 @@ import AdminSearch, { revealSetting } from "../components/admin/AdminSearch";
 import type { AdminSearchEntry } from "../components/admin/adminSearchIndex";
 import ConnectionsSection from "../components/admin/ConnectionsSection";
 import AgentsSection from "../components/admin/AgentsSection";
+import BackupSection from "../components/admin/BackupSection";
 import HeartbeatPanel from "../components/heartbeat/HeartbeatPanel";
 import DreamPanel from "../components/dream/DreamPanel";
 import PushPanel from "../components/mind/PushPanel";
@@ -75,6 +76,7 @@ const NAV_GROUPS = [
   {
     title: "org.nav.system",
     tabs: [
+      { id: "backup", label: "org.nav.backup" },
       { id: "agents", label: "org.nav.agents" },
       { id: "heartbeat", label: "org.nav.heartbeat" },
       { id: "dreams", label: "org.nav.dreams" },
@@ -199,6 +201,7 @@ export default function Admin() {
       {tab === "sharepoint" && <SharepointSection />}
       {tab === "m365" && <M365AdminSection />}
       {tab === "offboarding" && <OffboardingSection users={users} onRefreshUsers={() => void refreshUsers()} />}
+      {tab === "backup" && <BackupSection />}
       {tab === "agents" && <AgentsSection />}
       {tab === "heartbeat" && <HeartbeatPanel />}
       {tab === "dreams" && <DreamPanel />}

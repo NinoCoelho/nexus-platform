@@ -795,5 +795,6 @@
   "org.m365.wizard.hint.token_refused": "Microsoft refused the credentials. Check the tenant, the application ID and that you pasted the secret value (not its ID), and that it has not expired.",
   "org.m365.wizard.hint.redirect_http": "Microsoft requires https for this address.",
   "org.m365.wizard.hint.not_connected": "Connect your own account to verify the granted permissions.",
-  "org.m365.wizard.hint.missing_consent": "Missing permissions. Grant them (with admin consent) in Entra and connect again. Missing:"
+  "org.m365.wizard.hint.missing_consent": "Missing permissions. Grant them (with admin consent) in Entra and connect again. Missing:",
+  "org.nav.backup": "Backup"
 }

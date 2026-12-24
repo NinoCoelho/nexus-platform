@@ -114,5 +114,11 @@
   "err.account_offboarded": "The account is offboarded and cannot be re-enabled.",
   "err.feature_disabled": "This feature is not enabled for your group.",
   "err.m365_not_enabled": "The Microsoft 365 connector is off.",
-  "err.m365_no_secret": "The Microsoft 365 client secret is not configured."
+  "err.m365_no_secret": "The Microsoft 365 client secret is not configured.",
+  "err.destination_not_found": "Destination not found.",
+  "err.kit_exists": "A recovery kit already exists.",
+  "err.restore_not_checked": "Check the backup before restoring.",
+  "err.confirm_mismatch": "The installation name does not match.",
+  "err.invalid_upload": "Invalid backup or metadata file.",
+  "err.invalid_id": "Invalid destination name."
 }

@@ -795,5 +795,6 @@
   "org.m365.wizard.hint.token_refused": "Microsoft rechazó las credenciales. Revise el tenant, el ID de aplicación, que pegó el valor del secreto (no su ID) y que no haya expirado.",
   "org.m365.wizard.hint.redirect_http": "Microsoft exige https para esta dirección.",
   "org.m365.wizard.hint.not_connected": "Conecte su propia cuenta para verificar los permisos concedidos.",
-  "org.m365.wizard.hint.missing_consent": "Faltan permisos. Concédalos (con consentimiento de administrador) en Entra y conecte de nuevo. Faltan:"
+  "org.m365.wizard.hint.missing_consent": "Faltan permisos. Concédalos (con consentimiento de administrador) en Entra y conecte de nuevo. Faltan:",
+  "org.nav.backup": "Copias de seguridad"
 }
