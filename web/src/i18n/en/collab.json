@@ -136,5 +136,7 @@
   "collab.overview.boardSummary": "{done}/{total} done ({pct}%)",
   "collab.overview.boardOverdue": "{n} overdue",
   "collab.overview.close": "Close",
-  "collab.inbox.kind.completion": "Completion"
+  "collab.inbox.kind.completion": "Completion",
+  "collab.overview.loadFailed": "Couldn't load all your pending work and boards. What is shown may be incomplete.",
+  "collab.overview.retry": "Try again"
 }

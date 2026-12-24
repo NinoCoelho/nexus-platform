@@ -208,6 +208,21 @@ async def test_manager_group_members_are_notified_and_can_decide(app) -> None:
         assert ok.status_code == 200 and ok.json()["role"] == "editor"
 
 
+async def test_decision_clears_the_notice_for_every_manager(app) -> None:
+    async with _client(app) as c:
+        fid = await _create(c, app)
+        heads = {e: _h(app, e) for e in ("c@x.com", "z@x.com")}  # login is rate limited
+        await c.put(f"/api/shared-folders/{fid}/grants", headers=heads["c@x.com"],
+                    json={"subject_type": "user", "subject_id": _uid(app, "z@x.com"), "role": "manager"})
+        await _req(c, app, "g@x.com")
+        for email in ("c@x.com", "z@x.com"):
+            assert (await c.get("/api/inbox", headers=heads[email])).json()["unread"] == 1
+        rid = (await c.get("/api/shared-access-requests", headers=heads["c@x.com"])).json()[0]["id"]
+        await c.post(f"/api/shared-access-requests/{rid}/decide", headers=heads["c@x.com"], json={"approve": False})
+        for email in ("c@x.com", "z@x.com"):
+            assert (await c.get("/api/inbox", headers=heads[email])).json()["unread"] == 0
+
+
 async def test_approve_grants_access_and_notifies_requester(app) -> None:
     p = app.state.platform
     async with _client(app) as c:

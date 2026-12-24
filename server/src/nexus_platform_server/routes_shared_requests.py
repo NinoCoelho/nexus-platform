@@ -115,6 +115,7 @@ async def decide(req_id: str, payload: DecidePayload, request: Request) -> dict[
     status = "approved" if payload.approve else "denied"
     if not store.decide_access_request(req_id, status, str(user["id"]), role if payload.approve else ""):
         raise ApiProblem(409, "already decided", code="already_decided")
+    store.inbox_mark_request_read(req_id)
     if payload.approve:
         current = store.shared_role_for_user(folder, store.get_user(req["requester_id"]) or {"id": req["requester_id"]})
         if not current or SF.ROLE_RANK[current] < SF.ROLE_RANK[role]:
