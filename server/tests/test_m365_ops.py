@@ -131,6 +131,9 @@ class FakeGraph:
         if path == "/v1.0/me/people":
             return httpx.Response(200, json={"value": [{"displayName": "Ana Souza",
                                                         "scoredEmailAddresses": [{"address": "Ana@x.com"}]}]})
+        if path == "/v1.0/users" and "$filter" in unquote(url):
+            hit = "mail eq 'alias@x.com'" in unquote(url)
+            return httpx.Response(200, json={"value": [{"id": "BOB", "displayName": "Bob", "mail": "alias@x.com"}] if hit else []})
         if path == "/v1.0/users":
             return httpx.Response(200, json={"value": [
                 {"displayName": "Ana Souza", "mail": "ana@x.com", "jobTitle": "CFO"},
@@ -186,6 +189,11 @@ class FakeGraph:
                 "id": "AAA=", "subject": "Hello", "from": {"emailAddress": {"name": "Bob", "address": "b@x.com"}},
                 "receivedDateTime": "2026-01-01T00:00:00Z", "bodyPreview": "p", "isRead": True,
                 "hasAttachments": False, "webLink": "https://o/1"}]})
+        if path == "/v1.0/me":
+            return httpx.Response(200, json={"id": "ME"})
+        if path in ("/v1.0/users/bob@x.com", "/v1.0/users/me@x.com"):
+            return httpx.Response(200, json={"id": "ME" if "/me@" in path else "BOB", "displayName": "Bob",
+                                             "userPrincipalName": path.rsplit("/", 1)[-1]})
         if path == "/v1.0/me/chats":
             return httpx.Response(200, json={"value": [{
                 "id": "C1", "topic": None, "chatType": "oneOnOne", "lastUpdatedDateTime": "2026-01-01T00:00:00Z",
@@ -581,13 +589,72 @@ async def test_teams_write_needs_scope_and_allow_write(tmp_path: Path) -> None:
         assert r.status_code == 403 and r.json()["code"] == "write_not_granted" and graph.writes == []
 
 
+DM_GRANT = TEAMS_GRANT + " Chat.Create User.ReadBasic.All"
+
+
+async def test_teams_send_to_a_person_by_email(tmp_path: Path) -> None:
+    import json as _j
+
+    app, graph, _, _ = await _env(tmp_path, allow_write=True, grant=DM_GRANT, packs=["teams"])
+    async with client(app) as c:
+        r = await c.post("/internal/m365/teams_user_get", headers=_w(), json={"to": "alias@x.com"})
+        assert r.json()["user"] == {"name": "Bob", "email": "alias@x.com"}  # mailbox != sign-in name
+        assert graph.writes == []
+        r = await c.post("/internal/m365/teams_user_send", headers=_w(), json={"to": "bob@x.com", "body": "oi"})
+        assert r.status_code == 200 and r.json()["sent"] is True
+        (m1, p1, b1), (m2, p2, b2) = graph.writes
+        assert (m1, p1) == ("POST", "/chats") and (m2, p2) == ("POST", "/chats/EV9/messages")
+        chat = _j.loads(b1)
+        assert chat["chatType"] == "oneOnOne" and [m["roles"] for m in chat["members"]] == [["owner"], ["owner"]]
+        assert [m["user@odata.bind"].rsplit("/", 1)[-1] for m in chat["members"]] == ["users('ME')", "users('BOB')"]
+        assert _j.loads(b2) == {"body": {"contentType": "text", "content": "oi"}}
+        n = len(graph.writes)
+        for bad, code in (({"to": "ghost@x.com", "body": "x"}, 404), ({"to": "me@x.com", "body": "x"}, 400),
+                          ({"to": ["bob@x.com", "alias@x.com"], "body": "x"}, 400), ({"body": "x"}, 400),
+                          ({"to": "not-an-email", "body": "x"}, 400), ({"to": "bob@x.com"}, 400)):
+            r = await c.post("/internal/m365/teams_user_send", headers=_w(), json=bad)
+            assert r.status_code == code, bad
+        assert len(graph.writes) == n  # no empty chat is left behind
+
+
+async def test_status_matches_what_the_gateway_does(tmp_path: Path) -> None:
+    app, graph, master, _ = await _env(tmp_path, grant=TEAMS_GRANT)
+    connected = len(graph.seen)  # the connect flow itself reads /me
+
+    async def status() -> dict:
+        async with client(app) as c:
+            r = await c.post("/internal/m365/status", headers=_w(), json={})
+        assert r.status_code == 200 and set(r.json()) == {"ok", "connected", "allow_write", "packs", "ops"}
+        return r.json()["ops"]
+
+    async def admin(**kw) -> None:
+        async with client(app, master) as m:
+            await m.put("/admin/m365", json=kw)
+
+    ops = await status()
+    assert ops["teams_chat_send"] == "pack_disabled" and ops["mail_send"] == "write_disabled"
+    assert ops["mail_search"] == "ok"
+    await admin(packs=["teams", "tasks"])
+    ops = await status()
+    assert ops["teams_chats"] == "ok" and ops["teams_chat_send"] == "write_disabled"
+    assert ops["todo_lists"] == "read_not_granted"  # connected before the pack was turned on
+    await admin(allow_write=True)
+    ops = await status()
+    assert ops["teams_chat_send"] == "ok" and ops["teams_user_send"] == "write_not_granted"  # no Chat.Create
+    async with client(app) as c:
+        r = await c.post("/internal/m365/teams_user_send", headers=_w(), json={"to": "bob@x.com", "body": "x"})
+        assert r.status_code == 403 and r.json()["code"] == "write_not_granted"
+        assert (await c.post("/internal/m365/status", json={})).status_code in (401, 403)
+    assert len(graph.seen) == connected  # status never touches Graph
+
+
 def test_every_write_op_has_a_scope_and_the_gate_set_matches() -> None:
     """Keep in sync with worker/tests (APPROVAL_OPS): a write op nobody gated would be a hole."""
     from nexus_platform_server.m365_ops import OP_PACKS, READ_OPS, WRITE_OPS, WRITE_SCOPES
 
     assert set(WRITE_OPS) == set(WRITE_SCOPES) == {
         "mail_draft", "mail_send", "mail_forward", "cal_create", "cal_update", "cal_delete",
-        "sp_upload", "teams_chat_send", "teams_channel_send",
+        "sp_upload", "teams_chat_send", "teams_channel_send", "teams_user_send",
         "sp_mkdir", "sp_rename", "sp_move", "sp_copy", "sp_delete", "sp_share_link",
         "list_item_create", "list_item_update", "xl_range_write", "xl_table_add",
         "mail_mark_read", "mail_flag", "mail_categorize", "mail_move", "mail_delete", "mailbox_auto_reply_set",

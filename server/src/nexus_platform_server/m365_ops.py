@@ -388,31 +388,64 @@ async def teams_channel_messages(graph: GraphClient, a: dict[str, Any]) -> dict[
     return {"messages": [m for m in map(_teams_message, data.get("value", [])) if m]}
 
 
+async def _teams_recipient(graph: GraphClient, a: dict[str, Any]) -> tuple[dict[str, Any], str]:
+    """Resolves `to` (ONE e-mail) to a directory user. Returns (user, id of the signed-in user)."""
+    addrs = _emails(a.get("to"), "to")
+    if len(addrs) != 1:
+        raise OpError("to must be exactly one e-mail address")
+    select = "$select=id,displayName,mail,userPrincipalName"
+    try:
+        user = await _get(graph, f"/users/{quote(addrs[0], safe='')}?{select}")
+    except OpError as exc:
+        if exc.status != 404:
+            raise
+        # the address may be the mailbox, not the sign-in name
+        flt = quote(f"mail eq '{_odata_str(addrs[0])}'", safe="")
+        found = (await _get(graph, f"/users?$filter={flt}&{select}")).get("value") or []
+        if len(found) != 1:
+            raise OpError("no single person with that e-mail in the organization", 404) from None
+        user = found[0]
+    me = str((await _get(graph, "/me?$select=id")).get("id") or "")
+    if not user.get("id") or not me:
+        raise OpError("could not identify the recipient", 404)
+    if user["id"] == me:
+        raise OpError("the recipient is the user's own account; choose another person")
+    return user, me
+
+
+async def teams_user_get(graph: GraphClient, a: dict[str, Any]) -> dict[str, Any]:
+    user, _ = await _teams_recipient(graph, a)
+    return {"user": {"name": user.get("displayName"),
+                     "email": user.get("mail") or user.get("userPrincipalName")}}
+
+
 READ_OPS: dict[str, Callable[..., Awaitable[dict[str, Any]]]] = {
     "mail_search": mail_search, "mail_read": mail_read, "mail_folders": mail_folders,
     "mail_attachment": mail_attachment,
     "teams_chats": teams_chats, "teams_chat_get": teams_chat_get, "teams_chat_messages": teams_chat_messages,
     "teams_list": teams_list, "teams_channels": teams_channels, "teams_channel_get": teams_channel_get,
-    "teams_channel_messages": teams_channel_messages,
+    "teams_channel_messages": teams_channel_messages, "teams_user_get": teams_user_get,
     "cal_list": cal_list, "cal_get": cal_get,
     "sp_search": sp_search, "sp_list": sp_list, "sp_read": sp_read,
 }
 
 
 # --- writes ---------------------------------------------------------------------
-# op -> delegated scope the user must have granted
-WRITE_SCOPES = {
+# op -> delegated scope (or scopes, ALL required) the user must have granted
+WRITE_SCOPES: dict[str, str | tuple[str, ...]] = {
     "mail_draft": "Mail.ReadWrite", "mail_send": "Mail.Send",
     "cal_create": "Calendars.ReadWrite", "cal_update": "Calendars.ReadWrite",
     "cal_delete": "Calendars.ReadWrite", "sp_upload": "Files.ReadWrite.All",
     "mail_forward": "Mail.Send",
     "teams_chat_send": "ChatMessage.Send", "teams_channel_send": "ChannelMessage.Send",
+    "teams_user_send": ("Chat.Create", "ChatMessage.Send", "User.ReadBasic.All"),
 }
 # ops that belong to an optional admin-enabled pack (M365Config.PACKS); the route refuses them
 # (`pack_disabled`) while the pack is off. Ops not listed are always available.
 OP_PACKS = {op: "teams" for op in (
     "teams_chats", "teams_chat_get", "teams_chat_messages", "teams_list", "teams_channels",
-    "teams_channel_get", "teams_channel_messages", "teams_chat_send", "teams_channel_send")}
+    "teams_channel_get", "teams_channel_messages", "teams_chat_send", "teams_channel_send",
+    "teams_user_get", "teams_user_send")}
 MAX_TEAMS_CHARS = 28_000
 MAX_RECIPIENTS = 50
 MAX_UPLOAD_BYTES = 4 * 1_048_576  # simple upload limit of Graph
@@ -511,6 +544,17 @@ async def teams_channel_send(graph: GraphClient, a: dict[str, Any]) -> dict[str,
     return {"sent": True, "message_id": m.get("id"), "link": m.get("webUrl")}
 
 
+async def teams_user_send(graph: GraphClient, a: dict[str, Any]) -> dict[str, Any]:
+    """Message to ONE person by e-mail. Graph returns the existing 1:1 chat when there is one."""
+    message = _teams_body(a)  # validated before any chat is created
+    user, me = await _teams_recipient(graph, a)
+    chat = await _send(graph, "POST", "/chats", {"chatType": "oneOnOne", "members": [
+        {"@odata.type": "#microsoft.graph.aadUserConversationMember", "roles": ["owner"],
+         "user@odata.bind": f"{graph.base}/users('{_id(uid, 'user id')}')"} for uid in (me, user["id"])]})
+    m = await _send(graph, "POST", f"/chats/{_id(chat.get('id'), 'chat id')}/messages", message)
+    return {"sent": True, "chat_id": chat.get("id"), "message_id": m.get("id"), "link": m.get("webUrl")}
+
+
 def _event_body(a: dict[str, Any], *, creating: bool) -> dict[str, Any]:
     out: dict[str, Any] = {}
     tz = str(a.get("timezone") or "UTC")[:64]
@@ -587,6 +631,7 @@ WRITE_OPS: dict[str, Callable[..., Awaitable[dict[str, Any]]]] = {
     "cal_create": cal_create, "cal_update": cal_update, "cal_delete": cal_delete,
     "sp_upload": sp_upload, "mail_forward": mail_forward,
     "teams_chat_send": teams_chat_send, "teams_channel_send": teams_channel_send,
+    "teams_user_send": teams_user_send,
 }
 
 

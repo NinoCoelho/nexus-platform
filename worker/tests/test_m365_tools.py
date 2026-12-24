@@ -72,7 +72,7 @@ def test_every_non_read_op_needs_approval() -> None:
     ops = {o for acts in m365_tools.ACTIONS.values() for o in acts.values()}
     assert m365_tools.APPROVAL_OPS == {
         "mail_draft", "mail_send", "mail_forward", "cal_create", "cal_update", "cal_delete",
-        "sp_upload", "teams_chat_send", "teams_channel_send",
+        "sp_upload", "teams_chat_send", "teams_channel_send", "teams_user_send",
         "sp_mkdir", "sp_rename", "sp_move", "sp_copy", "sp_delete", "sp_share_link",
         "list_item_create", "list_item_update", "xl_range_write", "xl_table_add",
         "mail_mark_read", "mail_flag", "mail_categorize", "mail_move", "mail_delete", "mailbox_auto_reply_set",
@@ -87,7 +87,8 @@ def _gateway(monkeypatch, replies=None):
 
     def handler(request: httpx.Request) -> httpx.Response:
         op = request.url.path.rsplit("/", 1)[-1]
-        calls.append((op, json.loads(request.content)))
+        if op != "status":  # availability preflight, not an operation
+            calls.append((op, json.loads(request.content)))
         return httpx.Response(200, json=(replies or {}).get(op, {"ok": True}))
 
     _patch(monkeypatch, handler)
@@ -182,6 +183,41 @@ async def test_teams_declined_never_sends(monkeypatch) -> None:
     run = m365_tools.make_handler("http://gw", "t", "m365_teams")
     out = json.loads(await run({"action": "send_chat", "chat_id": "C1", "body": "oi"}))
     assert out["executed"] is False and [c[0] for c in calls] == ["teams_chat_get"]
+
+
+@pytest.mark.asyncio
+async def test_send_user_shows_the_resolved_person(monkeypatch) -> None:
+    who = {"teams_user_get": {"ok": True, "user": {"name": "Bob Silva", "email": "bob@x.com"}}}
+    calls = _gateway(monkeypatch, who)
+    prompts = _approver(monkeypatch, None)
+    run = m365_tools.make_handler("http://gw", "t", "m365_teams")
+    assert json.loads(await run({"action": "send_user", "to": "bob@x.com", "body": "oi"}))["ok"]
+    assert calls == [("teams_user_get", {"to": "bob@x.com"}), ("teams_user_send", {"to": "bob@x.com", "body": "oi"})]
+    assert "Bob Silva" in prompts[0] and "bob@x.com" in prompts[0] and "oi" in prompts[0]
+    calls.clear()
+    _approver(monkeypatch, "not executed: the user declined")
+    out = json.loads(await run({"action": "send_user", "to": "bob@x.com", "body": "oi"}))
+    assert out["executed"] is False and [c[0] for c in calls] == ["teams_user_get"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("code", ["pack_disabled", "write_disabled", "write_not_granted", "not_connected"])
+async def test_blocked_write_never_asks_the_human(monkeypatch, code) -> None:
+    calls = _gateway(monkeypatch, {"status": {"ok": True, "ops": {"teams_user_send": code}}})
+    prompts = _approver(monkeypatch, None)
+    run = m365_tools.make_handler("http://gw", "t", "m365_teams")
+    out = json.loads(await run({"action": "send_user", "to": "bob@x.com", "body": "oi"}))
+    assert out["executed"] is False and out["code"] == code and calls == [] and prompts == []
+
+
+@pytest.mark.asyncio
+async def test_status_reports_only_this_tools_actions(monkeypatch) -> None:
+    _gateway(monkeypatch, {"status": {"ok": True, "connected": True, "ops": {
+        "teams_chats": "ok", "teams_chat_send": "write_disabled", "mail_send": "ok"}}})
+    out = json.loads(await m365_tools.make_handler("http://gw", "t", "m365_teams")({"action": "status"}))
+    assert out["actions"]["chats"] == "ok" and out["actions"]["send_chat"] == "write_disabled"
+    assert set(out["actions"]) == set(m365_tools.ACTIONS["m365_teams"])
+    assert "Recursos e escrita" in out["reasons"]["write_disabled"]
 
 
 def test_teams_tool_is_registered() -> None:

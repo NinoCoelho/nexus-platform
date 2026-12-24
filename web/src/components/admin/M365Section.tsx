@@ -364,6 +364,12 @@ export default function M365AdminSection() {
                   <>
                     <p className="settings-help">{t("org.m365.wizard.activate.help")}</p>
                     <ul className="wizard-checks">{checkList(["config", "secret", "redirect", "consent"])}</ul>
+                    <p className="settings-help">
+                      {t(cfg.allow_write ? "org.m365.wizard.activate.writeOn" : "org.m365.wizard.activate.writeOff")}{" "}
+                      {cfg.packs.length > 0
+                        ? t("org.m365.wizard.activate.packsOn", { packs: cfg.packs.map(packLabel).join(", ") })
+                        : t("org.m365.wizard.activate.packsOff")}
+                    </p>
                     <div className="admin-toolbar">
                       {verifyBtn}
                       <Button
@@ -373,6 +379,7 @@ export default function M365AdminSection() {
                       >
                         {cfg.enabled ? t("org.m365.wizard.activate.on") : t("org.m365.wizard.activate.enable")}
                       </Button>
+                      <Button onClick={() => setStep(2)}>{t("org.m365.wizard.activate.editFeatures")}</Button>
                       {cfg.enabled && (
                         <Button variant="ghost" onClick={() => void save({ enabled: false }, undefined, true)}>
                           {t("org.m365.wizard.activate.disable")}

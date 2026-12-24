@@ -49,6 +49,7 @@ ACTIONS: dict[str, dict[str, str]] = {
         "chats": "teams_chats", "messages": "teams_chat_messages", "teams": "teams_list",
         "channels": "teams_channels", "channel_messages": "teams_channel_messages",
         "send_chat": "teams_chat_send", "send_channel": "teams_channel_send",
+        "send_user": "teams_user_send",
     },
     "m365_calendar": {
         "list": "cal_list", "get": "cal_get", "create": "cal_create",
@@ -80,6 +81,21 @@ READ_ONLY_OPS = frozenset({
 })
 APPROVAL_OPS = frozenset(op for acts in ACTIONS.values() for op in acts.values()) - READ_ONLY_OPS
 
+_STATUS_HINT = (
+    "action=status diz o que está disponível AGORA (o admin e a conexão do usuário mudam isso): chame antes "
+    "de responder se consegue fazer algo com esta ferramenta e nunca prometa uma ação que não esteja `ok`. "
+)
+_FEATURES_PATH = "Admin > Microsoft 365 > passo 3 \"Recursos e escrita\""
+# gateway code -> what the user can do about it
+_BLOCKED = {
+    "not_connected": "O usuário ainda não conectou o Microsoft 365 (Configurações → Microsoft 365).",
+    "pack_disabled": f"O administrador ainda não habilitou este recurso do Microsoft 365 ({_FEATURES_PATH}).",
+    "write_disabled": f"O administrador ainda não permitiu escrita no Microsoft 365 ({_FEATURES_PATH}).",
+    "write_not_granted": "Sem permissão de escrita: o usuário precisa reconectar o Microsoft 365 (Configurações).",
+    "read_not_granted": "O recurso foi habilitado depois da conexão: o usuário precisa reconectar o Microsoft 365 "
+                        "(Configurações).",
+}
+
 DESCRIPTIONS = {
     "m365_mail": (
         "E-mail do Microsoft 365 DO USUÁRIO (Outlook). action=search: `query` (texto livre) ou filtros "
@@ -101,7 +117,8 @@ DESCRIPTIONS = {
         "Microsoft Teams DO USUÁRIO. Leitura: action=chats (chats 1:1/grupo recentes, com membros), "
         "action=messages (`chat_id`, `limit`), action=teams (equipes do usuário), action=channels "
         "(`team_id`), action=channel_messages (`team_id`, `channel_id`, `limit`). Escrita (o usuário aprova "
-        "CADA mensagem num card): action=send_chat (`chat_id`, `body`), action=send_channel (`team_id`, "
+        "CADA mensagem num card): action=send_user (`to` = e-mail de UMA pessoa da empresa, `body`; abre "
+        "o chat 1:1 se ainda não existir), action=send_chat (`chat_id`, `body`), action=send_channel (`team_id`, "
         "`channel_id`, `body`); texto puro. Só responda/poste quando o usuário pedir. " + _NOTE
     ),
     "m365_tasks": (
@@ -185,7 +202,7 @@ PROPS: dict[str, dict[str, Any]] = {
     },
     "m365_teams": {
         "chat_id": {"type": "string"}, "team_id": {"type": "string"}, "channel_id": {"type": "string"},
-        "limit": {"type": "integer"}, "body": {"type": "string"},
+        "limit": {"type": "integer"}, "body": {"type": "string"}, "to": {"type": "string"},
     },
     "m365_calendar": {
         "start": {"type": "string"}, "end": {"type": "string"}, "timezone": {"type": "string"},
@@ -355,6 +372,13 @@ def approval_prompt(op: str, a: dict[str, Any], current: dict[str, Any] | None =
             + (f"\nTópico: {_clip(chat.get('topic'), 120)}" if chat.get("topic") else "")
             + f"\n\n{_clip(a.get('body'), 800)}"
         )
+    if op == "teams_user_send":
+        who = (current or {}).get("user") or {}
+        return (
+            "ENVIAR mensagem no Teams (chat 1:1)\n"
+            f"Para: {_clip(who.get('name'), 120) or '—'} <{_clip(who.get('email') or a.get('to'), 200)}>\n\n"
+            f"{_clip(a.get('body'), 800)}"
+        )
     if op == "teams_channel_send":
         ch = (current or {}).get("channel") or {}
         return (
@@ -418,16 +442,25 @@ def make_handler(gateway_url: str, instance_token: str, tool: str):
             return {"ok": False, "error": f"HTTP {resp.status_code}"}
         if not isinstance(data, dict):
             return {"ok": False, "error": "invalid response"}
-        if data.get("code") == "not_connected":
-            data["error"] = "O usuário ainda não conectou o Microsoft 365 (Configurações → Microsoft 365)."
-        elif data.get("code") == "pack_disabled":
-            data["error"] = "O administrador ainda não habilitou esta função do Microsoft 365 (Admin > Microsoft 365 > Recursos opcionais)."
-        elif data.get("code") == "write_not_granted":
-            data["error"] = "Sem permissão de escrita: o usuário precisa reconectar o Microsoft 365 (Configurações)."
+        if data.get("code") in _BLOCKED:
+            data["error"] = _BLOCKED[data["code"]]
         return data
+
+    async def _status() -> str:
+        data = await _post("status", {})
+        if not data.get("ok"):
+            return json.dumps(data, ensure_ascii=False)
+        ops = data.get("ops") or {}
+        states = {act: str(ops.get(op) or "unknown") for act, op in sorted(actions.items())}
+        return json.dumps({
+            "ok": True, "connected": data.get("connected"), "actions": states,
+            "reasons": {c: _BLOCKED[c] for c in sorted(set(states.values())) if c in _BLOCKED},
+        }, ensure_ascii=False)
 
     async def _run(args: dict[str, Any]) -> str:
         action = str(args.get("action") or "")
+        if action == "status":
+            return await _status()
         op = actions.get(action)
         if op is None:
             return json.dumps({"ok": False, "error": f"action must be one of {sorted(actions)}"})
@@ -435,6 +468,11 @@ def make_handler(gateway_url: str, instance_token: str, tool: str):
         if op in _MAIL_BATCH and "ids" not in body and body.get("id"):
             body["ids"] = [body.pop("id")]  # one message = a batch of one (the card and the call agree)
         if op in APPROVAL_OPS:
+            # never ask the human to approve something the gateway is going to refuse
+            code = ((await _post("status", {})).get("ops") or {}).get(op)
+            if code in _BLOCKED:
+                return json.dumps({"ok": False, "executed": False, "code": code, "error": _BLOCKED[code]},
+                                  ensure_ascii=False)
             current = None
             # show the human WHAT is being changed/addressed, not just an opaque id
             lookup = {
@@ -453,6 +491,7 @@ def make_handler(gateway_url: str, instance_token: str, tool: str):
                     "drive_id": body.get("drive_id"), "item_id": body.get("item_id"),
                     "sheet": body.get("sheet"), "range": body.get("range")}),
                 "teams_chat_send": ("teams_chat_get", {"chat_id": body.get("chat_id")}),
+                "teams_user_send": ("teams_user_get", {"to": body.get("to")}),
                 "teams_channel_send": ("teams_channel_get", {
                     "team_id": body.get("team_id"), "channel_id": body.get("channel_id")}),
             }.get(op)
@@ -485,10 +524,10 @@ def register_m365_tools(registry: Any, *, gateway_url: str, instance_token: str)
         for tool, actions in ACTIONS.items():
             spec = ToolSpec(
                 name=tool,
-                description=DESCRIPTIONS[tool],
+                description=_STATUS_HINT + DESCRIPTIONS[tool],
                 parameters={
                     "type": "object",
-                    "properties": {"action": {"type": "string", "enum": sorted(actions)}, **PROPS[tool]},
+                    "properties": {"action": {"type": "string", "enum": sorted([*actions, "status"])}, **PROPS[tool]},
                     "required": ["action"],
                 },
             )

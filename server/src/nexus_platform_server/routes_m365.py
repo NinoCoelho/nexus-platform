@@ -300,16 +300,49 @@ async def internal_m365_triggers(request: Request) -> JSONResponse:
     return JSONResponse({"ok": True, "wants": len(wants)})
 
 
-@router.post("/internal/m365/{op}")
-async def internal_m365(op: str, request: Request) -> JSONResponse:
-    """One endpoint per allowlisted operation. The worker never holds a Graph token."""
+_BLOCKED = {
+    "write_disabled": "write access to Microsoft 365 is disabled by the admin",
+    "write_not_granted": "write permission not granted; the user must reconnect Microsoft 365",
+}
+
+
+def _op_block(ent: Any, cfg: Any, user_id: str, op: str) -> str:
+    """Why ``op`` cannot run for this user ("" = allowed). The ONE rule, used both to refuse
+    a call and to answer ``status``, so what the agent promises matches what runs."""
+    if OP_PACKS.get(op) and OP_PACKS[op] not in cfg.active_packs:
+        return "pack_disabled"
+    if op in WRITE_OPS:
+        # Defense in depth: the worker already asked the human; the gateway still requires the
+        # admin switch and that THIS user consented to the write scopes (else: reconnect).
+        if not cfg.allow_write:
+            return "write_disabled"
+        need = WRITE_SCOPES[op]
+        if not all(ent.m365.has_scope(user_id, s) for s in ((need,) if isinstance(need, str) else need)):
+            return "write_not_granted"
+    return ""
+
+
+def _op_status(ent: Any, cfg: Any, user_id: str, op: str, connected: bool) -> str:
+    block = _op_block(ent, cfg, user_id, op)
+    if block in ("pack_disabled", "write_disabled"):
+        return block
+    if not connected:
+        return "not_connected"
+    if not block and op in OP_PACKS:
+        # connected before the admin turned the pack on: Graph would answer 403
+        read = cfg.PACKS[OP_PACKS[op]][0]
+        if read and not any(ent.m365.has_scope(user_id, s) for s in read):
+            return "read_not_granted"
+    return block or "ok"
+
+
+def _m365_caller(request: Request) -> tuple[Any, Any, str] | JSONResponse:
+    """(enterprise, config, user id) of the calling worker, or the refusal."""
     from .llm_proxy import _instance_handle
 
     handle, error = _instance_handle(request)
     if error is not None:
         return error
-    if op not in READ_OPS and op not in WRITE_OPS:
-        return JSONResponse({"ok": False, "error": "unknown operation"}, status_code=404)
     platform = _platform(request)
     user = platform.store.get_user(handle.user_id)
     plan = platform.store.get_plan(str((user or {}).get("plan_id") or ""))
@@ -322,21 +355,37 @@ async def internal_m365(op: str, request: Request) -> JSONResponse:
     cfg = ent.m365_config()
     if not cfg.ready:
         return JSONResponse({"ok": False, "error": "Microsoft 365 connector is off"}, status_code=404)
-    if OP_PACKS.get(op) and OP_PACKS[op] not in cfg.active_packs:
-        return JSONResponse(
-            {"ok": False, "error": f"the '{OP_PACKS[op]}' feature is not enabled by the admin",
-             "code": "pack_disabled"}, status_code=403)
-    if op in WRITE_OPS:
-        # Defense in depth: the worker already asked the human; the gateway still requires the
-        # admin switch and that THIS user consented to the write scope (else: reconnect).
-        if not cfg.allow_write:
-            return JSONResponse(
-                {"ok": False, "error": "write access to Microsoft 365 is disabled by the admin",
-                 "code": "write_disabled"}, status_code=403)
-        if not ent.m365.has_scope(handle.user_id, WRITE_SCOPES[op]):
-            return JSONResponse(
-                {"ok": False, "error": "write permission not granted; the user must reconnect Microsoft 365",
-                 "code": "write_not_granted"}, status_code=403)
+    return ent, cfg, handle.user_id
+
+
+@router.post("/internal/m365/status")  # before /{op}
+async def internal_m365_status(request: Request) -> JSONResponse:
+    """What works right now for this user. No Graph call; never a scope list, token or tenant."""
+    caller = _m365_caller(request)
+    if isinstance(caller, JSONResponse):
+        return caller
+    ent, cfg, user_id = caller
+    connected = ent.estore.m365_get_token(user_id) is not None
+    return JSONResponse({
+        "ok": True, "connected": connected, "allow_write": cfg.allow_write,
+        "packs": list(cfg.active_packs),
+        "ops": {op: _op_status(ent, cfg, user_id, op, connected) for op in sorted({*READ_OPS, *WRITE_OPS})},
+    })
+
+
+@router.post("/internal/m365/{op}")
+async def internal_m365(op: str, request: Request) -> JSONResponse:
+    """One endpoint per allowlisted operation. The worker never holds a Graph token."""
+    caller = _m365_caller(request)
+    if isinstance(caller, JSONResponse):
+        return caller
+    ent, cfg, user_id = caller
+    if op not in READ_OPS and op not in WRITE_OPS:
+        return JSONResponse({"ok": False, "error": "unknown operation"}, status_code=404)
+    block = _op_block(ent, cfg, user_id, op)
+    if block:
+        error = _BLOCKED.get(block) or f"the '{OP_PACKS[op]}' feature is not enabled by the admin"
+        return JSONResponse({"ok": False, "error": error, "code": block}, status_code=403)
     try:
         args = await request.json()
     except ValueError:
@@ -345,14 +394,14 @@ async def internal_m365(op: str, request: Request) -> JSONResponse:
         args = {}
     try:
         async with ent.http_factory() as http:
-            graph = ent.m365.graph_for(http, handle.user_id)
+            graph = ent.m365.graph_for(http, user_id)
             if op == "sp_read":
                 result = await sp_read(graph, args, cfg.max_attachment_mb * 1_048_576)
             elif op == "mail_attachment":
                 result = await mail_attachment(graph, args, cfg.max_attachment_mb * 1_048_576)
             elif op in WRITE_OPS:
                 result = await WRITE_OPS[op](graph, args)
-                log.info("m365: write %s by user %s", op, handle.user_id)  # audit trail, no content
+                log.info("m365: write %s by user %s", op, user_id)  # audit trail, no content
             else:
                 result = await READ_OPS[op](graph, args)
     except M365Error as exc:
