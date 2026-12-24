@@ -133,6 +133,9 @@ class KnowledgeIndex:
         self.write_lock = threading.RLock()
         with self.write_lock:
             self._c.executescript(_DDL)
+            # Search rows without a chunk (chunks deleted by hand in the database) would
+            # collide with the reused chunk ids and make every new write fail.
+            self._c.execute("DELETE FROM kfts WHERE rowid NOT IN (SELECT id FROM kchunks)")
             self._c.commit()
 
     @property
@@ -166,8 +169,8 @@ class KnowledgeIndex:
         """Reindexes the whole document. For `sp`, `acl` is REQUIRED in the
         call (empty list = nobody sees it): the caller never indexes without having
         resolved the ACL."""
-        with self.write_lock:
-            c = self._c
+        c = self._c
+        with self.write_lock, c:  # commits, or rolls back on error
             row = c.execute(
                 "SELECT id FROM kdocs WHERE source=? AND ns=? AND path=?", (source, ns, path)
             ).fetchone()
@@ -196,7 +199,6 @@ class KnowledgeIndex:
                     (cur.lastrowid, text, title),
                 )
             self._write_acl(doc_id, acl or [])
-            c.commit()
             return doc_id
 
     def _write_acl(self, doc_id: int, identities: list[str]) -> None:
@@ -205,20 +207,18 @@ class KnowledgeIndex:
             self._c.execute("INSERT INTO kacl(doc_id,identity) VALUES(?,?)", (doc_id, ident))
 
     def set_acl(self, doc_id: int, identities: list[str], checked_at: str) -> None:
-        with self.write_lock:
+        with self.write_lock, self._c:
             self._write_acl(doc_id, identities)
             self._c.execute(
                 "UPDATE kdocs SET acl_state=?, acl_checked_at=? WHERE id=?",
                 ("ok" if identities else "unresolved", checked_at, doc_id),
             )
-            self._c.commit()
 
     def delete_doc_id(self, doc_id: int) -> None:
-        with self.write_lock:
+        with self.write_lock, self._c:
             self._drop_chunks(doc_id)
             self._c.execute("DELETE FROM kacl WHERE doc_id=?", (doc_id,))
             self._c.execute("DELETE FROM kdocs WHERE id=?", (doc_id,))
-            self._c.commit()
 
     def delete_doc(self, source: str, ns: str, path: str) -> bool:
         row = self._c.execute(

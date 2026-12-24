@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import asyncio
 import datetime as dt
+import sqlite3
 import time
 from pathlib import Path
 
@@ -24,7 +25,7 @@ from enterprise_fakes import (
 from nexus_platform_server import kb_extract_child
 from nexus_platform_server.graph import GraphError
 from nexus_platform_server.kb_extractors import ExtractError, extract_markdown
-from nexus_platform_server.knowledge import chunk_text
+from nexus_platform_server.knowledge import KnowledgeIndex, chunk_text
 
 G_RH = "aaaaaaaa-0000-0000-0000-00000000000a"
 G_TI = "bbbbbbbb-0000-0000-0000-00000000000b"
@@ -463,3 +464,19 @@ def test_sharepoint_extraction_cost_is_bounded() -> None:
     chunks = chunk_text(giant)
     assert time.monotonic() - started < 2 and max(map(len, chunks)) <= 1200
     assert "".join(chunks).replace(" ", "").replace("\n", "") == giant.replace("\n", "")
+
+
+def test_knowledge_index_recovers_from_orphan_search_rows(tmp_path: Path) -> None:
+    db = tmp_path / "knowledge.db"
+    idx = KnowledgeIndex(db)
+    idx.upsert_doc("sp", "a", "x.txt", "x", "antigo", acl=["upn:a@b"])
+    for table in ("kacl", "kchunks", "kdocs"):  # manual cleanup that forgot the FTS table
+        idx._c.execute(f"DELETE FROM {table}")
+    idx._c.commit()
+    with pytest.raises(sqlite3.IntegrityError):
+        idx.upsert_doc("sp", "a", "y.txt", "y", "novo", acl=["upn:a@b"])
+    assert not idx._c.in_transaction and idx.count("sp") == 0  # rolled back
+
+    healed = KnowledgeIndex(db)
+    healed.upsert_doc("sp", "a", "y.txt", "y", "novo", acl=["upn:a@b"])
+    assert healed.count("sp") == 1
