@@ -7,14 +7,14 @@
 // board indicators (OverviewPane), then the recent activity (limited; a click opens its details).
 
 import { useCallback, useEffect, useState } from "react";
-import { Check, FolderOpen, X } from "lucide-react";
+import { Check, X } from "lucide-react";
 import { api } from "../../api";
-import { useT, type I18nKey } from "../../i18n";
+import { useT } from "../../i18n";
 import { Button } from "../Button";
-import { Dialog } from "../ui";
 import OverviewPane from "./OverviewPane";
-import { activityFeed, inboxKindKey, inboxTarget, limitRows, type InboxItem, type Role } from "./model";
-import { Avatar, Empty, PaneIntro, RoleSelect, When, type Guard } from "./parts";
+import ActivityFeed from "./ActivityFeed";
+import { inboxKindKey, type InboxItem, type Role } from "./model";
+import { Avatar, Empty, PaneIntro, RoleSelect, type Guard } from "./parts";
 
 export type Req = {
   id: string; folder_id: string; folder_name: string; requester_email: string; role: Role;
@@ -22,19 +22,15 @@ export type Req = {
 };
 export type TabId = "inbox" | "folders" | "skills";
 
-const ACTIVITY_LIMIT = 10;
-
-export default function InboxPane({ items, unread, guard, reload, goTab, onOpenInVault, me = "" }: {
+export default function InboxPane({ items, unread, guard, reload, goTab, openFolder, onOpenInVault, me = "" }: {
   items: InboxItem[];
   /** Server total, the same number the menu and the tab show. */
   unread: number; guard: Guard; reload: () => Promise<void>;
-  goTab: (t: TabId) => void; onOpenInVault: (p: string) => void; me?: string;
+  goTab: (t: TabId) => void; openFolder: (id: string) => void; onOpenInVault: (p: string) => void; me?: string;
 }) {
   const { t } = useT();
   const [pending, setPending] = useState<Req[]>([]);
   const [roles, setRoles] = useState<Record<string, Role>>({});
-  const [showAll, setShowAll] = useState(false);
-  const [detail, setDetail] = useState<InboxItem | null>(null);
 
   // Newest id, not the length: the list stays at the page size once it is full.
   const newest = items[0]?.id ?? 0;
@@ -51,21 +47,8 @@ export default function InboxPane({ items, unread, guard, reload, goTab, onOpenI
     await loadPending();
     await reload();
   });
-  const open = (it: InboxItem) => guard(async () => {
-    if (!it.read_at) await api("POST", "/api/inbox/read", { ids: [it.id] });
-    const target = inboxTarget(it);
-    if (target.vaultPath) onOpenInVault(target.vaultPath);
-    else if (target.tab !== "none") goTab(target.tab);
-    await reload();
-  });
-
-  // Pending requests are the cards above; answered ones are history, not news.
-  const feedAll = activityFeed(items);
-  const { shown: feed, hidden } = limitRows(feedAll, showAll ? feedAll.length : ACTIVITY_LIMIT);
-  const openDetail = (it: InboxItem) => {
-    setDetail(it);
-    if (!it.read_at) void guard(async () => { await api("POST", "/api/inbox/read", { ids: [it.id] }); await reload(); });
-  };
+  // Pending requests are the cards below; everything else is the activity feed.
+  const hasNews = items.some((i) => inboxKindKey(i.kind) !== "request");
 
   return (
     <div className="co-stack">
@@ -99,68 +82,13 @@ export default function InboxPane({ items, unread, guard, reload, goTab, onOpenI
 
       <OverviewPane me={me} guard={guard} onOpenInVault={onOpenInVault} version={newest} />
 
-      {feedAll.length === 0 && pending.length === 0 && (
+      {!hasNews && pending.length === 0 && (
         <Empty title={t("collab.inbox.emptyTitle")} text={t("collab.inbox.emptyText")}
           action={<Button size="compact" variant="secondary" onClick={() => goTab("folders")}>{t("collab.inbox.goFolders")}</Button>} />
       )}
 
-      {(feed.length > 0 || unread > 0) && (
-        <section aria-label={t("collab.inbox.activity")}>
-          <PaneIntro
-            title={t("collab.inbox.activity")}
-            text={unread ? t("collab.inbox.unread", { n: unread }) : t("collab.inbox.allRead")}
-            action={unread > 0 ? (
-              <Button variant="ghost" size="compact" onClick={() => guard(async () => { await api("POST", "/api/inbox/read", {}); await reload(); })}>
-                {t("collab.inbox.markAll")}
-              </Button>
-            ) : undefined}
-          />
-          <ul className="co-feed">
-            {feed.map((it) => {
-              const target = inboxTarget(it);
-              const clickable = Boolean(target.vaultPath) || target.tab !== "none";
-              return (
-                <li key={it.id} className={`co-feed-row ${it.read_at ? "" : "co-unread"}`}>
-                  <span className="co-dot" aria-hidden />
-                  <div className="co-grow">
-                    <button type="button" className="co-link" onClick={() => openDetail(it)}>
-                      <span className="co-feed-title">{it.title}</span>
-                    </button>
-                    <p className="co-sub">{t(`collab.inbox.kind.${inboxKindKey(it.kind)}` as I18nKey)} · <When iso={it.created_at} /></p>
-                  </div>
-                  {clickable ? (
-                    <Button size="compact" variant="secondary" onClick={() => open(it)}>
-                      {target.vaultPath ? <><FolderOpen size={14} /> {t("collab.inbox.openVault")}</> : t("collab.inbox.view")}
-                    </Button>
-                  ) : !it.read_at ? (
-                    <Button size="compact" variant="ghost" onClick={() => open(it)}>{t("collab.inbox.markRead")}</Button>
-                  ) : null}
-                </li>
-              );
-            })}
-          </ul>
-          {hidden > 0 && (
-            <Button variant="ghost" size="compact" onClick={() => setShowAll(true)}>{t("collab.overview.seeAll", { n: hidden })}</Button>
-          )}
-        </section>
-      )}
-
-      {detail && (
-        <Dialog open title={t(`collab.inbox.kind.${inboxKindKey(detail.kind)}` as I18nKey)} onClose={() => setDetail(null)} actions={
-          <>
-            <Button variant="ghost" onClick={() => setDetail(null)}>{t("collab.overview.close")}</Button>
-            {inboxTarget(detail).vaultPath && (
-              <Button variant="primary" onClick={() => { onOpenInVault(inboxTarget(detail).vaultPath!); setDetail(null); }}>
-                <FolderOpen size={14} /> {t("collab.inbox.openVault")}
-              </Button>
-            )}
-          </>
-        }>
-          <p className="co-feed-title">{detail.title}</p>
-          {detail.body && <p className="co-sub">{detail.body}</p>}
-          <p className="co-sub"><When iso={detail.created_at} /></p>
-        </Dialog>
-      )}
+      <ActivityFeed version={newest} unread={unread} guard={guard} reload={reload}
+        goTab={goTab} openFolder={openFolder} onOpenInVault={onOpenInVault} />
     </div>
   );
 }

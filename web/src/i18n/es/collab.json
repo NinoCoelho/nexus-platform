@@ -138,5 +138,16 @@
   "collab.overview.close": "Cerrar",
   "collab.inbox.kind.completion": "Conclusión",
   "collab.overview.loadFailed": "No se pudieron cargar todos tus pendientes y tableros. Lo que se muestra puede estar incompleto.",
-  "collab.overview.retry": "Reintentar"
+  "collab.overview.retry": "Reintentar",
+  "collab.inbox.openCard": "Abrir tarjeta",
+  "collab.inbox.markUnread": "Marcar como no leído",
+  "collab.inbox.filter": "Filtrar actividad",
+  "collab.inbox.filterAll": "Todo",
+  "collab.inbox.search": "Buscar en la actividad",
+  "collab.inbox.noMatch": "No hay coincidencias.",
+  "collab.inbox.gone": "Ese elemento ya no existe o ya no tienes acceso.",
+  "collab.inbox.loadMore": "Cargar más",
+  "collab.inbox.by": "Por {who}",
+  "collab.inbox.today": "Hoy",
+  "collab.inbox.yesterday": "Ayer"
 }

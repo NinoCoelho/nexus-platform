@@ -29,17 +29,35 @@ class InboxMixin(StoreBase):
             self._conn.commit()
             return int(cur.lastrowid)
 
-    def inbox_list(self, user_id: str, *, unread_only: bool = False, limit: int = 50) -> list[dict[str, Any]]:
-        sql = "SELECT * FROM inbox WHERE user_id=?"
+    def inbox_list(
+        self, user_id: str, *, unread_only: bool = False, limit: int = 50,
+        before_id: int | None = None, kinds: list[str] | None = None, q: str = "",
+    ) -> list[dict[str, Any]]:
+        """Newest first. ``before_id`` is the cursor for the next (older) page."""
+        sql = ("SELECT i.*, u.email AS actor_email FROM inbox i"
+               " LEFT JOIN users u ON u.id=i.actor_id WHERE i.user_id=?")
+        args: list[Any] = [user_id]
         if unread_only:
-            sql += " AND read_at IS NULL"
-        sql += " ORDER BY id DESC LIMIT ?"
+            sql += " AND i.read_at IS NULL"
+        if before_id is not None:
+            sql += " AND i.id<?"
+            args.append(int(before_id))
+        if kinds:
+            sql += f" AND i.kind IN ({','.join('?' * len(kinds))})"
+            args.extend(kinds)
+        if q.strip():
+            like = "%" + q.strip().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
+            sql += " AND (i.title LIKE ? ESCAPE '\\' OR i.body LIKE ? ESCAPE '\\' OR u.email LIKE ? ESCAPE '\\')"
+            args.extend([like, like, like])
+        sql += " ORDER BY i.id DESC LIMIT ?"
+        args.append(max(1, min(int(limit), 200)))
         with self.write_lock:
-            rows = self._conn.execute(sql, (user_id, max(1, min(int(limit), 200)))).fetchall()
+            rows = self._conn.execute(sql, args).fetchall()
         out = []
         for r in rows:
             d = dict(r)
             d["ref"] = json.loads(d.pop("ref_json") or "{}")
+            d["actor_email"] = d["actor_email"] or ""
             out.append(d)
         return out
 
@@ -75,6 +93,17 @@ class InboxMixin(StoreBase):
                 "UPDATE inbox SET read_at=? WHERE kind='shared_access_request' AND read_at IS NULL"
                 " AND json_extract(ref_json, '$.request_id')=?",
                 (_now_iso(), request_id),
+            )
+            self._conn.commit()
+            return cur.rowcount
+
+    def inbox_mark_unread(self, user_id: str, ids: list[int]) -> int:
+        if not ids:
+            return 0
+        with self.write_lock:
+            cur = self._conn.execute(
+                f"UPDATE inbox SET read_at=NULL WHERE user_id=? AND id IN ({','.join('?' * len(ids))})",
+                (user_id, *[int(i) for i in ids]),
             )
             self._conn.commit()
             return cur.rowcount

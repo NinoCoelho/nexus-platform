@@ -138,5 +138,16 @@
   "collab.overview.close": "Close",
   "collab.inbox.kind.completion": "Completion",
   "collab.overview.loadFailed": "Couldn't load all your pending work and boards. What is shown may be incomplete.",
-  "collab.overview.retry": "Try again"
+  "collab.overview.retry": "Try again",
+  "collab.inbox.openCard": "Open card",
+  "collab.inbox.markUnread": "Mark as unread",
+  "collab.inbox.filter": "Filter activity",
+  "collab.inbox.filterAll": "Everything",
+  "collab.inbox.search": "Search activity",
+  "collab.inbox.noMatch": "Nothing matches.",
+  "collab.inbox.gone": "That item no longer exists or you no longer have access to it.",
+  "collab.inbox.loadMore": "Load more",
+  "collab.inbox.by": "By {who}",
+  "collab.inbox.today": "Today",
+  "collab.inbox.yesterday": "Yesterday"
 }

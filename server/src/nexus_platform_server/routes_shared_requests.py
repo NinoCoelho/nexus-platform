@@ -141,17 +141,28 @@ class ReadPayload(BaseModel):
 
 
 @inbox_router.get("")
-def list_inbox(request: Request, unread: bool = False, limit: int = 50) -> dict[str, Any]:
+def list_inbox(
+    request: Request, unread: bool = False, limit: int = 50,
+    before_id: int | None = None, kind: str = "", q: str = "",
+) -> dict[str, Any]:
     platform, user = _ctx(request)
     uid = str(user["id"])
+    kinds = [k for k in kind.split(",") if k][:20]
     return {"unread": platform.store.inbox_unread_count(uid),
-            "items": platform.store.inbox_list(uid, unread_only=unread, limit=limit)}
+            "items": platform.store.inbox_list(
+                uid, unread_only=unread, limit=limit, before_id=before_id, kinds=kinds, q=q[:100])}
 
 
 @inbox_router.post("/read")
 def mark_read(payload: ReadPayload, request: Request) -> dict[str, Any]:
     platform, user = _ctx(request)
     return {"ok": True, "marked": platform.store.inbox_mark_read(str(user["id"]), payload.ids)}
+
+
+@inbox_router.post("/unread")
+def mark_unread(payload: ReadPayload, request: Request) -> dict[str, Any]:
+    platform, user = _ctx(request)
+    return {"ok": True, "marked": platform.store.inbox_mark_unread(str(user["id"]), payload.ids or [])}
 
 
 # --- assignee picker (who can be given a card / event in this file) ----------------
