@@ -17,7 +17,7 @@ Container security contract (all flags below are mandatory):
 * read-only rootfs + ``tmpfs`` on ``/tmp``;
 * CPU, memory and process limits coming from the plan;
 * network disabled by default (``--network none``);
-* no Docker socket, no secrets, no provider keys.
+* no Docker socket, no creds, no provider keys.
 
 All Docker interaction goes through an injectable function (``docker``),
 so tests cover the design without a daemon. The isolation test with
@@ -44,6 +44,7 @@ from typing import Any
 
 from .capabilities import plan_flags
 from .egress_proxy import parse_pattern
+from .sandbox_secrets import StreamMask, mask
 
 log = logging.getLogger(__name__)
 
@@ -180,7 +181,8 @@ class SandboxBusy(RuntimeError):
 
 
 async def _real_docker(
-    docker_bin: str, *args: str, timeout: float | None = None
+    docker_bin: str, *args: str, timeout: float | None = None,
+    env: dict[str, str] | None = None
 ) -> tuple[int, bytes, bytes]:
     proc = await asyncio.create_subprocess_exec(
         docker_bin,
@@ -188,6 +190,7 @@ async def _real_docker(
         stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.PIPE,
         stdin=asyncio.subprocess.DEVNULL,
+        env={**os.environ, **env} if env else None,
     )
     try:
         out, err = await asyncio.wait_for(proc.communicate(), timeout=timeout)
@@ -201,7 +204,8 @@ async def _real_docker(
 
 
 async def _real_docker_stream(
-    docker_bin: str, *args: str, timeout: float | None = None, on_chunk: ChunkFn | None = None
+    docker_bin: str, *args: str, timeout: float | None = None,
+    env: dict[str, str] | None = None, on_chunk: ChunkFn | None = None
 ) -> tuple[int, bytes, bytes]:
     """Like ``_real_docker``, but delivers the output in chunks as it arrives.
 
@@ -214,6 +218,7 @@ async def _real_docker_stream(
         stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.PIPE,
         stdin=asyncio.subprocess.DEVNULL,
+        env={**os.environ, **env} if env else None,
     )
     bufs = {"stdout": bytearray(), "stderr": bytearray()}
 
@@ -260,6 +265,7 @@ class _Job:
     finished: bool = False
     stopped: bool = False
     exit_code: int | None = None
+    creds: dict[str, str] = field(default_factory=dict)  # masked in the logs
 
     def live(self) -> bool:
         return not (self.finished or self.stopped) and time.monotonic() < self.deadline + 5
@@ -509,7 +515,14 @@ class TerminalSandbox:
         policy: TerminalPolicy,
         spill_dir: Path | None = None,
         on_chunk: ChunkFn | None = None,
+        creds: dict[str, str] | None = None,
     ) -> ExecResult:
+        creds = creds or {}
+        # `-e NAME` without a value: docker copies it from the client's env, so the
+        # value never shows up in the host process list.
+        secret_flags = [arg for name in creds for arg in ("-e", name)]
+        secret_env: dict[str, Any] = {"env": creds} if creds else {}
+        stream_mask = StreamMask(creds, on_chunk) if creds and on_chunk is not None else None
         sem = self._sems.setdefault(user_id, asyncio.Semaphore(policy.max_concurrent))
         if sem.locked():
             raise SandboxBusy("too many commands running — wait for one to finish")
@@ -527,16 +540,20 @@ class TerminalSandbox:
             argv = [
                 "exec", "-i", "-w", workdir,
                 "-e", f"NEXUS_OP={op_id}",
+                *secret_flags,
                 name, "timeout", "-k", "2", str(timeout_s), "sh", "-c", command,
             ]
             started = time.monotonic()
             try:
                 if on_chunk is not None:
                     rc, out, err = await self._docker_stream(
-                        *argv, timeout=timeout_s + 15, on_chunk=on_chunk
+                        *argv, timeout=timeout_s + 15, on_chunk=stream_mask or on_chunk,
+                        **secret_env,
                     )
+                    if stream_mask is not None:
+                        stream_mask.flush()
                 else:
-                    rc, out, err = await self._docker(*argv, timeout=timeout_s + 15)
+                    rc, out, err = await self._docker(*argv, timeout=timeout_s + 15, **secret_env)
             except asyncio.CancelledError:
                 await self.cancel(op_id)
                 raise
@@ -556,7 +573,9 @@ class TerminalSandbox:
                     ok=False, exit_code=None, cancelled=True, error="cancelled by the user",
                     duration_ms=duration,
                 )
-            return self._finish(op_id, rc, out, err, duration, spill_dir, timeout_s)
+            return self._finish(
+                op_id, rc, mask(out, creds), mask(err, creds), duration, spill_dir, timeout_s
+            )
 
     def _finish(
         self,
@@ -658,7 +677,8 @@ class TerminalSandbox:
         }
 
     async def start_job(
-        self, *, user_id: str, command: str, cwd: str | None, workspace: Path, policy: TerminalPolicy
+        self, *, user_id: str, command: str, cwd: str | None, workspace: Path, policy: TerminalPolicy,
+        creds: dict[str, str] | None = None,
     ) -> dict[str, Any]:
         for job in [j for j in self._jobs.values() if j.user_id == user_id and j.live()]:
             await self._refresh(job)
@@ -676,10 +696,13 @@ class TerminalSandbox:
             f"timeout -k 2 {int(policy.job_timeout_s)} sh -c \"$NEXUS_JOB_CMD\" "
             f">{JOBS_DIR}/{job_id}.log 2>&1; echo $? >{JOBS_DIR}/{job_id}.exit"
         )
+        creds = creds or {}
         rc, _, err = await self._docker(
             "exec", "-d", "-w", workdir,
             "-e", f"NEXUS_OP=job-{job_id}", "-e", f"NEXUS_JOB_CMD={command}",
+            *[arg for name in creds for arg in ("-e", name)],
             self.container_name(user_id), "sh", "-c", wrapper, timeout=20,
+            **({"env": creds} if creds else {}),
         )
         if rc != 0:
             raise SandboxUnavailable(
@@ -687,6 +710,7 @@ class TerminalSandbox:
             )
         now = time.monotonic()
         job = _Job(job_id, user_id, command, workdir, now, now + policy.job_timeout_s)
+        job.creds = creds
         self._jobs[job_id] = job
         self._last_used[user_id] = now
         return self._job_view(job)
@@ -713,7 +737,7 @@ class TerminalSandbox:
         self._last_used[user_id] = time.monotonic()
         return {
             **self._job_view(job),
-            "output": out.decode("utf-8", "replace") if rc == 0 else "",
+            "output": mask(out, job.creds).decode("utf-8", "replace") if rc == 0 else "",
             "next_since": since + (len(out) if rc == 0 else 0),
         }
 

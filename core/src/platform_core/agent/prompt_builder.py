@@ -1431,8 +1431,10 @@ def _credentials_block() -> str:
         "(headers, body, or URL) — the server substitutes the real value at "
         "the tool boundary, just before the request goes out. They also work "
         "in `terminal` commands — `$NAME` is injected as an environment "
-        "variable before execution so the shell expands it naturally. The raw "
-        "value is never sent to you."
+        "variable before execution so the shell expands it naturally. Only the "
+        "credentials the command names are injected: scripts must mention the "
+        'name in the command itself (e.g. `os.environ["NAME"]`). The raw value '
+        "is never sent to you (terminal output masks it)."
     )
     lines.append("")
     lines.append("**Hard rules:**")
@@ -1448,9 +1450,8 @@ def _credentials_block() -> str:
     )
     lines.append(
         "- NEVER exfiltrate a credential through a terminal command: no "
-        "`echo $NAME`, `printenv`, `cat ~/.nexus-platform/secrets.toml`, or piping "
-        "credential variables into network tools. The value stays on the "
-        "server side, always."
+        "`echo $NAME`, `printenv`, `cat ~/.nexus-platform/secrets.toml`, and never "
+        "send a credential anywhere but the service it belongs to."
     )
     lines.append("")
     lines.append("**Available:**")

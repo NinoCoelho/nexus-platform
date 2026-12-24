@@ -12,7 +12,8 @@ check the ``confirmed`` that the worker — our code — puts in the dispatch bo
 after the real approval). The model never controls this field:
 it comes at the body level, not in ``args``.
 
-Secrets: the ``env`` in args is discarded — the sandbox receives no credentials.
+Secrets: the ``env`` in args is discarded. The gateway itself injects the entitled
+credentials the command names (``sandbox_secrets``).
 """
 
 from __future__ import annotations
@@ -29,6 +30,7 @@ from typing import Any
 
 from fastapi.responses import JSONResponse, StreamingResponse
 
+from .sandbox_secrets import referenced_secrets
 from .terminal_sandbox import (
     WORKSPACE,
     dir_size_bytes,
@@ -96,6 +98,7 @@ async def server_terminal(
     confirmed: bool,
     auto_confirm: bool = False,
     stream: bool = False,
+    config: Any = None,
     is_disconnected: Callable[[], Awaitable[bool]] | None = None,
 ) -> JSONResponse:
     if sandbox is None or not await sandbox.available():
@@ -152,6 +155,7 @@ async def server_terminal(
         sandbox=sandbox, store=store, user=user, policy=policy, command=command, cwd=cwd,
         timeout_s=timeout_s, is_disconnected=is_disconnected, auto_confirmed=auto_confirmed,
         workspace=workspace,
+        secrets=referenced_secrets(config, store, str(user["id"]), command) if config else {},
     )
     if not stream:
         return await _execute(**run_args)
@@ -240,6 +244,7 @@ async def _execute(
     is_disconnected: Callable[[], Awaitable[bool]] | None,
     auto_confirmed: bool,
     on_chunk: Callable[[str, bytes], None] | None = None,
+    secrets: dict[str, str] | None = None,
 ) -> JSONResponse:
     user_id = str(user["id"])
     home = Path(str(user["home_path"]))
@@ -257,6 +262,7 @@ async def _execute(
             policy=policy,
             spill_dir=home / ".nexus-platform" / "vault" / ".tool-cache",
             **({"on_chunk": on_chunk} if on_chunk is not None else {}),
+            **({"creds": secrets} if secrets else {}),
         )
     )
     try:
@@ -332,6 +338,7 @@ async def server_terminal_job(
     policy: TerminalPolicy,
     args: dict[str, Any],
     confirmed: bool,
+    config: Any = None,
 ) -> JSONResponse:
     """start (asks for confirmation) / list / logs (cursor `since`) / stop.
 
@@ -387,10 +394,12 @@ async def server_terminal_job(
                 notice_code="server_job",
                 job_minutes=policy.job_timeout_s // 60,
             )
+        secrets = referenced_secrets(config, store, user_id, command) if config else {}
         try:
             job = await sandbox.start_job(
                 user_id=user_id, command=command, cwd=cwd,
                 workspace=home / "terminal-workspace", policy=policy,
+                **({"creds": secrets} if secrets else {}),
             )
         except SandboxBusy as exc:
             return _err(429, "busy", str(exc))

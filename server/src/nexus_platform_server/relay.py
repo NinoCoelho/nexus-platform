@@ -1043,6 +1043,7 @@ async def _gateway_side_tool(
                 auto_confirm=body.get("skill_runs_on") in ("any", "server"),
                 # `stream: true` (worker only): NDJSON response with tool_progress
                 stream=body.get("stream") is True,
+                config=platform.config,
                 is_disconnected=request.is_disconnected,
             )
     # `terminal_job`: a connected satellite ALWAYS wins (falls to the relay below). Without it,
@@ -1063,7 +1064,7 @@ async def _gateway_side_tool(
         return await server_terminal_job(
             sandbox=getattr(platform, "terminal_sandbox", None),
             store=platform.store, user=user, policy=job_policy, args=args,
-            confirmed=body.get("confirmed") is True,
+            confirmed=body.get("confirmed") is True, config=platform.config,
         )
     if to_server:  # explicitly asked for the server and the plan does not allow it: never falls back to the satellite
         return _err(
