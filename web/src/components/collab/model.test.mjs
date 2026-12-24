@@ -9,7 +9,7 @@ import {
   roleRank, canWrite, canManage, inboxKindKey, inboxTarget, unreadCount, pendingAccess,
   subjectLabel, validFolderName, sharedPath, granteeName, initials, relativeTime, shareableSkills,
   sharedWithSummary, pendingFirst,
-  pendingItems, isOverdue, limitRows, boardRows, overviewKpis, activityFeed, dayOf,
+  pendingItems, isOverdue, limitRows, boardRows, overviewKpis, dayOf, groupByDay, activityQuery,
 } from "./model.ts";
 
 test("role ranks and capabilities", () => {
@@ -129,8 +129,6 @@ test("completion notices are activity and open the item", () => {
   assert.equal(inboxKindKey("completion"), "completion");
   const it = { id: 1, kind: "completion", title: "t", body: "", created_at: "", read_at: null, ref: { path: "Shared/x/b.md" } };
   assert.deepEqual(inboxTarget(it), { tab: "none", vaultPath: "Shared/x/b.md" });
-  const req = { ...it, id: 2, kind: "shared_access_request" };
-  assert.deepEqual(activityFeed([it, req]).map((i) => i.id), [1]);
 });
 
 test("a recurring series is listed once, at its next occurrence from today", () => {
@@ -143,4 +141,33 @@ test("a recurring series is listed once, at its next occurrence from today", () 
   assert.equal(pendingItems([], [occ("2026-01-02")], "2026-01-05").length, 0);
   const once = { path: "c.md", id: "o", title: "Once", start: "2026-01-02T10:00:00Z", occurrence_start: "2026-01-02T10:00:00Z" };
   assert.equal(pendingItems([], [once], "2026-01-05").length, 1);
+});
+
+test("card notices open the card; decisions open the folder unless denied", () => {
+  const base = { id: 1, title: "", body: "", created_at: "", read_at: null };
+  const ref = { path: "Shared/x/b.md", item_id: "c1", item_kind: "kanban_card" };
+  assert.deepEqual(inboxTarget({ ...base, kind: "assignment", ref }), { tab: "none", card: { path: "Shared/x/b.md", id: "c1" } });
+  assert.deepEqual(inboxTarget({ ...base, kind: "assignment", ref: { ...ref, item_kind: "calendar_event" } }),
+    { tab: "none", vaultPath: "Shared/x/b.md" });
+  const d = (status) => inboxTarget({ ...base, kind: "shared_access_decision", ref: { folder_id: "f1", status } });
+  assert.deepEqual(d("approved"), { tab: "folders", folderId: "f1" });
+  assert.deepEqual(d("denied"), { tab: "folders" });
+});
+
+test("activity pages leave requests out and carry the cursor", () => {
+  const all = new URLSearchParams(activityQuery("all", "  ", 30));
+  assert.ok(!all.get("kind").includes("request"));
+  assert.equal(all.get("q"), null);
+  const next = new URLSearchParams(activityQuery("decision", "a&b", 30, 9));
+  assert.equal(next.get("kind"), "shared_access_decision");
+  assert.equal(next.get("q"), "a&b");
+  assert.equal(next.get("before_id"), "9");
+});
+
+test("rows are grouped by local day", () => {
+  const now = new Date(2026, 11, 24, 15, 0);
+  const mk = (id, d) => ({ id, kind: "x", title: "", body: "", read_at: null, ref: {}, created_at: d.toISOString() });
+  const g = groupByDay([mk(3, new Date(2026, 11, 24, 9)), mk(2, new Date(2026, 11, 24, 1)),
+    mk(1, new Date(2026, 11, 23, 23)), mk(0, new Date(2026, 11, 1, 12))], now);
+  assert.deepEqual(g.map((x) => [x.label, x.items.length]), [["today", 2], ["yesterday", 1], ["date", 1]]);
 });

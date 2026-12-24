@@ -28,6 +28,7 @@ export default function Collab({ onOpenInVault, onUnread, me = "" }: {
   const [inbox, setInbox] = useState<InboxItem[]>([]);
   const [unread, setUnread] = useState(0);
   const [error, setError] = useState("");
+  const [folderId, setFolderId] = useState<string | null>(null);
 
   const guard = useCallback(async (fn: () => Promise<void>) => {
     setError("");
@@ -60,9 +61,10 @@ export default function Collab({ onOpenInVault, onUnread, me = "" }: {
         ]}
       >
         {tab === "inbox" && (
-          <InboxPane items={inbox} unread={unread} guard={guard} reload={loadInbox} goTab={setTab} onOpenInVault={onOpenInVault} me={me} />
+          <InboxPane items={inbox} unread={unread} guard={guard} reload={loadInbox} goTab={setTab}
+            openFolder={(id) => { setFolderId(id); setTab("folders"); }} onOpenInVault={onOpenInVault} me={me} />
         )}
-        {tab === "folders" && <FoldersPane guard={guard} onOpenInVault={onOpenInVault} me={me} />}
+        {tab === "folders" && <FoldersPane initialId={folderId} guard={guard} onOpenInVault={onOpenInVault} me={me} />}
         {tab === "skills" && <SkillsPane guard={guard} />}
       </Tabs>
     </div>

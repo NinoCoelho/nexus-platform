@@ -15,7 +15,7 @@ export const canManage = (r: string | null | undefined): boolean => roleRank(r) 
 
 export type InboxItem = {
   id: number; kind: string; title: string; body: string; created_at: string; read_at: string | null;
-  ref: Record<string, unknown>;
+  ref: Record<string, unknown>; actor_email?: string;
 };
 
 /** i18n key suffix for an inbox kind; unknown kinds fall back to a generic label. */
@@ -30,15 +30,67 @@ export function inboxKindKey(kind: string): "request" | "decision" | "assignment
   }
 }
 
+export type InboxTarget = {
+  tab: "folders" | "skills" | "none"; vaultPath?: string; card?: { path: string; id: string }; folderId?: string;
+};
+
+const str = (v: unknown): string => (typeof v === "string" ? v : "");
+
 /** Where clicking an inbox item should lead (requests are decided inline in the inbox itself). */
-export function inboxTarget(item: InboxItem): { tab: "folders" | "skills" | "none"; vaultPath?: string } {
+export function inboxTarget(item: InboxItem): InboxTarget {
   const k = inboxKindKey(item.kind);
   if (k === "request") return { tab: "none" };
   if (k === "skill") return { tab: "skills" };
-  if (k === "decision") return { tab: "folders" };
-  const path = typeof item.ref.path === "string" ? item.ref.path : "";
-  if ((k === "assignment" || k === "completion") && path) return { tab: "none", vaultPath: path };
+  if (k === "decision") {
+    // A denied request leaves nothing to open inside the folder.
+    const folderId = item.ref.status === "denied" ? "" : str(item.ref.folder_id);
+    return folderId ? { tab: "folders", folderId } : { tab: "folders" };
+  }
+  const path = str(item.ref.path);
+  if ((k === "assignment" || k === "completion") && path) {
+    const id = str(item.ref.item_id);
+    if (item.ref.item_kind === "kanban_card" && id) return { tab: "none", card: { path, id } };
+    return { tab: "none", vaultPath: path };
+  }
   return { tab: "none" };
+}
+
+export const FEED_FILTERS = ["all", "assignment", "completion", "decision", "skill"] as const;
+export type FeedFilter = (typeof FEED_FILTERS)[number];
+
+const FILTER_KINDS: Record<Exclude<FeedFilter, "all">, string> = {
+  assignment: "assignment", completion: "completion", decision: "shared_access_decision", skill: "skill_shared",
+};
+// Access requests are decided in their own block, so "all" leaves them out of the pages.
+const ALL_KINDS = Object.values(FILTER_KINDS).join(",");
+
+/** Query string of one activity page (``before`` = id of the oldest row already shown). */
+export function activityQuery(filter: FeedFilter, q: string, limit: number, before?: number): string {
+  const p = new URLSearchParams({ limit: String(limit), kind: filter === "all" ? ALL_KINDS : FILTER_KINDS[filter] });
+  if (q.trim()) p.set("q", q.trim());
+  if (before) p.set("before_id", String(before));
+  return p.toString();
+}
+
+export type DayGroup = { day: string; label: "today" | "yesterday" | "date"; items: InboxItem[] };
+
+const localIso = (d: Date): string =>
+  `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+
+/** Consecutive rows of the same local day (the list is already newest first). */
+export function groupByDay(items: InboxItem[], now: Date = new Date()): DayGroup[] {
+  const today = localIso(now);
+  const yesterday = localIso(new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1));
+  const out: DayGroup[] = [];
+  for (const it of items) {
+    const at = it.created_at;
+    const t = new Date(/[zZ]|[+-]\d\d:?\d\d$/.test(at) ? at : `${at}Z`);
+    const day = Number.isNaN(t.getTime()) ? at.slice(0, 10) : localIso(t);
+    const last = out[out.length - 1];
+    if (last && last.day === day) last.items.push(it);
+    else out.push({ day, label: day === today ? "today" : day === yesterday ? "yesterday" : "date", items: [it] });
+  }
+  return out;
 }
 
 export const unreadCount = (items: InboxItem[]): number => items.filter((i) => !i.read_at).length;
@@ -222,6 +274,3 @@ export function overviewKpis(pending: PendingItem[], boards: BoardRow[], today: 
     totalCards: boards.reduce((n, b) => n + b.total, 0),
   };
 }
-
-/** Activity = everything in the inbox except access requests (decided in their own block). */
-export const activityFeed = (items: InboxItem[]): InboxItem[] => items.filter((i) => inboxKindKey(i.kind) !== "request");

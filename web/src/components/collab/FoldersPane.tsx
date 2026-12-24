@@ -21,12 +21,14 @@ import type { Req } from "./InboxPane";
 type Folder = { id: string; name: string; role: Role; owner_user_id: string; owner_email: string };
 type Detail = Folder & { grants?: (Grantee & { granted_by: string })[] };
 
-export default function FoldersPane({ guard, onOpenInVault, me }: {
+export default function FoldersPane({ guard, onOpenInVault, me, initialId = null }: {
+  /** Folder to start on (opened from a notice). */
+  initialId?: string | null;
   guard: Guard; onOpenInVault: (p: string) => void; me: string;
 }) {
   const { t } = useT();
   const [folders, setFolders] = useState<Folder[] | null>(null);
-  const [selId, setSelId] = useState<string | null>(null);
+  const [selId, setSelId] = useState<string | null>(initialId);
   const [creating, setCreating] = useState(false);
   const [name, setName] = useState("");
 

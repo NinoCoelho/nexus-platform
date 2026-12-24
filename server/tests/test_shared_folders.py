@@ -283,6 +283,31 @@ async def test_inbox_list_and_mark_read_are_per_user(app) -> None:
         assert (await c.get("/api/inbox?unread=true", headers=_h(app, "c@x.com"))).json()["items"] == []
 
 
+async def test_inbox_pages_filters_searches_and_marks_unread(app) -> None:
+    store = app.state.platform.store
+    me, actor = _uid(app, "g@x.com"), _uid(app, "c@x.com")
+    ids = [store.inbox_add(me, "assignment" if n % 2 else "completion", f"item {n} 100%", actor_id=actor)
+           for n in range(5)]
+    async with _client(app) as c:
+        h = _h(app, "g@x.com")
+
+        async def got(qs: str) -> list[int]:
+            return [i["id"] for i in (await c.get(f"/api/inbox?{qs}", headers=h)).json()["items"]]
+
+        assert await got("limit=2") == ids[:-3:-1]
+        assert await got(f"limit=2&before_id={ids[3]}") == [ids[2], ids[1]]
+        assert await got("kind=assignment") == [ids[3], ids[1]]
+        assert await got("q=item%202") == [ids[2]]
+        assert await got("q=100%25") == ids[::-1]
+        assert await got("q=_tem") == []  # LIKE wildcards are literal
+        first = (await c.get("/api/inbox?limit=1", headers=h)).json()["items"][0]
+        assert first["actor_email"] == "c@x.com"
+        await c.post("/api/inbox/read", headers=h, json={"ids": [ids[0]]})
+        assert (await c.post("/api/inbox/unread", headers=h, json={"ids": [ids[0]]})).json()["marked"] == 1
+        other = _h(app, "z@x.com")
+        assert (await c.post("/api/inbox/unread", headers=other, json={"ids": [ids[0]]})).json()["marked"] == 0
+
+
 async def test_push_failure_never_breaks_the_request(app) -> None:
     class Boom:
         enabled = True

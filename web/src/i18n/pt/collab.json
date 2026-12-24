@@ -138,5 +138,16 @@
   "collab.overview.close": "Fechar",
   "collab.inbox.kind.completion": "Conclusão",
   "collab.overview.loadFailed": "Não foi possível carregar todas as suas pendências e quadros. O que aparece pode estar incompleto.",
-  "collab.overview.retry": "Tentar de novo"
+  "collab.overview.retry": "Tentar de novo",
+  "collab.inbox.openCard": "Abrir card",
+  "collab.inbox.markUnread": "Marcar como não lido",
+  "collab.inbox.filter": "Filtrar atividade",
+  "collab.inbox.filterAll": "Tudo",
+  "collab.inbox.search": "Buscar na atividade",
+  "collab.inbox.noMatch": "Nada encontrado.",
+  "collab.inbox.gone": "Esse item não existe mais ou você não tem mais acesso a ele.",
+  "collab.inbox.loadMore": "Carregar mais",
+  "collab.inbox.by": "Por {who}",
+  "collab.inbox.today": "Hoje",
+  "collab.inbox.yesterday": "Ontem"
 }
