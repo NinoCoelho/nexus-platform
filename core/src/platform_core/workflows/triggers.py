@@ -72,6 +72,33 @@ def matches(trigger: Trigger, kind: str, payload: dict[str, Any]) -> bool:
             return False
         if payload["event"] == "calendar.upcoming":
             return int(payload.get("minutes_before", -1)) == int(cfg.get("minutes_before", 10))
+        if payload["event"] == "teams.message":
+            if cfg.get("chat_id"):
+                if payload.get("chat_id") != cfg["chat_id"]:
+                    return False
+            elif (payload.get("team_id"), payload.get("channel_id")) != (cfg.get("team_id"), cfg.get("channel_id")):
+                return False
+            if payload.get("from_me") and not cfg.get("include_own"):
+                return False  # the user's own messages (e.g. the agent posting) never start a workflow
+            if cfg.get("from") and not fnmatchcase(str(payload.get("from_name", "")).casefold(),
+                                                   str(cfg["from"]).casefold()):
+                return False
+            return not ("mentions_me" in cfg and bool(payload.get("mentions_me")) != cfg["mentions_me"])
+        if payload["event"] == "file.changed":
+            if payload.get("drive_id") != cfg.get("drive_id"):
+                return False
+            if payload.get("by_me") and not cfg.get("include_own"):
+                return False  # changes made by the user (or their agent) never start a workflow
+            return not (cfg.get("name") and not fnmatchcase(str(payload.get("name", "")).casefold(),
+                                                            str(cfg["name"]).casefold()))
+        if payload["event"] == "mail.sent":
+            if cfg.get("to") and not any(fnmatchcase(str(a).casefold(), str(cfg["to"]).casefold())
+                                         for a in payload.get("to") or []):
+                return False
+            if cfg.get("subject") and not fnmatchcase(str(payload.get("subject", "")).casefold(),
+                                                       str(cfg["subject"]).casefold()):
+                return False
+            return not ("has_attachments" in cfg and bool(payload.get("has_attachments")) != cfg["has_attachments"])
         sender = str(payload.get("from_address", "")).casefold()
         if cfg.get("from") and not fnmatchcase(sender, str(cfg["from"]).casefold()):
             return False

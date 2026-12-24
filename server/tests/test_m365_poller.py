@@ -33,6 +33,11 @@ class FakeGraph:
         self.mail: list[dict[str, Any]] = []
         self.events: list[dict[str, Any]] = []
         self.seen: list[str] = []
+        self.sent: list[dict[str, Any]] = []
+        self.msgs: dict[str, list[dict[str, Any]]] = {}  # "chat:C1" / "chan:T1:H1" -> messages
+        self.delta: list[dict[str, Any]] = []  # pending drive changes, consumed by the next delta call
+        self.delta_calls = 0
+        self.fail_delta = False
 
     def handle(self, request: httpx.Request) -> httpx.Response | None:
         url = str(request.url)
@@ -42,6 +47,28 @@ class FakeGraph:
         path = urlparse(url).path
         if path.endswith("/me/mailFolders/inbox/messages"):
             return httpx.Response(200, json={"value": sorted(self.mail, key=lambda m: m["receivedDateTime"])})
+        if path.endswith("/me/mailFolders/sentitems/messages"):
+            return httpx.Response(200, json={"value": sorted(self.sent, key=lambda m: m["sentDateTime"])})
+        if path == "/v1.0/me":
+            return httpx.Response(200, json={"id": "ME"})
+        if "/chats/" in path and path.endswith("/messages"):
+            return httpx.Response(200, json={"value": self.msgs.get("chat:" + path.split("/chats/")[1].split("/")[0], [])})
+        if "/channels/" in path and path.endswith("/messages"):
+            t = path.split("/teams/")[1].split("/")[0]
+            c = path.split("/channels/")[1].split("/")[0]
+            return httpx.Response(200, json={"value": self.msgs.get(f"chan:{t}:{c}", [])})
+        if path.endswith("/root/delta") and request.url.params.get("token") == "latest":
+            self.delta_calls += 1
+            return httpx.Response(200, json={"value": [], "@odata.deltaLink": f"{GRAPH}/drives/D1/root/delta?token=T0"})
+        if "/root/delta" in path or path.endswith("/delta"):
+            if self.fail_delta:
+                return httpx.Response(500, json={})
+            token = str(request.url.params.get("token"))
+            if token == "T0":
+                return httpx.Response(200, json={"value": self.delta[:2], "@odata.nextLink": f"{GRAPH}/drives/D1/root/delta?token=P2"})
+            if token == "P2":
+                return httpx.Response(200, json={"value": self.delta[2:], "@odata.deltaLink": f"{GRAPH}/drives/D1/root/delta?token=T1"})
+            return httpx.Response(200, json={"value": [], "@odata.deltaLink": f"{GRAPH}/drives/D1/root/delta?token={token}"})
         if path.endswith("/me/calendarView"):
             return httpx.Response(200, json={"value": self.events})
         return httpx.Response(404, json={})
@@ -214,3 +241,159 @@ async def test_disconnect_resets_cursors_but_keeps_declaration(tmp_path: Path) -
     assert estore.m365_get_cursor(uid, "mail") is not None
     estore.m365_delete_token(uid)
     assert estore.m365_get_cursor(uid, "mail") is None and estore.m365_list_wants()
+
+
+def _sent(mid: str, at: dt.datetime, to: tuple[str, ...] = ("cli@corp.com",)) -> dict[str, Any]:
+    return {"id": mid, "subject": f"Proposta {mid}", "sentDateTime": _z(at), "hasAttachments": False,
+            "conversationId": "C9", "toRecipients": [{"emailAddress": {"name": "X", "address": a}} for a in to],
+            "body": {"content": "SECRET BODY"}, "bodyPreview": "SECRET BODY"}
+
+
+def _tmsg(mid: str, at: dt.datetime, *, user: str = "u-ana", name: str = "Ana", mentions: tuple[str, ...] = (),
+          kind: str = "message", deleted: bool = False) -> dict[str, Any]:
+    return {"id": mid, "messageType": kind, "createdDateTime": _z(at), "importance": "normal",
+            "deletedDateTime": _z(at) if deleted else None, "attachments": [],
+            "from": {"user": {"id": user, "displayName": name}},
+            "mentions": [{"mentioned": {"user": {"id": m}}} for m in mentions],
+            "body": {"content": "SECRET BODY"}}
+
+
+async def test_declaration_accepts_the_new_events_and_validates_targets(tmp_path: Path) -> None:
+    app, _, uid, _, _, _, _ = await _env(tmp_path)
+    estore = app.state.platform.enterprise.estore
+    async with client(app) as c:
+        ok = [{"event": "mail.sent"}, {"event": "teams.message", "chat_id": "19:abc@thread.v2"},
+              {"event": "teams.message", "team_id": "T1", "channel_id": "19:c@thread.tacv2"},
+              {"event": "file.changed", "drive_id": "b!AbC-d"}, {"event": "file.changed", "drive_id": "me"}]
+        r = await c.put("/internal/m365/triggers", headers=_w(), json={"wants": ok})
+        assert r.status_code == 200 and r.json()["wants"] == 5
+        assert estore.m365_list_wants()[0][1][1] == {"event": "teams.message", "chat_id": "19:abc@thread.v2"}
+        for bad in ([{"event": "teams.message"}], [{"event": "teams.message", "team_id": "T"}],
+                    [{"event": "teams.message", "chat_id": 5}], [{"event": "file.changed"}],
+                    [{"event": "file.changed", "drive_id": "a\nb"}], [{"event": "file.changed", "drive_id": ""}]):
+            r = await c.put("/internal/m365/triggers", headers=_w(), json={"wants": bad})
+            assert r.status_code == 422, bad
+
+
+async def test_mail_sent_delivers_metadata_once_and_never_replays(tmp_path: Path) -> None:
+    app, graph, uid, poller, delivered, clock, _ = await _env(tmp_path)
+    estore = app.state.platform.enterprise.estore
+    graph.sent = [_sent("OLD", T0 - dt.timedelta(hours=2))]
+    estore.m365_set_wants(uid, [{"event": "mail.sent"}])
+    await poller.poll_all()
+    assert delivered == [] and estore.m365_get_cursor(uid, "mail_sent") is not None
+    clock.now = T0 + dt.timedelta(minutes=5)
+    graph.sent.append(_sent("S1", T0 + dt.timedelta(minutes=2), to=("a@corp.com", "b@x.com")))
+    await poller.poll_all()
+    assert len(delivered) == 1
+    body = delivered[0][1]
+    assert body["event"] == "mail.sent" and body["idempotency_key"].startswith("sent:")
+    assert body["payload"]["to"] == ["a@corp.com", "b@x.com"] and body["payload"]["to_count"] == 2
+    assert "SECRET BODY" not in str(body)
+    clock.now += dt.timedelta(minutes=5)
+    await poller.poll_all()
+    assert len(delivered) == 1
+    # the inbox stream is independent: declaring only mail.sent never reads the Inbox
+    assert not any("/inbox/" in u for u in graph.seen)
+
+
+async def test_teams_needs_the_admin_pack_and_only_polls_declared_chats(tmp_path: Path) -> None:
+    app, graph, uid, poller, delivered, clock, _ = await _env(tmp_path)
+    p = app.state.platform
+    estore = p.enterprise.estore
+    wants = [{"event": "teams.message", "chat_id": "C1"}, {"event": "teams.message", "team_id": "T1", "channel_id": "H1"}]
+    estore.m365_set_wants(uid, wants)
+    await poller.poll_all()
+    assert not any("/chats/" in u or "/channels/" in u for u in graph.seen)  # pack off: nothing is read
+    estore.set_setting("m365", {**estore.get_setting("m365"), "packs": ["teams"]})
+    await poller.poll_all()  # first pass records "now" for both
+    assert delivered == [] and estore.m365_get_cursor(uid, "teams:chat:C1") is not None
+    assert estore.m365_get_cursor(uid, "teams:channel:T1:H1") is not None
+    clock.now = T0 + dt.timedelta(minutes=5)
+    graph.msgs["chat:C1"] = [
+        _tmsg("m3", T0 + dt.timedelta(minutes=3), user="ME", name="Eu"),       # own message
+        _tmsg("m2", T0 + dt.timedelta(minutes=2), mentions=("ME",)),
+        _tmsg("m1", T0 + dt.timedelta(minutes=1), kind="systemEventMessage"),   # not a message
+        _tmsg("m0", T0 + dt.timedelta(minutes=1), deleted=True),
+    ]
+    graph.msgs["chan:T1:H1"] = [_tmsg("m2", T0 + dt.timedelta(minutes=2), name="Bob")]  # same id as in the chat!
+    await poller.poll_all()
+    got = {(d[1]["payload"].get("chat_id") or d[1]["payload"].get("channel_id"), d[1]["payload"]["id"]): d[1]["payload"]
+           for d in delivered}
+    assert set(got) == {("C1", "m3"), ("C1", "m2"), ("H1", "m2")}  # ids are only unique per chat/channel
+    assert got[("C1", "m3")]["from_me"] is True and got[("C1", "m2")]["from_me"] is False
+    assert got[("C1", "m2")]["mentions_me"] is True and got[("H1", "m2")]["mentions_me"] is False
+    assert got[("C1", "m2")]["from_name"] == "Ana" and "SECRET BODY" not in str([d[1] for d in delivered])
+    keys = {d[1]["idempotency_key"] for d in delivered}
+    assert len(keys) == 3  # same message id in two places -> different keys
+    n = len(delivered)
+    clock.now += dt.timedelta(minutes=5)
+    await poller.poll_all()
+    assert len(delivered) == n  # nothing is delivered twice (system/deleted ones are remembered too)
+
+
+async def test_teams_failed_delivery_is_retried(tmp_path: Path) -> None:
+    app, graph, uid, poller, delivered, clock, result = await _env(tmp_path)
+    estore = app.state.platform.enterprise.estore
+    estore.set_setting("m365", {**estore.get_setting("m365"), "packs": ["teams"]})
+    estore.m365_set_wants(uid, [{"event": "teams.message", "chat_id": "C1"}])
+    await poller.poll_all()
+    clock.now = T0 + dt.timedelta(minutes=5)
+    graph.msgs["chat:C1"] = [_tmsg("m1", T0 + dt.timedelta(minutes=1))]
+    result["status"] = 503
+    await poller.poll_all()
+    assert delivered == []
+    result["status"] = 202
+    clock.now += dt.timedelta(minutes=5)
+    await poller.poll_all()
+    assert [d[1]["payload"]["id"] for d in delivered] == ["m1"]
+
+
+def _file(fid: str, name: str, *, by: str = "u-bob", deleted: bool = False, folder: bool = False) -> dict[str, Any]:
+    it: dict[str, Any] = {"id": fid, "name": name, "size": 10, "webUrl": f"https://sp/{fid}", "cTag": "c1",
+                          "lastModifiedDateTime": "2026-01-01T12:03:00Z",
+                          "lastModifiedBy": {"user": {"id": by, "displayName": "Bob"}}}
+    if deleted:
+        it["deleted"] = {}
+    if folder:
+        it["folder"] = {}
+    return it
+
+
+async def test_file_changed_uses_the_delta_feed(tmp_path: Path) -> None:
+    app, graph, uid, poller, delivered, clock, result = await _env(tmp_path)
+    estore = app.state.platform.enterprise.estore
+    estore.m365_set_wants(uid, [{"event": "file.changed", "drive_id": "D1"}])
+    await poller.poll_all()  # first pass: token=latest, nothing is replayed
+    assert delivered == [] and graph.delta_calls == 1
+    assert "T0" in estore.m365_get_cursor(uid, "files:D1")["link"]
+    graph.delta = [_file("F1", "Plano.xlsx"), _file("D", "Pasta", folder=True),
+                   _file("F2", "Velho.docx", deleted=True), _file("F3", "Meu.txt", by="ME")]
+    clock.now = T0 + dt.timedelta(minutes=5)
+    result["status"] = 503  # worker down: the delta link must NOT advance
+    await poller.poll_all()
+    assert delivered == [] and "T0" in estore.m365_get_cursor(uid, "files:D1")["link"]
+    result["status"] = 202
+    clock.now += dt.timedelta(minutes=5)
+    await poller.poll_all()  # follows nextLink, folders are skipped, link advances
+    pay = {d[1]["payload"]["id"]: d[1]["payload"] for d in delivered}
+    assert set(pay) == {"F1", "F2", "F3"}
+    assert pay["F1"]["change"] == "changed" and pay["F1"]["by_me"] is False and pay["F1"]["modified_by"] == "Bob"
+    assert pay["F2"]["change"] == "deleted" and pay["F3"]["by_me"] is True
+    assert "T1" in estore.m365_get_cursor(uid, "files:D1")["link"]
+    n = len(delivered)
+    graph.delta = []
+    clock.now += dt.timedelta(minutes=5)
+    await poller.poll_all()
+    assert len(delivered) == n  # the feed is consumed
+
+
+async def test_file_delta_error_keeps_the_cursor(tmp_path: Path) -> None:
+    app, graph, uid, poller, delivered, clock, _ = await _env(tmp_path)
+    estore = app.state.platform.enterprise.estore
+    estore.m365_set_wants(uid, [{"event": "file.changed", "drive_id": "D1"}])
+    await poller.poll_all()
+    before = estore.m365_get_cursor(uid, "files:D1")
+    graph.fail_delta = True
+    await poller.poll_all()  # a Graph failure must not lose or reset the position
+    assert estore.m365_get_cursor(uid, "files:D1") == before and delivered == []

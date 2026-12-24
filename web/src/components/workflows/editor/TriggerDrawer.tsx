@@ -85,7 +85,13 @@ export function TriggerDrawer({ doc, index, workflowId, triggerCatalog, all, web
   const set = (v: Record<string, unknown>) => onChange(setTrigger(doc, index, { type: trig.type, ...v }));
   const { type: _t, ...config } = trig;
   // m365: show only the filters of the chosen event (and drop the other event's keys on switch)
-  const m365Keys = type === "m365" ? (config.event === "calendar.upcoming" ? ["event", "minutes_before"] : ["event", "from", "subject", "importance", "has_attachments"]) : null;
+  const M365_KEYS: Record<string, string[]> = {
+    "calendar.upcoming": ["event", "minutes_before"],
+    "mail.sent": ["event", "to", "subject", "has_attachments"],
+    "teams.message": ["event", "chat_id", "team_id", "channel_id", "from", "mentions_me", "include_own"],
+    "file.changed": ["event", "drive_id", "name", "include_own"],
+  };
+  const m365Keys = type === "m365" ? (M365_KEYS[String(config.event)] ?? ["event", "from", "subject", "importance", "has_attachments"]) : null;
   const schemaProps = def.config_schema.properties ?? {};
   const formSchema = m365Keys ? { ...def.config_schema, properties: Object.fromEntries(Object.entries(schemaProps).filter(([k]) => m365Keys.includes(k))) } : def.config_schema;
   const setForm = (v: Record<string, unknown>) => set(m365Keys ? Object.fromEntries(Object.entries(v).filter(([k]) => !(k in schemaProps) || m365Keys.includes(k))) : v);
