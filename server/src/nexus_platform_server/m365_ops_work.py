@@ -61,7 +61,7 @@ def _ids(a: dict[str, Any]) -> list[str]:
 
 
 def _result(ids: list[str], res: list[tuple[int, dict[str, Any]]]) -> dict[str, Any]:
-    failed = [i for i, (st, _) in zip(ids, res) if not 200 <= st < 300]
+    failed = [i for i, (st, _) in zip(ids, res, strict=True) if not 200 <= st < 300]
     if len(failed) == len(ids):
         raise OpError("Microsoft 365 rejected every item (not found or not allowed)", 404)
     return {"done": len(ids) - len(failed), "failed": len(failed)}
@@ -76,7 +76,7 @@ async def mail_brief(graph: GraphClient, a: dict[str, Any]) -> dict[str, Any]:
     res = await _batch(graph, [{"method": "GET", "url": f"/me/messages/{i}?$select=id,subject,from,receivedDateTime"}
                                for i in ids])
     msgs = [{"id": b.get("id") or i, "subject": b.get("subject"), "from": _addr(b.get("from")),
-             "received": b.get("receivedDateTime"), "found": 200 <= st < 300} for i, (st, b) in zip(ids, res)]
+             "received": b.get("receivedDateTime"), "found": 200 <= st < 300} for i, (st, b) in zip(ids, res, strict=True)]
     if not any(m["found"] for m in msgs):
         raise OpError("none of the messages was found", 404)
     return {"messages": msgs}
@@ -277,7 +277,7 @@ async def search_all(graph: GraphClient, a: dict[str, Any]) -> dict[str, Any]:
     resp = await graph.request("POST", "/search/query", json=body, retry_429=True)
     _check(resp.status_code)
     out: dict[str, list[dict[str, Any]]] = {"mail": [], "files": []}
-    for kind, r in zip(dict.fromkeys(kinds), (resp.json() or {}).get("value", [])):
+    for kind, r in zip(dict.fromkeys(kinds), (resp.json() or {}).get("value", []), strict=False):
         for cont in r.get("hitsContainers", []):
             for hit in cont.get("hits", []):
                 res = hit.get("resource") or {}
