@@ -461,6 +461,7 @@ Errors:
 - `cwd_outside_sandbox`: `cwd` not under `/workspace`.
 - 413 `workspace_quota_exceeded`.
 - Strange limits in rootless mode: check cgroup delegation.
+- Every request from the sandbox fails with `407 Proxy Authentication Required` (filtered network): the `nexus-term-egress` proxy cannot read `<home>/egress/rules.json`. On rootless docker it must run as `0:0` (the gateway picks this itself; older versions did not).
 
 Keywords: container hardening, cap-drop, read-only, pids-limit, terminal_audit, /admin/terminal/audit, terminal_job, server_terminal_unavailable, busy, cwd_outside_sandbox, jobs lost on restart, docker rm -f, segurança do container, auditoria, tarefas longas, erro terminal servidor, caixa isolada, terminal no servidor indisponível
 
