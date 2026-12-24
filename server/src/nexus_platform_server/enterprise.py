@@ -16,6 +16,7 @@ import asyncio
 import contextlib
 import datetime as _dt
 import logging
+import time
 from typing import Any
 
 import httpx
@@ -30,12 +31,14 @@ from .knowledge import Access, KnowledgeBase, KnowledgeIndex
 from .m365 import M365Service
 from .oidc import OidcService
 from .security import decrypt_secret
-from .sharepoint import SharepointSync
+from .sharepoint import SharepointSync, setup_sync_log
 
 log = logging.getLogger(__name__)
 
 ORG_OWNER = "__org__"
 TICK_SECS = 60
+# the scheduled SharePoint crawl waits after boot: a restart must leave the gateway usable
+SP_BOOT_DELAY_SECS = 300
 
 
 class Enterprise:
@@ -52,8 +55,10 @@ class Enterprise:
         self.http_factory = lambda: httpx.AsyncClient(timeout=httpx.Timeout(30.0))
         self.oidc = OidcService(self)
         self.sharepoint = SharepointSync(self)
+        setup_sync_log(config.data_dir / "logs")
         self.m365 = M365Service(self)
         self._task: asyncio.Task | None = None
+        self._started = time.monotonic()
         self.kb.reindex_all()
 
     # config efetiva ----------------------------------------------------------
@@ -176,6 +181,7 @@ class Enterprise:
     # agendador ----------------------------------------------------------------------
     def start(self) -> None:
         if self._task is None:
+            self._started = time.monotonic()
             self._task = asyncio.create_task(self._loop())
 
     async def stop(self) -> None:
@@ -197,12 +203,16 @@ class Enterprise:
         age = _dt.datetime.now(_dt.UTC) - _dt.datetime.fromisoformat(last)
         return age >= _dt.timedelta(minutes=minutes)
 
+    def _sharepoint_due(self) -> bool:
+        sp = self.sp_config()
+        booted = time.monotonic() - self._started >= SP_BOOT_DELAY_SECS
+        return booted and sp.ready and self._due("sharepoint", sp.sync_minutes)
+
     async def _loop(self) -> None:
         while True:
             await asyncio.sleep(TICK_SECS)
             try:
-                sp = self.sp_config()
-                if sp.ready and self._due("sharepoint", sp.sync_minutes):
+                if self._sharepoint_due():
                     with contextlib.suppress(Exception):
                         await self.sharepoint.run()
                 oc = self.oidc_config()

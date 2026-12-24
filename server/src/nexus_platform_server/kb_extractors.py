@@ -20,6 +20,7 @@ from xml.etree import ElementTree as ET
 MAX_ENTRY_BYTES = 30 * 1024 * 1024
 MAX_PDF_PAGES = 400
 MAX_SHEET_ROWS = 5000
+MAX_TABLE_COLS = 256
 
 _W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
 _A = "{http://schemas.openxmlformats.org/drawingml/2006/main}"
@@ -99,8 +100,17 @@ def _docx_table(tbl: ET.Element) -> str:
     return _md_table(rows)
 
 
+def _trim(row: list[str]) -> list[str]:
+    """Drops trailing empty cells: a formatted cell far to the right would
+    otherwise widen every row of the table."""
+    end = min(len(row), MAX_TABLE_COLS)
+    while end and not row[end - 1].strip():
+        end -= 1
+    return row[:end]
+
+
 def _md_table(rows: list[list[str]]) -> str:
-    rows = [r for r in rows if any(c.strip() for c in r)]
+    rows = [t for r in rows if (t := _trim(r))]
     if not rows:
         return ""
     width = max(len(r) for r in rows)
@@ -135,6 +145,8 @@ def xlsx_to_md(data: bytes) -> str:
                 cells: list[str] = []
                 for c in r.findall(f"{_S}c"):
                     col = _col_index(c.get("r") or "")
+                    if col is not None and col >= MAX_TABLE_COLS:
+                        break
                     while col is not None and len(cells) < col:
                         cells.append("")
                     cells.append(_xlsx_cell(c, shared))

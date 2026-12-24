@@ -470,6 +470,13 @@ class EnterpriseStore:
             (_iso(), status, error[:500], json.dumps(stats or {}), source),
         )
 
+    def sync_progress(self, source: str, stats: dict) -> None:
+        """Partial counters of a running job, for the status screen."""
+        self._exec(
+            "UPDATE sync_status SET stats_json=? WHERE source=? AND running=1",
+            (json.dumps(stats), source),
+        )
+
     def sync_reset_running(self) -> None:
         """Boot: no job survives the process — clears orphan flags."""
         self._exec("UPDATE sync_status SET running=0, status='interrupted' WHERE running=1")
@@ -514,6 +521,10 @@ class EnterpriseStore:
             "UPDATE sp_drives SET delta_link=?, last_sync_at=?, docs=? WHERE drive_id=?",
             (delta_link, _iso(), docs, drive_id),
         )
+
+    def set_drive_cursor(self, drive_id: str, link: str) -> None:
+        """Mid-pass checkpoint: the next run resumes from this page."""
+        self._exec("UPDATE sp_drives SET delta_link=? WHERE drive_id=?", (link, drive_id))
 
     def clear_drive_delta(self, drive_id: str) -> None:
         self._exec("UPDATE sp_drives SET delta_link='' WHERE drive_id=?", (drive_id,))
