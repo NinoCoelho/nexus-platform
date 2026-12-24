@@ -31,16 +31,30 @@ _NOTE = (
 
 # tool -> action -> gateway op
 ACTIONS: dict[str, dict[str, str]] = {
-    "m365_mail": {"search": "mail_search", "read": "mail_read", "draft": "mail_draft", "send": "mail_send"},
+    "m365_mail": {
+        "search": "mail_search", "read": "mail_read", "folders": "mail_folders",
+        "attachment": "mail_attachment", "draft": "mail_draft", "send": "mail_send",
+        "forward": "mail_forward",
+    },
+    "m365_teams": {
+        "chats": "teams_chats", "messages": "teams_chat_messages", "teams": "teams_list",
+        "channels": "teams_channels", "channel_messages": "teams_channel_messages",
+        "send_chat": "teams_chat_send", "send_channel": "teams_channel_send",
+    },
     "m365_calendar": {
         "list": "cal_list", "get": "cal_get", "create": "cal_create",
         "update": "cal_update", "delete": "cal_delete",
     },
     "m365_sharepoint": {"search": "sp_search", "list": "sp_list", "read": "sp_read", "upload": "sp_upload"},
 }
-# Gateway ops that change data and need the human's approval. `mail_draft` only saves a
-# draft in the user's Drafts folder (nothing leaves the mailbox), so it needs none.
-APPROVAL_OPS = frozenset({"mail_send", "cal_create", "cal_update", "cal_delete", "sp_upload"})
+# Gateway ops that only READ. EVERYTHING ELSE needs the human's approval (fail closed: a new
+# op that is not listed here asks first, even a draft).
+READ_ONLY_OPS = frozenset({
+    "mail_search", "mail_read", "mail_folders", "mail_attachment", "cal_list", "cal_get",
+    "sp_search", "sp_list", "sp_read", "teams_chats", "teams_chat_messages", "teams_list",
+    "teams_channels", "teams_channel_messages",
+})
+APPROVAL_OPS = frozenset(op for acts in ACTIONS.values() for op in acts.values()) - READ_ONLY_OPS
 
 DESCRIPTIONS = {
     "m365_mail": (
@@ -50,6 +64,13 @@ DESCRIPTIONS = {
         "anexos (só metadados). Escrita: action=draft salva um rascunho (`to`, `cc`, `subject`, `body`) "
         "SEM enviar — prefira quando houver dúvida; action=send envia (`to`, `cc`, `bcc`, `subject`, `body`, "
         "ou `reply_to_id` [+ `reply_all`] para responder) e o usuário aprova cada envio num card. " + _NOTE
+    ),
+    "m365_teams": (
+        "Microsoft Teams DO USUÁRIO. Leitura: action=chats (chats 1:1/grupo recentes, com membros), "
+        "action=messages (`chat_id`, `limit`), action=teams (equipes do usuário), action=channels "
+        "(`team_id`), action=channel_messages (`team_id`, `channel_id`, `limit`). Escrita (o usuário aprova "
+        "CADA mensagem num card): action=send_chat (`chat_id`, `body`), action=send_channel (`team_id`, "
+        "`channel_id`, `body`); texto puro. Só responda/poste quando o usuário pedir. " + _NOTE
     ),
     "m365_calendar": (
         "Agenda do Microsoft 365 DO USUÁRIO (Outlook). action=list: `start` e `end` (ISO 8601, "
@@ -75,6 +96,11 @@ PROPS: dict[str, dict[str, Any]] = {
         "bcc": {"type": "array", "items": {"type": "string"}}, "subject": {"type": "string"},
         "body": {"type": "string"}, "html": {"type": "boolean"},
         "reply_to_id": {"type": "string"}, "reply_all": {"type": "boolean"},
+        "attachment_id": {"type": "string"},
+    },
+    "m365_teams": {
+        "chat_id": {"type": "string"}, "team_id": {"type": "string"}, "channel_id": {"type": "string"},
+        "limit": {"type": "integer"}, "body": {"type": "string"},
     },
     "m365_calendar": {
         "start": {"type": "string"}, "end": {"type": "string"}, "timezone": {"type": "string"},
@@ -102,7 +128,38 @@ def _list(value: Any) -> str:
 
 
 def approval_prompt(op: str, a: dict[str, Any], current: dict[str, Any] | None = None) -> str:
-    """The text of the approval card: derived ONLY from the arguments that will be sent."""
+    """The text of the approval card: derived ONLY from the arguments that will be sent
+    (plus, for context, what the gateway says the target currently is)."""
+    if op == "mail_draft":
+        return (
+            "SALVAR RASCUNHO no Outlook (não será enviado)\n"
+            f"Para: {_list(a.get('to'))}\nCc: {_list(a.get('cc'))}\nCco: {_list(a.get('bcc'))}\n"
+            f"Assunto: {_clip(a.get('subject'), 200)}\n\n{_clip(a.get('body'), 800)}"
+        )
+    if op == "mail_forward":
+        orig = current or {}
+        return (
+            "ENCAMINHAR e-mail\n"
+            f"Original: {_clip(orig.get('subject') or a.get('id'), 200)} (de {(orig.get('from') or {}).get('email') or '—'})\n"
+            f"Para: {_list(a.get('to'))}\n\n{_clip(a.get('body'), 800) or '(sem comentário)'}"
+        )
+    if op == "teams_chat_send":
+        chat = (current or {}).get("chat") or {}
+        kind = {"oneOnOne": "chat 1:1", "group": "chat em grupo", "meeting": "chat de reunião"}.get(
+            str(chat.get("type")), "chat")
+        return (
+            f"ENVIAR mensagem no Teams ({kind})\n"
+            f"Participantes: {_list(chat.get('members'))}"
+            + (f"\nTópico: {_clip(chat.get('topic'), 120)}" if chat.get("topic") else "")
+            + f"\n\n{_clip(a.get('body'), 800)}"
+        )
+    if op == "teams_channel_send":
+        ch = (current or {}).get("channel") or {}
+        return (
+            "POSTAR no canal do Teams (visível a todos os membros do canal)\n"
+            f"Equipe: {_clip(ch.get('team'), 120) or '—'}  Canal: {_clip(ch.get('name'), 120) or '—'}\n\n"
+            f"{_clip(a.get('body'), 800)}"
+        )
     if op == "mail_send":
         if a.get("reply_to_id"):
             kind = "RESPONDER A TODOS" if a.get("reply_all") else "RESPONDER"
@@ -161,6 +218,8 @@ def make_handler(gateway_url: str, instance_token: str, tool: str):
             return {"ok": False, "error": "invalid response"}
         if data.get("code") == "not_connected":
             data["error"] = "O usuário ainda não conectou o Microsoft 365 (Configurações → Microsoft 365)."
+        elif data.get("code") == "pack_disabled":
+            data["error"] = "O administrador ainda não habilitou esta função do Microsoft 365 (Teams)."
         elif data.get("code") == "write_not_granted":
             data["error"] = "Sem permissão de escrita: o usuário precisa reconectar o Microsoft 365 (Configurações)."
         return data
@@ -173,11 +232,19 @@ def make_handler(gateway_url: str, instance_token: str, tool: str):
         body = {k: v for k, v in args.items() if k != "action" and v is not None}
         if op in APPROVAL_OPS:
             current = None
-            if op in ("cal_update", "cal_delete"):
-                # show the human WHAT is being changed, not just an opaque id
-                current = await _post("cal_get", {"id": body.get("id")})
+            # show the human WHAT is being changed/addressed, not just an opaque id
+            lookup = {
+                "cal_update": ("cal_get", {"id": body.get("id")}),
+                "cal_delete": ("cal_get", {"id": body.get("id")}),
+                "mail_forward": ("mail_read", {"id": body.get("id")}),
+                "teams_chat_send": ("teams_chat_get", {"chat_id": body.get("chat_id")}),
+                "teams_channel_send": ("teams_channel_get", {
+                    "team_id": body.get("team_id"), "channel_id": body.get("channel_id")}),
+            }.get(op)
+            if lookup:
+                current = await _post(*lookup)
                 if not current.get("ok"):
-                    return json.dumps({"ok": False, "executed": False, "error": current.get("error") or "event not found"},
+                    return json.dumps({"ok": False, "executed": False, "error": current.get("error") or "target not found"},
                                       ensure_ascii=False)
             from platform_core.connections.openapi_adapter import request_approval
 

@@ -150,12 +150,27 @@ class M365Config:
     poll_interval_s: int = 300  # workflow triggers (mail.received / calendar.upcoming)
     login_host: str = LOGIN_HOST
     graph_base: str = GRAPH_BASE
+    packs: tuple[str, ...] = ()  # optional feature packs the admin turned on (see PACKS)
 
     READ_SCOPES = (
         "offline_access", "User.Read", "Mail.Read", "Calendars.Read",
         "Files.Read.All", "Sites.Read.All",
     )
     WRITE_SCOPES = ("Mail.ReadWrite", "Mail.Send", "Calendars.ReadWrite", "Files.ReadWrite.All")
+    # pack -> (read scopes, write scopes). Some of these need TENANT-ADMIN consent in Entra
+    # (marked *): a scope the tenant has not consented makes the whole user login fail, so a
+    # pack is opt-in and its scopes are requested only while it is on.
+    PACKS = {
+        # * ChannelMessage.Read.All needs admin consent
+        "teams": (
+            ("Chat.Read", "ChannelMessage.Read.All", "Team.ReadBasic.All", "Channel.ReadBasic.All"),
+            ("ChatMessage.Send", "ChannelMessage.Send"),
+        ),
+    }
+
+    @property
+    def active_packs(self) -> tuple[str, ...]:
+        return tuple(p for p in self.packs if p in self.PACKS)
 
     @property
     def ready(self) -> bool:
@@ -163,7 +178,12 @@ class M365Config:
 
     @property
     def scopes(self) -> tuple[str, ...]:
-        return self.READ_SCOPES + (self.WRITE_SCOPES if self.allow_write else ())
+        read, write = list(self.READ_SCOPES), list(self.WRITE_SCOPES if self.allow_write else ())
+        for pack in self.active_packs:
+            read += self.PACKS[pack][0]
+            if self.allow_write:
+                write += self.PACKS[pack][1]
+        return tuple(read + write)
 
     @classmethod
     def from_raw(cls, raw: Any) -> "M365Config":
@@ -183,6 +203,10 @@ class M365Config:
             poll_interval_s=_int(raw.get("poll_interval_s"), d.poll_interval_s, 60, 3600),
             login_host=str(raw.get("login_host") or LOGIN_HOST).rstrip("/"),
             graph_base=str(raw.get("graph_base") or GRAPH_BASE).rstrip("/"),
+            packs=tuple(dict.fromkeys(
+                str(p) for p in (raw.get("packs") if isinstance(raw.get("packs"), (list, tuple)) else [])
+                if str(p) in cls.PACKS
+            )),
         )
 
 

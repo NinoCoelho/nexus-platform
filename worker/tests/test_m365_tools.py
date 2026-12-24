@@ -67,10 +67,15 @@ async def test_not_connected_is_actionable_and_gateway_down_is_safe(monkeypatch)
     assert out["ok"] is False and "unreachable" in out["error"]
 
 
-def test_only_destructive_ops_need_approval() -> None:
-    assert m365_tools.APPROVAL_OPS == {"mail_send", "cal_create", "cal_update", "cal_delete", "sp_upload"}
+def test_every_non_read_op_needs_approval() -> None:
+    """Fail closed: anything not explicitly read-only asks the human first (drafts included)."""
     ops = {o for acts in m365_tools.ACTIONS.values() for o in acts.values()}
-    assert m365_tools.APPROVAL_OPS < ops and "mail_draft" in ops - m365_tools.APPROVAL_OPS
+    assert m365_tools.APPROVAL_OPS == {
+        "mail_draft", "mail_send", "mail_forward", "cal_create", "cal_update", "cal_delete",
+        "sp_upload", "teams_chat_send", "teams_channel_send",
+    }
+    assert m365_tools.APPROVAL_OPS | m365_tools.READ_ONLY_OPS == ops
+    assert not m365_tools.APPROVAL_OPS & m365_tools.READ_ONLY_OPS
 
 
 def _gateway(monkeypatch, replies=None):
@@ -123,12 +128,72 @@ async def test_declined_or_no_channel_never_reaches_gateway(monkeypatch) -> None
 
 
 @pytest.mark.asyncio
-async def test_draft_needs_no_approval(monkeypatch) -> None:
+async def test_draft_is_gated_too(monkeypatch) -> None:
     calls = _gateway(monkeypatch)
-    prompts = _approver(monkeypatch, "should not be asked")
+    prompts = _approver(monkeypatch, None)
     run = m365_tools.make_handler("http://gw", "t", "m365_mail")
     assert json.loads(await run({"action": "draft", "to": ["a@x.com"], "subject": "s", "body": "b"}))["ok"]
-    assert [c[0] for c in calls] == ["mail_draft"] and prompts == []
+    assert [c[0] for c in calls] == ["mail_draft"] and "RASCUNHO" in prompts[0]
+    _approver(monkeypatch, "not executed: the user declined")
+    calls.clear()
+    out = json.loads(await run({"action": "draft", "to": ["a@x.com"], "subject": "s", "body": "b"}))
+    assert out["executed"] is False and calls == []
+
+
+@pytest.mark.asyncio
+async def test_forward_shows_the_original_and_recipients(monkeypatch) -> None:
+    calls = _gateway(monkeypatch, {"mail_read": {"ok": True, "subject": "Contrato", "from": {"email": "b@x.com"}}})
+    prompts = _approver(monkeypatch, None)
+    run = m365_tools.make_handler("http://gw", "t", "m365_mail")
+    assert json.loads(await run({"action": "forward", "id": "M1", "to": ["z@x.com"], "body": "fyi"}))["ok"]
+    assert [c[0] for c in calls] == ["mail_read", "mail_forward"]
+    assert "Contrato" in prompts[0] and "b@x.com" in prompts[0] and "z@x.com" in prompts[0]
+
+
+@pytest.mark.asyncio
+async def test_teams_send_shows_who_will_read_it_and_aborts_if_unknown(monkeypatch) -> None:
+    calls = _gateway(monkeypatch, {
+        "teams_chat_get": {"ok": True, "chat": {"type": "group", "members": ["Ana", "Bob"], "topic": "Projeto X"}},
+        "teams_channel_get": {"ok": True, "channel": {"team": "Vendas", "name": "Geral"}},
+    })
+    prompts = _approver(monkeypatch, None)
+    run = m365_tools.make_handler("http://gw", "t", "m365_teams")
+    assert json.loads(await run({"action": "send_chat", "chat_id": "C1", "body": "oi time"}))["ok"]
+    assert [c[0] for c in calls] == ["teams_chat_get", "teams_chat_send"]
+    assert "Ana, Bob" in prompts[0] and "Projeto X" in prompts[0] and "oi time" in prompts[0]
+    assert json.loads(await run({"action": "send_channel", "team_id": "T", "channel_id": "H", "body": "aviso"}))["ok"]
+    assert "Vendas" in prompts[1] and "Geral" in prompts[1] and "todos os membros" in prompts[1]
+    # unknown chat: nothing is sent and the human is not even asked
+    calls.clear()
+    _gateway(monkeypatch, {"teams_chat_get": {"ok": False, "error": "not found"}})
+    n = len(prompts)
+    out = json.loads(await run({"action": "send_chat", "chat_id": "NOPE", "body": "x"}))
+    assert out["executed"] is False and len(prompts) == n
+
+
+@pytest.mark.asyncio
+async def test_teams_declined_never_sends(monkeypatch) -> None:
+    calls = _gateway(monkeypatch, {"teams_chat_get": {"ok": True, "chat": {"members": ["Ana"]}}})
+    _approver(monkeypatch, "not executed: the user declined")
+    run = m365_tools.make_handler("http://gw", "t", "m365_teams")
+    out = json.loads(await run({"action": "send_chat", "chat_id": "C1", "body": "oi"}))
+    assert out["executed"] is False and [c[0] for c in calls] == ["teams_chat_get"]
+
+
+def test_teams_tool_is_registered() -> None:
+    class Reg:
+        def __init__(self) -> None:
+            self.names: list[str] = []
+
+        def has(self, n: str) -> bool:
+            return n in self.names
+
+        def register(self, h) -> None:
+            self.names.append(h._spec.name)
+
+    reg = Reg()
+    assert m365_tools.register_m365_tools(reg, gateway_url="http://gw", instance_token="t")
+    assert "m365_teams" in reg.names and "m365_mail" in reg.names
 
 
 @pytest.mark.asyncio

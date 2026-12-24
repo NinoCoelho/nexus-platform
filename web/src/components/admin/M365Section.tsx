@@ -22,6 +22,8 @@ type M365 = {
   redirect_uri_effective: string;
   allow_write: boolean;
   max_attachment_mb: number;
+  packs: string[];
+  available_packs: string[];
   scopes: string[];
 };
 type Step = { id: string; ok: boolean; detail: string };
@@ -54,6 +56,7 @@ export default function M365AdminSection() {
         client_id: cfg.client_id.trim(),
         redirect_uri: cfg.redirect_uri.trim(),
         allow_write: cfg.allow_write,
+        packs: cfg.packs,
         max_attachment_mb: cfg.max_attachment_mb,
         ...(secret ? { client_secret: secret } : {}),
       });
@@ -138,6 +141,24 @@ export default function M365AdminSection() {
           <input type="checkbox" checked={cfg.allow_write} onChange={(e) => setCfg({ ...cfg, allow_write: e.target.checked })} />
           {cfg.allow_write && <small className="muted">{t("org.m365.writeNote")}</small>}
         </label>
+        {cfg.available_packs.length > 0 && (
+          <div className="settings-field">
+            <span>{t("org.m365.packs")}</span>
+            {cfg.available_packs.map((p) => (
+              <label key={p}>
+                <input
+                  type="checkbox"
+                  checked={cfg.packs.includes(p)}
+                  onChange={(e) =>
+                    setCfg({ ...cfg, packs: e.target.checked ? [...cfg.packs, p] : cfg.packs.filter((x) => x !== p) })
+                  }
+                />{" "}
+                {p === "teams" ? t("org.m365.pack.teams") : p}
+              </label>
+            ))}
+            <small className="muted">{t("org.m365.packsNote")}</small>
+          </div>
+        )}
       </div>
       <p className="settings-help">{t("org.m365.scopes")}</p>
       <p>
