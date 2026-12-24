@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any
 from urllib.parse import unquote, urlparse
 
 import httpx
@@ -26,6 +27,23 @@ class FakeGraph:
         self.existing_files = {"taken.md"}
         self.att_name, self.att_size = "contract.txt", 24
         self.chunks: list[str] = []
+        self.batched: list[tuple[str, str, Any]] = []
+
+    def _batch(self, request: httpx.Request) -> httpx.Response:
+        import json as _j
+
+        out = []
+        for r in _j.loads(request.content)["requests"]:
+            self.batched.append((r["method"], r["url"], r.get("body")))
+            missing = "MISSING" in r["url"]
+            if r["method"] == "GET":
+                mid = unquote(r["url"].split("/me/messages/")[1].split("?")[0])
+                body = {} if missing else {"id": mid, "subject": f"Assunto {mid}",
+                                           "from": {"emailAddress": {"name": "S", "address": "s@x.com"}}}
+            else:
+                body = {}
+            out.append({"id": r["id"], "status": 404 if missing else 200, "body": body})
+        return httpx.Response(200, json={"responses": out})
 
     def handle(self, request: httpx.Request) -> httpx.Response | None:
         url = str(request.url)
@@ -42,6 +60,8 @@ class FakeGraph:
         self.seen.append(request)
         assert request.headers["authorization"].startswith("Bearer access-")
         path = unquote(urlparse(url).path)
+        if path == "/v1.0/$batch":
+            return self._batch(request)
         if request.method != "GET" and not path.endswith("/search/query"):
             self.writes.append((request.method, unquote(url.removeprefix(GRAPH)), request.content))
             if path.endswith("/createUploadSession"):
@@ -53,6 +73,18 @@ class FakeGraph:
                 return httpx.Response(201, json={"link": {"webUrl": "https://sp/share", **j}})
             if path.endswith("/children") and __import__("json").loads(request.content).get("name") == "dup":
                 return httpx.Response(409, json={"error": {"message": "SECRET-INTERNALS"}})
+            if path.endswith("/findMeetingTimes"):
+                return httpx.Response(200, json={"meetingTimeSuggestions": [{
+                    "confidence": 100, "meetingTimeSlot": {"start": {"dateTime": "2026-01-05T10:00:00"},
+                                                           "end": {"dateTime": "2026-01-05T10:30:00"}},
+                    "attendeeAvailability": [{"attendee": {"emailAddress": {"address": "b@x.com"}}, "availability": "free"}]}]})
+            if path.endswith("/getSchedule"):
+                return httpx.Response(200, json={"value": [{
+                    "scheduleId": "b@x.com", "availabilityView": "0022",
+                    "scheduleItems": [{"status": "busy", "subject": "SECRET-TITLE",
+                                       "start": {"dateTime": "2026-01-05T11:00:00"}, "end": {"dateTime": "2026-01-05T12:00:00"}}]}]})
+            if path.endswith(("/accept", "/decline", "/tentativelyAccept")):
+                return httpx.Response(202)
             if path.endswith(("/sendMail", "/reply", "/replyAll", "/forward")):
                 return httpx.Response(202)
             if request.method == "DELETE":
@@ -92,6 +124,52 @@ class FakeGraph:
             return httpx.Response(200, json={"value": [{"name": "Plan1", "position": 0}]})
         if path == "/v1.0/drives/D1/items/XL1/workbook/worksheets/Plan1/range(address='A1:B2')":
             return httpx.Response(200, json={"address": "Plan1!A1:B2", "values": [["a", 1], ["b", 2]]})
+        if path == "/v1.0/me/mailboxSettings/automaticRepliesSetting":
+            return httpx.Response(200, json={"status": "scheduled", "externalAudience": "none",
+                                             "internalReplyMessage": "<b>Fora</b>",
+                                             "scheduledStartDateTime": {"dateTime": "2026-01-02T08:00:00"}})
+        if path == "/v1.0/me/people":
+            return httpx.Response(200, json={"value": [{"displayName": "Ana Souza",
+                                                        "scoredEmailAddresses": [{"address": "Ana@x.com"}]}]})
+        if path == "/v1.0/users":
+            return httpx.Response(200, json={"value": [
+                {"displayName": "Ana Souza", "mail": "ana@x.com", "jobTitle": "CFO"},
+                {"displayName": "Ana Lima", "mail": "alima@x.com", "department": "RH"}]})
+        if path == "/v1.0/me/todo/lists":
+            return httpx.Response(200, json={"value": [{"id": "TL1", "displayName": "Tarefas"}]})
+        if path == "/v1.0/me/todo/lists/TL1/tasks":
+            return httpx.Response(200, json={"value": [{"id": "T1", "title": "Pagar", "status": "notStarted",
+                                                        "dueDateTime": {"dateTime": "2026-02-01T00:00:00"}}]})
+        if path == "/v1.0/me/todo/lists/TL1/tasks/T1":
+            return httpx.Response(200, json={"id": "T1", "title": "Pagar", "status": "notStarted"})
+        if path == "/v1.0/me/planner/plans":
+            return httpx.Response(200, json={"value": [{"id": "PL1", "title": "Projeto"}]})
+        if path in ("/v1.0/me/planner/tasks", "/v1.0/planner/plans/PL1/tasks"):
+            return httpx.Response(200, json={"value": [
+                {"id": "PT1", "title": "Aberta", "percentComplete": 0, "planId": "PL1"},
+                {"id": "PT2", "title": "Feita", "percentComplete": 100, "planId": "PL1"}]})
+        if path == "/v1.0/planner/tasks/PT1":
+            return httpx.Response(200, json={"@odata.etag": 'W/"etag1"', "id": "PT1", "title": "Aberta", "percentComplete": 0})
+        if path == "/v1.0/me/events/EVT-ON":
+            return httpx.Response(200, json={"subject": "Reunião", "isOnlineMeeting": True,
+                                             "onlineMeeting": {"joinUrl": "https://teams/join/abc"}})
+        if path == "/v1.0/me/events/EVT-OFF":
+            return httpx.Response(200, json={"subject": "Almoço", "isOnlineMeeting": False})
+        if path == "/v1.0/me/onlineMeetings":
+            return httpx.Response(200, json={"value": [{"id": "OM1"}]})
+        if path == "/v1.0/me/onlineMeetings/OM1/transcripts":
+            return httpx.Response(200, json={"value": [
+                {"id": "TR0", "createdDateTime": "2026-01-01T00:00:00Z"},
+                {"id": "TR1", "createdDateTime": "2026-01-02T00:00:00Z"}]})
+        if path == "/v1.0/me/onlineMeetings/OM1/transcripts/TR1/content":
+            vtt = ("WEBVTT\n\n1\n00:00:00.000 --> 00:00:03.000\n<v Ana>Bom dia a todos</v>\n\n"
+                   "2\n00:00:03.000 --> 00:00:05.000\n<v Bob>Vamos começar</v>\n" + "x\n" * 13000)
+            return httpx.Response(200, content=vtt.encode())
+        if path == "/v1.0/me/calendarView" and ("%24top=100" in url or "$top=100" in url):
+            return httpx.Response(200, json={"value": [
+                {"id": "EVT-ON", "subject": "Reunião", "isOnlineMeeting": True,
+                 "start": {"dateTime": "2026-01-02T10:00:00"}, "end": {"dateTime": "2026-01-02T11:00:00"}},
+                {"id": "EVT-OFF", "subject": "Almoço", "isOnlineMeeting": False}]})
         if path == "/v1.0/me/mailFolders":
             return httpx.Response(200, json={"value": [
                 {"id": "F-INBOX", "displayName": "Inbox", "totalItemCount": 5, "unreadItemCount": 2, "childFolderCount": 1},
@@ -151,10 +229,17 @@ class FakeGraph:
                 "end": {"dateTime": "2026-01-02T11:00:00", "timeZone": "UTC"}, "attendees": [],
             }]})
         if path.endswith("/search/query"):
-            return httpx.Response(200, json={"value": [{"hitsContainers": [{"hits": [{
-                "summary": "s", "resource": {"id": "I1", "name": "pol.txt", "webUrl": "https://sp/pol",
-                                             "parentReference": {"driveId": "D1", "siteId": "S1"}},
-            }]}]}]})
+            reqs = __import__("json").loads(request.content)["requests"] if request.content else []
+            vals = []
+            for r in reqs or [{"entityTypes": ["driveItem"]}]:
+                if r["entityTypes"] == ["message"]:
+                    res = {"id": "MSG1", "subject": "Fatura", "from": {"emailAddress": {"address": "f@x.com"}},
+                           "webLink": "https://o/m"}
+                else:
+                    res = {"id": "I1", "name": "pol.txt", "webUrl": "https://sp/pol",
+                           "parentReference": {"driveId": "D1", "siteId": "S1"}}
+                vals.append({"hitsContainers": [{"hits": [{"summary": "s", "resource": res}]}]})
+            return httpx.Response(200, json={"value": vals})
         if path.endswith("/content"):
             return httpx.Response(200, content=b"vacation policy: 30 days")
         if path.startswith("/v1.0/drives/D1/items/FOLDER"):
@@ -504,7 +589,9 @@ def test_every_write_op_has_a_scope_and_the_gate_set_matches() -> None:
         "mail_draft", "mail_send", "mail_forward", "cal_create", "cal_update", "cal_delete",
         "sp_upload", "teams_chat_send", "teams_channel_send",
         "sp_mkdir", "sp_rename", "sp_move", "sp_copy", "sp_delete", "sp_share_link",
-        "list_item_create", "list_item_update", "xl_range_write", "xl_table_add"}
+        "list_item_create", "list_item_update", "xl_range_write", "xl_table_add",
+        "mail_mark_read", "mail_flag", "mail_categorize", "mail_move", "mail_delete", "mailbox_auto_reply_set",
+        "cal_respond", "todo_create", "todo_update", "planner_create", "planner_complete"}
     assert not set(READ_OPS) & set(WRITE_OPS) and set(OP_PACKS) <= set(READ_OPS) | set(WRITE_OPS)
 
 
@@ -636,3 +723,175 @@ async def test_excel_ops(tmp_path: Path) -> None:
             r = await c.post(f"/internal/m365/{op}", headers=_w(), json={**b, "sheet": "Plan1", **bad})
             assert r.status_code == 400, (op, bad)
         assert len(graph.writes) == n
+
+
+PH3_GRANT = ALL_SCOPES + " Tasks.ReadWrite MailboxSettings.ReadWrite"
+
+
+async def test_mail_batch_ops(tmp_path: Path) -> None:
+    app, graph, _, _ = await _env(tmp_path, allow_write=True, grant=PH3_GRANT)
+    async with client(app) as c:
+        r = await c.post("/internal/m365/mail_brief", headers=_w(), json={"ids": ["A=", "MISSING1"]})
+        m = r.json()["messages"]
+        assert m[0]["subject"] == "Assunto A=" and m[0]["found"] and m[1]["found"] is False
+        assert (await c.post("/internal/m365/mail_brief", headers=_w(), json={"ids": ["MISSING1"]})).status_code == 404
+        graph.batched.clear()
+        r = await c.post("/internal/m365/mail_mark_read", headers=_w(), json={"ids": ["A=", "B=", "MISSING1"]})
+        assert (r.json()["done"], r.json()["failed"]) == (2, 1)
+        assert graph.batched[0] == ("PATCH", "/me/messages/A%3D", {"isRead": True})
+        await c.post("/internal/m365/mail_mark_read", headers=_w(), json={"id": "A=", "read": False})
+        assert graph.batched[-1][2] == {"isRead": False}
+        await c.post("/internal/m365/mail_flag", headers=_w(), json={"ids": ["A="], "flag": "complete"})
+        assert graph.batched[-1][2] == {"flag": {"flagStatus": "complete"}}
+        await c.post("/internal/m365/mail_categorize", headers=_w(), json={"ids": ["A="], "categories": ["Azul", "Cliente"]})
+        assert graph.batched[-1][2] == {"categories": ["Azul", "Cliente"]}
+        await c.post("/internal/m365/mail_move", headers=_w(), json={"ids": ["A="], "folder": "archive"})
+        assert graph.batched[-1] == ("POST", "/me/messages/A%3D/move", {"destinationId": "archive"})
+        await c.post("/internal/m365/mail_move", headers=_w(), json={"ids": ["A="], "folder": "F-KID"})
+        assert graph.batched[-1][2] == {"destinationId": "F-KID"}
+        r = await c.post("/internal/m365/mail_delete", headers=_w(), json={"ids": ["A="]})
+        assert graph.batched[-1][2] == {"destinationId": "deleteditems"} and "Deleted Items" in r.json()["note"]
+        n = len(graph.batched)
+        for op, bad in (("mail_mark_read", {}), ("mail_mark_read", {"ids": []}), ("mail_mark_read", {"ids": [f"m{i}" for i in range(51)]}),
+                        ("mail_flag", {"ids": ["A="], "flag": "urgent"}), ("mail_categorize", {"ids": ["A="], "categories": "x"}),
+                        ("mail_categorize", {"ids": ["A="], "categories": ["x"] * 11}), ("mail_move", {"ids": ["A="]}),
+                        ("mail_move", {"ids": ["A="], "folder": "bad\nfolder"})):
+            assert (await c.post(f"/internal/m365/{op}", headers=_w(), json=bad)).status_code == 400, (op, bad)
+        assert len(graph.batched) == n
+        big = {"ids": [f"m{i}" for i in range(45)]}
+        graph.batched.clear()
+        assert (await c.post("/internal/m365/mail_mark_read", headers=_w(), json=big)).json()["done"] == 45
+        assert len([b for b in graph.seen if str(b.url).endswith("/$batch")]) >= 3  # chunks of 20
+
+
+async def test_mailbox_pack_and_auto_reply(tmp_path: Path) -> None:
+    import json as _j
+
+    app, graph, master, _ = await _env(tmp_path, allow_write=True, grant=PH3_GRANT)
+    async with client(app) as c:
+        r = await c.post("/internal/m365/mailbox_auto_reply_get", headers=_w(), json={})
+        assert r.status_code == 403 and r.json()["code"] == "pack_disabled"
+    async with client(app, master) as m:
+        v = (await m.put("/admin/m365", json={"packs": ["mailbox"]})).json()
+        assert "MailboxSettings.ReadWrite" in v["scopes"]
+    async with client(app) as c:
+        r = await c.post("/internal/m365/mailbox_auto_reply_get", headers=_w(), json={})
+        assert r.json()["auto_reply"]["status"] == "scheduled"
+        r = await c.post("/internal/m365/mailbox_auto_reply_set", headers=_w(), json={
+            "status": "scheduled", "message": "Férias <script>x</script>\nvolto dia 10", "audience": "contactsOnly",
+            "start": "2026-01-02T08:00:00", "end": "2026-01-10T08:00:00", "timezone": "E. South America Standard Time"})
+        assert r.status_code == 200
+        method, path, body = graph.writes[-1]
+        s = _j.loads(body)["automaticRepliesSetting"]
+        assert (method, path) == ("PATCH", "/me/mailboxSettings") and s["externalAudience"] == "contactsOnly"
+        assert "<script>" not in s["internalReplyMessage"] and "&lt;script&gt;" in s["internalReplyMessage"] and "<br>" in s["internalReplyMessage"]
+        assert s["scheduledStartDateTime"]["timeZone"] == "E. South America Standard Time"
+        await c.post("/internal/m365/mailbox_auto_reply_set", headers=_w(), json={"status": "disabled"})
+        assert _j.loads(graph.writes[-1][2]) == {"automaticRepliesSetting": {"status": "disabled"}}
+        n = len(graph.writes)
+        for bad in ({"status": "on"}, {"status": "alwaysEnabled"}, {"status": "alwaysEnabled", "message": "x", "audience": "everyone"},
+                    {"status": "scheduled", "message": "x"}):
+            assert (await c.post("/internal/m365/mailbox_auto_reply_set", headers=_w(), json=bad)).status_code == 400
+        assert len(graph.writes) == n
+
+
+async def test_scheduling_and_respond(tmp_path: Path) -> None:
+    import json as _j
+
+    app, graph, _, _ = await _env(tmp_path, allow_write=True, grant=PH3_GRANT, packs=["people"])
+    win = {"start": "2026-01-05T09:00:00", "end": "2026-01-05T18:00:00", "timezone": "UTC"}
+    async with client(app) as c:
+        r = await c.post("/internal/m365/cal_find_times", headers=_w(), json={**win, "attendees": ["b@x.com"], "duration_minutes": 45})
+        sug = r.json()["suggestions"][0]
+        assert sug["start"] == "2026-01-05T10:00:00" and sug["attendees"][0]["availability"] == "free"
+        sent = _j.loads(graph.writes[-1][2]) if graph.writes else None
+        req = next(q for q in reversed(graph.seen) if str(q.url).endswith("/findMeetingTimes"))
+        body = _j.loads(req.content)
+        assert body["meetingDuration"] == "PT45M" and body["attendees"][0]["emailAddress"]["address"] == "b@x.com"
+        r = await c.post("/internal/m365/cal_free_busy", headers=_w(), json={**win, "people": ["b@x.com"]})
+        sch = r.json()["schedules"][0]
+        assert sch["view_30min"] == "0022" and sch["busy"][0]["status"] == "busy" and "SECRET-TITLE" not in r.text
+        assert (await c.post("/internal/m365/cal_find_times", headers=_w(), json=win)).status_code == 400
+        assert (await c.post("/internal/m365/cal_find_times", headers=_w(), json={**win, "attendees": ["nope"]})).status_code == 400
+        r = await c.post("/internal/m365/cal_respond", headers=_w(), json={"id": "EV1", "response": "decline", "comment": "conflito"})
+        assert r.status_code == 200 and graph.writes[-1][1] == "/me/events/EV1/decline"
+        assert _j.loads(graph.writes[-1][2]) == {"comment": "conflito", "sendResponse": True}
+        await c.post("/internal/m365/cal_respond", headers=_w(), json={"id": "EV1", "response": "tentative"})
+        assert graph.writes[-1][1] == "/me/events/EV1/tentativelyAccept"
+        assert (await c.post("/internal/m365/cal_respond", headers=_w(), json={"id": "EV1", "response": "maybe"})).status_code == 400
+        r = await c.post("/internal/m365/cal_create", headers=_w(), json={
+            "subject": "Sync", "start": "2026-01-05T10:00:00", "end": "2026-01-05T10:30:00", "online_meeting": True})
+        assert r.status_code == 200
+        ev = _j.loads(graph.writes[-1][2])
+        assert ev["isOnlineMeeting"] is True and ev["onlineMeetingProvider"] == "teamsForBusiness"
+
+
+async def test_people_and_unified_search(tmp_path: Path) -> None:
+    app, graph, _, _ = await _env(tmp_path, grant=PH3_GRANT, packs=["people"])
+    async with client(app) as c:
+        r = await c.post("/internal/m365/people_find", headers=_w(), json={"query": "ana"})
+        people = r.json()["people"]
+        assert [p["email"] for p in people] == ["ana@x.com", "alima@x.com"]  # deduped, lower-cased
+        assert people[0]["title"] == "CFO" or people[0]["name"] == "Ana Souza"
+        assert (await c.post("/internal/m365/people_find", headers=_w(), json={"query": "a"})).status_code == 400
+        r = await c.post("/internal/m365/search_all", headers=_w(), json={"query": "fatura"})
+        out = r.json()
+        assert out["mail"][0]["subject"] == "Fatura" and out["files"][0]["name"] == "pol.txt"
+        r = await c.post("/internal/m365/search_all", headers=_w(), json={"query": "x", "kinds": ["files"]})
+        assert r.json()["mail"] == [] and len(r.json()["files"]) == 1
+        for bad in ({}, {"query": "x", "kinds": ["chats"]}, {"query": "x", "kinds": []}):
+            assert (await c.post("/internal/m365/search_all", headers=_w(), json=bad)).status_code == 400
+
+
+async def test_tasks_todo_and_planner(tmp_path: Path) -> None:
+    import json as _j
+
+    app, graph, master, _ = await _env(tmp_path, allow_write=True, grant=PH3_GRANT)
+    async with client(app) as c:
+        assert (await c.post("/internal/m365/todo_lists", headers=_w(), json={})).json()["code"] == "pack_disabled"
+    async with client(app, master) as m:
+        await m.put("/admin/m365", json={"packs": ["tasks"]})
+    async with client(app) as c:
+        assert (await c.post("/internal/m365/todo_lists", headers=_w(), json={})).json()["lists"][0]["list_id"] == "TL1"
+        r = await c.post("/internal/m365/todo_tasks", headers=_w(), json={"list_id": "TL1"})
+        assert r.json()["tasks"][0]["title"] == "Pagar" and "%24filter" in str(graph.seen[-1].url) or "$filter" in str(graph.seen[-1].url)
+        r = await c.post("/internal/m365/todo_create", headers=_w(), json={"list_id": "TL1", "title": "Nova", "due": "2026-02-01", "importance": "high"})
+        assert r.status_code == 200 and graph.writes[-1][:2] == ("POST", "/me/todo/lists/TL1/tasks")
+        assert _j.loads(graph.writes[-1][2])["dueDateTime"] == {"dateTime": "2026-02-01", "timeZone": "UTC"}
+        r = await c.post("/internal/m365/todo_update", headers=_w(), json={"list_id": "TL1", "task_id": "T1", "status": "completed"})
+        assert r.json()["updated"] == ["status"] and graph.writes[-1][:2] == ("PATCH", "/me/todo/lists/TL1/tasks/T1")
+        r = await c.post("/internal/m365/todo_task_get", headers=_w(), json={"list_id": "TL1", "task_id": "T1"})
+        assert r.json()["task"]["title"] == "Pagar"
+        n = len(graph.writes)
+        for op, bad in (("todo_create", {"list_id": "TL1"}), ("todo_create", {"list_id": "TL1", "title": "  "}),
+                        ("todo_update", {"list_id": "TL1", "task_id": "T1"}),
+                        ("todo_update", {"list_id": "TL1", "task_id": "T1", "status": "done"}),
+                        ("planner_create", {"title": "x"}), ("planner_create", {"plan_id": "PL1"})):
+            assert (await c.post(f"/internal/m365/{op}", headers=_w(), json=bad)).status_code == 400, (op, bad)
+        assert len(graph.writes) == n
+        assert (await c.post("/internal/m365/planner_plans", headers=_w(), json={})).json()["plans"][0]["plan_id"] == "PL1"
+        assert [t["id"] for t in (await c.post("/internal/m365/planner_tasks", headers=_w(), json={})).json()["tasks"]] == ["PT1"]
+        r = await c.post("/internal/m365/planner_tasks", headers=_w(), json={"plan_id": "PL1", "include_completed": True})
+        assert len(r.json()["tasks"]) == 2
+        r = await c.post("/internal/m365/planner_create", headers=_w(), json={"plan_id": "PL1", "title": "Revisar", "bucket_id": "B1"})
+        assert _j.loads(graph.writes[-1][2]) == {"planId": "PL1", "title": "Revisar", "bucketId": "B1"}
+        r = await c.post("/internal/m365/planner_complete", headers=_w(), json={"task_id": "PT1"})
+        assert r.json()["completed"] is True and graph.writes[-1][:2] == ("PATCH", "/planner/tasks/PT1")
+        assert _j.loads(graph.writes[-1][2]) == {"percentComplete": 100}
+        assert graph.seen[-1].headers["if-match"] == 'W/"etag1"'  # optimistic concurrency
+
+
+async def test_meetings_transcripts(tmp_path: Path) -> None:
+    app, graph, master, _ = await _env(tmp_path, grant=PH3_GRANT, packs=["meetings"])
+    async with client(app) as c:
+        ms = (await c.post("/internal/m365/meetings_list", headers=_w(), json={})).json()["meetings"]
+        assert [m["event_id"] for m in ms] == ["EVT-ON"]  # only online meetings
+        r = await c.post("/internal/m365/meetings_transcript", headers=_w(), json={"event_id": "EVT-ON"})
+        out = r.json()
+        assert out["text"].startswith("Ana: Bom dia a todos\nBob: Vamos começar") and "-->" not in out["text"]
+        assert out["subject"] == "Reunião" and out["next_offset"] == 24_000 and out["total_chars"] > 24_000
+        r = await c.post("/internal/m365/meetings_transcript", headers=_w(), json={"event_id": "EVT-ON", "offset": 24_000})
+        assert r.json()["text"].startswith("x") and r.json()["next_offset"] is None
+        assert any("TR1" in str(q.url) for q in graph.seen) and not any("TR0" in str(q.url) for q in graph.seen)  # newest
+        r = await c.post("/internal/m365/meetings_transcript", headers=_w(), json={"event_id": "EVT-OFF"})
+        assert r.status_code == 400 and "not an online meeting" in r.json()["error"]

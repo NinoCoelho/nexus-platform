@@ -25,7 +25,8 @@ from .kb_extractors import SUPPORTED, ExtractError, extract_markdown
 
 MAX_TEXT_CHARS = 24_000
 _MAIL_SELECT = "id,subject,from,receivedDateTime,bodyPreview,isRead,hasAttachments,webLink,conversationId"
-_EVENT_SELECT = "id,subject,start,end,location,organizer,attendees,isAllDay,isCancelled,webLink,bodyPreview"
+_EVENT_SELECT = ("id,subject,start,end,location,organizer,attendees,isAllDay,isCancelled,webLink,bodyPreview,"
+                 "isOnlineMeeting,onlineMeeting")
 _ID_RE = re.compile(r"^[A-Za-z0-9_\-=+/.!,:$@ ]{1,2048}$")
 
 
@@ -171,6 +172,7 @@ def _event(e: dict[str, Any]) -> dict[str, Any]:
         "attendees": [{**_addr(x), "response": ((x.get("status") or {}).get("response"))}
                       for x in e.get("attendees", [])][:30],
         "preview": _text(e.get("bodyPreview"), 500)[0], "link": e.get("webLink"),
+        "online": bool(e.get("isOnlineMeeting")), "join_url": (e.get("onlineMeeting") or {}).get("joinUrl"),
     }
 
 
@@ -525,6 +527,9 @@ def _event_body(a: dict[str, Any], *, creating: bool) -> dict[str, Any]:
         out["body"] = {"contentType": "Text", "content": str(a["body"] or "")[:100_000]}
     if "all_day" in a:
         out["isAllDay"] = bool(a["all_day"])
+    if a.get("online_meeting") and creating:
+        out["isOnlineMeeting"] = True
+        out["onlineMeetingProvider"] = "teamsForBusiness"
     if "attendees" in a:
         att = _emails(a["attendees"], "attendees")
         if len(att) > MAX_RECIPIENTS:
@@ -588,7 +593,13 @@ WRITE_OPS: dict[str, Callable[..., Awaitable[dict[str, Any]]]] = {
 # optional modules register their ops here (imported last: they use the helpers above)
 from . import m365_ops_files as _files  # noqa: E402
 
+from . import m365_ops_work as _work  # noqa: E402
+
 READ_OPS.update(_files.READ_OPS)
 WRITE_OPS.update(_files.WRITE_OPS)
 WRITE_SCOPES.update(_files.WRITE_SCOPES)
 OP_PACKS.update(_files.OP_PACKS)
+READ_OPS.update(_work.READ_OPS)
+WRITE_OPS.update(_work.WRITE_OPS)
+WRITE_SCOPES.update(_work.WRITE_SCOPES)
+OP_PACKS.update(_work.OP_PACKS)

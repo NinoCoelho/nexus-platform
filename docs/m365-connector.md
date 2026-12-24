@@ -45,6 +45,7 @@ You can reuse the login app or create a dedicated one (**single tenant**).
 3. *API permissions* → Microsoft Graph → **Delegated**:
    - Read: `offline_access`, `User.Read`, `Mail.Read`, `Calendars.Read`, `Files.Read.All`, `Sites.Read.All`.
    - Write (only if you enable writing): `Mail.ReadWrite`, `Mail.Send`, `Calendars.ReadWrite`, `Files.ReadWrite.All`.
+   - **Pack `tasks`**: `Tasks.Read`, `Tasks.ReadWrite` (writing). **Pack `people`**: `People.Read`, `User.ReadBasic.All`, `Calendars.Read.Shared`. **Pack `meetings`**: `OnlineMeetings.Read`, `OnlineMeetingTranscript.Read.All` (**tenant-admin consent**). **Pack `mailbox`**: `MailboxSettings.Read`, `MailboxSettings.ReadWrite` (writing).
    - **Pack `lists`** (optional): write scope `Sites.ReadWrite.All` (SharePoint Lists create/update; reading lists needs nothing new).
    - **Pack `teams`** (optional, Admin → Microsoft 365 → Features): `Chat.Read`, `ChannelMessage.Read.All`,
      `Team.ReadBasic.All`, `Channel.ReadBasic.All`; with writing also `ChatMessage.Send`, `ChannelMessage.Send`.
@@ -62,15 +63,18 @@ You can reuse the login app or create a dedicated one (**single tenant**).
    If writing is enabled **after** a user connected, they must press *Reconnect* to grant the extra scopes.
 
 `platform.toml` equivalent: `[m365] enabled, tenant, client_id, client_secret_credential = "m365-client-secret",
-redirect_uri, allow_write, max_attachment_mb, packs = ["teams", "lists"]`.
+redirect_uri, allow_write, max_attachment_mb, packs = ["teams", "lists", "tasks", "people", "meetings", "mailbox"]`.
 
 ## 4. What the agent can do
 
 | Tool | Read | Write (asks the user first) |
 |---|---|---|
-| `m365_mail` | `search` (text, `folder` = inbox/sent/drafts/trash/archive/junk/outbox or any folder id, since, unread), `folders`, `read` (text body ≤ 24k chars, attachment metadata), `attachment` (pdf/docx/xlsx/pptx/txt/csv → text) | `draft` (saved to Drafts, nothing sent), `send` (new or reply/reply-all; max 50 recipients), `forward` |
+| `m365_mail` | `search` (text, `folder` = inbox/sent/drafts/trash/archive/junk/outbox or any folder id, since, unread), `folders`, `read` (text body ≤ 24k chars, attachment metadata), `attachment` (pdf/docx/xlsx/pptx/txt/csv → text) | `draft` (saved to Drafts, nothing sent), `send` (new or reply/reply-all; max 50 recipients), `forward`; organise in batches of ≤ 50 with ONE card (`mark_read`, `flag`, `categorize`, `move`, `delete` → Deleted Items); pack `mailbox`: `auto_reply` (card warns about external audience) |
+| `m365_tasks` (pack `tasks`) | `todo_lists`, `todo_tasks`, `plans`, `plan_tasks` | `todo_create`, `todo_update`, `plan_create`, `plan_complete` |
+| `m365_people` (pack `people`) | `find` (name → e-mail), `search` (mail + files) | — |
+| `m365_meetings` (pack `meetings`) | `list` (online meetings), `transcript` (paged text) | — |
 | `m365_teams` (pack `teams`) | `chats`, `messages`, `teams`, `channels`, `channel_messages` | `send_chat`, `send_channel` (plain text ≤ 28k chars) |
-| `m365_calendar` | `list` (start/end, timezone), `get` | `create` (attendees get invitations), `update`, `delete` (attendees notified) |
+| `m365_calendar` | `list` (start/end, timezone), `get` | `create` (attendees get invitations; `online_meeting` adds a Teams link), `update`, `delete` (attendees notified), `respond` (accept/decline/tentative; organizer notified); pack `people`: `find_times`, `free_busy` (no titles) |
 | `m365_sharepoint` | `search`, `list` (sites → libraries → items; `drive_id="me"` = personal OneDrive), `read` (pdf/docx/xlsx/pptx/md/txt/csv → text), `info`, `permissions`, `versions`; pack `lists`: `lists`, `list_items` (OData `filter`), `list_item` | `upload` (text ≤ 25 MB, session above 4 MB; never overwrites unless `overwrite`), `mkdir`, `rename`, `move`, `copy` (never overwrite), `delete` (recycle bin only), `share_link` (view/edit; organization scope by default, `anonymous` flagged in the card); pack `lists`: `item_create`, `item_update` |
 | `m365_excel` | `sheets`, `read` (range ≤ 2000 cells) | `write` (card shows current → new; formulas refused), `add_rows` (Excel table) |
 
@@ -125,6 +129,7 @@ fetch the body with `m365_mail read`. Unattended runs cannot send, draft, forwar
 - [ ] `cal_create` with an attendee sends an invite; `cal_delete` shows the event first.
 - [ ] SharePoint: `mkdir`/`rename`/`move`/`copy` refuse existing names; `delete` lands in the recycle bin; `share_link` default is organization-only, `anonymous` shows the warning card; a >4 MB `upload` succeeds via session; `drive_id=me` lists OneDrive.
 - [ ] Lists (enable pack `lists`, reconnect): `list_items` with a `filter`; `item_update` card shows before → after. Excel: `read`, then `write` and `add_rows` on a test workbook (not verified: Graph workbook sessions on large files).
+- [ ] Productivity: batch `move` of 3 mails shows ONE card; `delete` lands in Deleted Items; `auto_reply` with `audience=all` shows the external warning; `find_times`/`free_busy` for a colleague (needs `Calendars.Read.Shared`); `respond` notifies the organizer; To Do/Planner create + complete; `transcript` of a meeting you organized with transcription on (not verified: Graph only exposes transcripts to the organizer).
 - [ ] `sp_upload` refuses an existing name; succeeds with `overwrite`.
 - [ ] Disable the user → token row gone; the worker gets 403.
 - [ ] Workflow trigger: enable a workflow with `{type: m365, event: mail.received}`, send yourself a mail, it runs

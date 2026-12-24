@@ -75,6 +75,8 @@ def test_every_non_read_op_needs_approval() -> None:
         "sp_upload", "teams_chat_send", "teams_channel_send",
         "sp_mkdir", "sp_rename", "sp_move", "sp_copy", "sp_delete", "sp_share_link",
         "list_item_create", "list_item_update", "xl_range_write", "xl_table_add",
+        "mail_mark_read", "mail_flag", "mail_categorize", "mail_move", "mail_delete", "mailbox_auto_reply_set",
+        "cal_respond", "todo_create", "todo_update", "planner_create", "planner_complete",
     }
     assert m365_tools.APPROVAL_OPS | m365_tools.READ_ONLY_OPS == ops
     assert not m365_tools.APPROVAL_OPS & m365_tools.READ_ONLY_OPS
@@ -284,3 +286,78 @@ async def test_list_update_and_excel_write_show_before_and_after(monkeypatch) ->
 def test_excel_tool_registered_and_pack_error_is_actionable() -> None:
     assert "m365_excel" in m365_tools.ACTIONS and "m365_excel" in m365_tools.DESCRIPTIONS
     assert set(m365_tools.PROPS["m365_excel"]) >= {"drive_id", "item_id", "sheet", "range", "table", "values"}
+
+
+@pytest.mark.asyncio
+async def test_batch_mail_ops_show_one_card_listing_every_message(monkeypatch) -> None:
+    brief = {"ok": True, "messages": [
+        {"id": "a", "subject": "Fatura", "from": {"email": "x@y.com"}, "found": True},
+        {"id": "b", "subject": "Convite", "from": {"email": "z@y.com"}, "found": True},
+        {"id": "c", "found": False}]}
+    calls = _gateway(monkeypatch, {"mail_brief": brief})
+    prompts = _approver(monkeypatch, None)
+    run = m365_tools.make_handler("http://gw", "t", "m365_mail")
+    assert json.loads(await run({"action": "delete", "ids": ["a", "b", "c"]}))["ok"]
+    assert [c[0] for c in calls] == ["mail_brief", "mail_delete"] and len(prompts) == 1
+    assert "Fatura" in prompts[0] and "z@y.com" in prompts[0] and "não encontrado" in prompts[0] and "3 e-mail" in prompts[0]
+    assert "Itens Excluídos" in prompts[0]
+    await run({"action": "move", "ids": ["a"], "folder": "archive"})
+    assert "archive" in prompts[1]
+    # a single `id` becomes a batch of one and the SAME args are shown and sent
+    calls.clear()
+    await run({"action": "mark_read", "id": "a"})
+    assert calls[-1] == ("mail_mark_read", {"ids": ["a"]}) and calls[0] == ("mail_brief", {"ids": ["a"]})
+    # declined: the lookup happened, the write never
+    calls.clear()
+    _approver(monkeypatch, "not executed: the user declined")
+    out = json.loads(await run({"action": "delete", "ids": ["a"]}))
+    assert out["executed"] is False and [c[0] for c in calls] == ["mail_brief"]
+
+
+@pytest.mark.asyncio
+async def test_auto_reply_card_warns_about_external_audience(monkeypatch) -> None:
+    calls = _gateway(monkeypatch)
+    prompts = _approver(monkeypatch, None)
+    run = m365_tools.make_handler("http://gw", "t", "m365_mail")
+    await run({"action": "auto_reply", "status": "scheduled", "start": "2026-01-02T08:00", "end": "2026-01-10T08:00",
+               "audience": "all", "message": "Férias até dia 10"})
+    assert "FORA da empresa" in prompts[0] and "Férias até dia 10" in prompts[0] and "2026-01-10" in prompts[0]
+    await run({"action": "auto_reply", "status": "alwaysEnabled", "message": "Fora"})
+    assert "Somente pessoas da empresa" in prompts[1]
+    assert calls[-1][0] == "mailbox_auto_reply_set"
+    out = json.loads(await run({"action": "auto_reply_get"}))
+    assert out["ok"] and len(prompts) == 2  # reading asks nothing
+
+
+@pytest.mark.asyncio
+async def test_respond_and_tasks_are_gated_with_context(monkeypatch) -> None:
+    calls = _gateway(monkeypatch, {
+        "cal_get": {"ok": True, "event": {"subject": "Planejamento", "start": "10h", "end": "11h",
+                                           "organizer": {"email": "boss@x.com"}}},
+        "todo_task_get": {"ok": True, "task": {"title": "Pagar boleto", "status": "notStarted"}},
+        "planner_task_get": {"ok": True, "task": {"title": "Revisar PR", "percent_complete": 50}},
+    })
+    prompts = _approver(monkeypatch, None)
+    cal = m365_tools.make_handler("http://gw", "t", "m365_calendar")
+    await cal({"action": "respond", "id": "E1", "response": "decline", "comment": "conflito"})
+    assert "RECUSAR" in prompts[0] and "Planejamento" in prompts[0] and "boss@x.com" in prompts[0] and "notificado" in prompts[0]
+    tasks = m365_tools.make_handler("http://gw", "t", "m365_tasks")
+    await tasks({"action": "todo_update", "list_id": "L", "task_id": "T", "status": "completed"})
+    assert "Pagar boleto" in prompts[1] and "completed" in prompts[1]
+    await tasks({"action": "plan_complete", "task_id": "P1"})
+    assert "Revisar PR" in prompts[2] and "50%" in prompts[2]
+    await tasks({"action": "todo_create", "list_id": "L", "title": "Nova", "due": "2026-02-01"})
+    assert "Nova" in prompts[3] and calls[-1][0] == "todo_create"
+    n = len(prompts)
+    await tasks({"action": "todo_lists"})
+    people = m365_tools.make_handler("http://gw", "t", "m365_people")
+    await people({"action": "find", "query": "ana"})
+    meet = m365_tools.make_handler("http://gw", "t", "m365_meetings")
+    await meet({"action": "list"})
+    assert len(prompts) == n  # reads never ask
+
+
+def test_new_tools_have_descriptions_and_props() -> None:
+    for tool in ("m365_tasks", "m365_people", "m365_meetings"):
+        assert tool in m365_tools.DESCRIPTIONS and tool in m365_tools.PROPS
+    assert "ids" in m365_tools.PROPS["m365_mail"] and "online_meeting" in m365_tools.PROPS["m365_calendar"]

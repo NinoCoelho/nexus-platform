@@ -30,6 +30,14 @@ type Step = { id: string; ok: boolean; detail: string };
 
 export default function M365AdminSection() {
   const { t } = useT();
+  const packLabel = (p: string) =>
+    p === "teams" ? t("org.m365.pack.teams")
+    : p === "lists" ? t("org.m365.pack.lists")
+    : p === "tasks" ? t("org.m365.pack.tasks")
+    : p === "people" ? t("org.m365.pack.people")
+    : p === "meetings" ? t("org.m365.pack.meetings")
+    : p === "mailbox" ? t("org.m365.pack.mailbox")
+    : p;
   const [cfg, setCfg] = useState<M365 | null>(null);
   const [secret, setSecret] = useState("");
   const [error, setError] = useState("");
@@ -153,7 +161,7 @@ export default function M365AdminSection() {
                     setCfg({ ...cfg, packs: e.target.checked ? [...cfg.packs, p] : cfg.packs.filter((x) => x !== p) })
                   }
                 />{" "}
-                {p === "teams" ? t("org.m365.pack.teams") : p === "lists" ? t("org.m365.pack.lists") : p}
+                {packLabel(p)}
               </label>
             ))}
             <small className="muted">{t("org.m365.packsNote")}</small>
