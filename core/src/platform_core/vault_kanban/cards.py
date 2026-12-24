@@ -199,6 +199,8 @@ def add_comment(path: str, card_id: str, text: str, author: str) -> Comment:
     )
     card.comments.append(comment)
     write_board(path, board)
+    assignments.notify_comment("kanban_card", path, card.id, card.title, text, author=comment.author,
+                               assignees=card.assignees, authors=[c.author for c in card.comments])
     return comment
 
 

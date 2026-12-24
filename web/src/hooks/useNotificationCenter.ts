@@ -70,5 +70,5 @@ export function useNotificationCenter() {
     [history, seenAt],
   );
 
-  return { history, refresh, pendingCount, unreadCount, markSeen };
+  return { history, refresh, pendingCount, unreadCount, markSeen, seenAt };
 }

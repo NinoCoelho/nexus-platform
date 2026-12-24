@@ -160,5 +160,11 @@
   "collab.history.onAssign": "{actor} deu acesso a {subject} ao atribuir uma tarefa",
   "collab.history.onSkill": "{actor} deu acesso a {subject} ao compartilhar uma skill",
   "collab.history.delete": "{actor} excluiu a pasta",
-  "collab.history.other": "{actor} alterou a pasta"
+  "collab.history.other": "{actor} alterou a pasta",
+  "collab.inbox.kind.access": "Acesso a pasta",
+  "collab.inbox.kind.comment": "Comentário",
+  "collab.news.many": "{n} avisos novos",
+  "collab.news.due": "{n} itens vencendo",
+  "collab.news.overdue": "Atrasado",
+  "collab.news.dueToday": "Vence hoje"
 }

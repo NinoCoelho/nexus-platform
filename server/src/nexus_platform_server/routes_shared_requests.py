@@ -250,9 +250,11 @@ class AssignPayload(BaseModel):
     dry_run: bool = True
     due: str | None = None
     grant: bool = False
-    # "assigned" (default) or "completed": a completion only informs the other assignees,
-    # it never grants access nor blocks on a failing verdict.
+    # "assigned" (default), "completed" or "comment": the last two only inform people,
+    # they never grant access nor block on a failing verdict.
     event: str = Field(default="assigned", max_length=20)
+    body: str = Field(default="", max_length=4000)
+    author: str = Field(default="", max_length=200)
 
 
 def _shared_name(path: str) -> str | None:
@@ -295,6 +297,33 @@ def _assess(platform: Any, assigner: dict[str, Any], payload: AssignPayload) -> 
     return out
 
 
+async def _notify_comment(platform: Any, user: dict[str, Any], payload: AssignPayload) -> dict[str, Any]:
+    """Anyone who can read the shared folder may be told; a private file notifies nobody."""
+    store = platform.store
+    name = _shared_name(payload.path)
+    folder = store.find_shared_folder_by_name(name) if name else None
+    if folder is None or not store.shared_role_for_user(folder, user):
+        return {"ok": True, "dry_run": False, "results": []}
+    wanted = {e.strip().lower() for e in payload.assignees}
+    # An agent or bot writes in the name of its owner; say so.
+    who = user["email"] if "@" in payload.author else f"{user['email']}'s assistant"
+    results = []
+    for target in store.list_users():
+        uid = str(target["id"])
+        if (str(target["email"]).lower() not in wanted or uid == str(user["id"])
+                or target.get("status") != "active" or not store.shared_role_for_user(folder, target)):
+            continue
+        await notify(
+            platform, uid, kind="comment",
+            title=f"{who} commented on: {payload.title or payload.item_id}", body=payload.body[:500],
+            ref={"item_kind": payload.kind, "path": payload.path, "item_id": payload.item_id,
+                 "folder_id": folder["id"]},
+            actor_id=str(user["id"]),
+        )
+        results.append({"email": target["email"], "status": "ok", "user_id": uid})
+    return {"ok": True, "dry_run": False, "results": results}
+
+
 @internal_router.post("/assign")
 async def internal_assign(payload: AssignPayload, request: Request) -> Any:
     got = _worker_ctx(request)
@@ -303,8 +332,10 @@ async def internal_assign(payload: AssignPayload, request: Request) -> Any:
     platform, user = got
     if payload.kind not in ("kanban_card", "calendar_event"):
         return JSONResponse({"ok": False, "error": "invalid kind"}, status_code=422)
-    if payload.event not in ("assigned", "completed"):
+    if payload.event not in ("assigned", "completed", "comment"):
         return JSONResponse({"ok": False, "error": "invalid event"}, status_code=422)
+    if payload.event == "comment":
+        return await _notify_comment(platform, user, payload)
     results = _assess(platform, user, payload)
     if payload.event == "completed":
         label = "card" if payload.kind == "kanban_card" else "event"

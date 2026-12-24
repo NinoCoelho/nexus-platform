@@ -216,11 +216,11 @@ async def test_decision_clears_the_notice_for_every_manager(app) -> None:
                     json={"subject_type": "user", "subject_id": _uid(app, "z@x.com"), "role": "manager"})
         await _req(c, app, "g@x.com")
         for email in ("c@x.com", "z@x.com"):
-            assert (await c.get("/api/inbox", headers=heads[email])).json()["unread"] == 1
+            assert len((await c.get("/api/inbox?unread=true&kind=shared_access_request", headers=heads[email])).json()["items"]) == 1
         rid = (await c.get("/api/shared-access-requests", headers=heads["c@x.com"])).json()[0]["id"]
         await c.post(f"/api/shared-access-requests/{rid}/decide", headers=heads["c@x.com"], json={"approve": False})
         for email in ("c@x.com", "z@x.com"):
-            assert (await c.get("/api/inbox", headers=heads[email])).json()["unread"] == 0
+            assert len((await c.get("/api/inbox?unread=true&kind=shared_access_request", headers=heads[email])).json()["items"]) == 0
 
 
 async def test_approve_grants_access_and_notifies_requester(app) -> None:
@@ -325,6 +325,53 @@ async def test_audit_is_readable_and_manager_only(app) -> None:
         assert denied.status_code in (403, 404)
 
 
+async def test_access_changes_notify_only_who_was_affected(app) -> None:
+    store = app.state.platform.store
+    async with _client(app) as c:
+        fid = await _create(c, app)
+        h = _h(app, "c@x.com")
+        g = _uid(app, "g@x.com")
+
+        def notes(uid: str) -> list[str]:
+            return [i["ref"]["change"] for i in store.inbox_list(uid, kinds=["shared_access_change"])][::-1]
+
+        async def put(subject_type: str, sid: str, role: str) -> None:
+            await c.put(f"/api/shared-folders/{fid}/grants", headers=h,
+                        json={"subject_type": subject_type, "subject_id": sid, "role": role})
+
+        await put("user", g, "reader")
+        await put("user", g, "reader")  # nothing changed, no second notice
+        await put("user", g, "editor")
+        await c.delete(f"/api/shared-folders/{fid}/grants/user/{g}", headers=h)
+        assert notes(g) == ["granted", "changed", "removed"]
+        await put("group", "ops", "reader")
+        assert notes(_uid(app, "z@x.com")) == ["granted"]
+        assert notes(_uid(app, "c@x.com")) == []  # the actor
+        await put("*", "", "reader")
+        assert notes(_uid(app, "z@x.com")) == ["granted"]  # "Everyone" never notifies
+
+
+async def test_comment_notifies_only_people_who_can_read_the_folder(app) -> None:
+    store = app.state.platform.store
+    async with _client(app) as c:
+        fid = await _create(c, app)
+        g = _uid(app, "g@x.com")
+        store.put_shared_grant(fid, "user", g, "reader", _uid(app, "c@x.com"))
+        hw = _as_worker(app, "c@x.com", "tok-comment")
+
+        async def comment(path: str) -> list[str]:
+            r = await c.post("/internal/shared/assign", headers=hw, json={
+                "kind": "kanban_card", "path": path, "item_id": "k1", "title": "T", "event": "comment",
+                "body": "hi", "author": "c@x.com", "dry_run": False,
+                "assignees": ["c@x.com", "g@x.com", "z@x.com", "ghost@x.com"]})
+            return [x["email"] for x in r.json()["results"]]
+
+        assert await comment("Shared/Status Report/board.md") == ["g@x.com"]
+        assert await comment("private/board.md") == []
+        note = store.inbox_list(g, kinds=["comment"])[0]
+        assert note["body"] == "hi" and note["ref"]["item_id"] == "k1"
+
+
 async def test_push_failure_never_breaks_the_request(app) -> None:
     class Boom:
         enabled = True
@@ -390,7 +437,7 @@ async def test_assign_requires_shared_folder_and_editor_access(app) -> None:
         # not editor yet -> refused with a hint, nothing notified
         r = await _assign(c, hc, path, ["g@x.com"])
         assert r["results"][0]["status"] == "no_access" and "grant_access" in r["results"][0]["message"]
-        assert p.store.inbox_list(_uid(app, "g@x.com")) == []
+        assert p.store.inbox_list(_uid(app, "g@x.com"), kinds=["assignment"]) == []
         # private board
         r = await _assign(c, hc, "notes/b.md", ["g@x.com"], dry=True)
         assert r["results"][0]["status"] == "not_shared"
@@ -401,7 +448,7 @@ async def test_assign_requires_shared_folder_and_editor_access(app) -> None:
         await c.put(f"/api/shared-folders/{fid}/grants", headers=_h(app, "c@x.com"),
                     json={"subject_type": "user", "subject_id": _uid(app, "g@x.com"), "role": "editor"})
         await _assign(c, hc, path, ["g@x.com"], dry=True)
-        assert p.store.inbox_list(_uid(app, "g@x.com")) == []
+        assert p.store.inbox_list(_uid(app, "g@x.com"), kinds=["assignment"]) == []
         r = await _assign(c, hc, path, ["G@x.com"])
         assert r["results"][0]["status"] == "ok"
         note = p.store.inbox_list(_uid(app, "g@x.com"))[0]
@@ -616,7 +663,7 @@ async def test_completion_notifies_co_assignees_without_granting_or_blocking(app
         assert [n["kind"] for n in got] == ["completion"]
         assert got[0]["ref"]["path"] == path and "g@x.com completed a card" in got[0]["title"]
         assert p.store.inbox_list(_uid(app, "z@x.com")) == []
-        assert p.store.inbox_list(_uid(app, "g@x.com")) == []  # the completer is never told
+        assert p.store.inbox_list(_uid(app, "g@x.com"), kinds=["completion"]) == []  # the completer is never told
         # an unknown event is rejected
         bad = await c.post("/internal/shared/assign", headers=hg,
                            json={**body, "assignees": ["c@x.com"], "event": "nope"})

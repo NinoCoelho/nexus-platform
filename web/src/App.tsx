@@ -60,6 +60,7 @@ const Mente = lazy(() => import("./screens/Mente"));
 const SuggestionsInbox = lazy(() => import("./components/suggestions/SuggestionsInbox"));
 import { useSuggestionCount } from "./components/suggestions/SuggestionsInbox";
 import { usePlatformVersion, type PlatformVersionInfo } from "./hooks/usePlatformVersion";
+import { useCollabNews } from "./hooks/useCollabNews";
 import { NotificationsProvider } from "./components/notifications/NotificationsProvider";
 import { NotificationsHeader } from "./components/notifications/NotificationsHeader";
 import { dashboardSlug } from "./components/dashboards/model";
@@ -142,7 +143,6 @@ function Shell() {
   // Handover menu item: only while the user holds at least one active handover grant.
   const [handoverCount, setHandoverCount] = useState(0);
   // Unread items in the cross-user inbox (assignments, access requests); polled while signed in.
-  const [collabUnread, setCollabUnread] = useState(0);
   const signedIn = view !== "loading" && view !== "auth";
   // Group permission (can_workflows): hides the menu item when not granted.
   useEffect(() => {
@@ -158,15 +158,9 @@ function Shell() {
       .then((r) => setHandoverCount(r.grants.length))
       .catch(() => setHandoverCount(0));
   }, [signedIn]);
-  useEffect(() => {
-    if (!signedIn) return;
-    const poll = () => api<{ unread: number }>("GET", "/api/inbox?limit=1")
-      .then((r) => setCollabUnread(r.unread)).catch(() => undefined);
-    void poll();
-    const id = window.setInterval(poll, 60_000);
-    return () => window.clearInterval(id);
-  }, [signedIn]);
   const [me, setMe] = useState<Me | null>(null);
+  const openCollab = useCallback(() => setView("collab"), []);
+  const collab = useCollabNews(signedIn, me?.email ?? "", openCollab);
   // Account language (null = follow the browser) applies as soon as the profile arrives.
   useEffect(() => { if (me) applyAccountLanguage(me.language ?? null); }, [me]);
   const [acceptToken, setAcceptToken] = useState<string | null>(null);
@@ -353,7 +347,7 @@ function Shell() {
     : { width: `${sidebarW}px` };
 
   return (
-    <NotificationsProvider openSession={openSessionInChat}>
+    <NotificationsProvider openSession={openSessionInChat} news={collab.news} openNews={openCollab}>
     <div className={`layout ${collapsed ? "collapsed" : ""}`} style={{ gridTemplateColumns: `${sidebarStyle.width} 1fr` }}>
       <aside className={`sidebar ${collapsed ? "collapsed" : ""}`} style={{ width: sidebarStyle.width }}>
         <div className="brand">
@@ -383,7 +377,7 @@ function Shell() {
               {item.icon}
               <span>{t(NAV_KEYS[item.id as keyof typeof NAV_KEYS])}</span>
               {item.id === "suggestions" && suggestionCount > 0 && <span className="nav-badge" aria-label={String(suggestionCount)}>{suggestionCount}</span>}
-              {item.id === "collab" && collabUnread > 0 && <span className="nav-badge" aria-label={String(collabUnread)}>{collabUnread}</span>}
+              {item.id === "collab" && collab.unread > 0 && <span className="nav-badge" aria-label={String(collab.unread)}>{collab.unread}</span>}
             </button>
           ))}
           {meSafe.role === "master" && (
@@ -481,7 +475,8 @@ function Shell() {
           <Suspense fallback={<p className="ax-note ax-loading">{t("common.loading")}</p>}>
             <Collab
               onOpenInVault={(path) => { setPendingVaultPath(path); setView("vault"); }}
-              onUnread={setCollabUnread}
+              onUnread={collab.setUnread}
+              tick={collab.newest}
               me={meSafe.email}
             />
           </Suspense>

@@ -23,7 +23,7 @@ from . import shared_folders as SF
 from . import shared_skills as SS
 from .errors import ApiProblem
 from .notify import notify
-from .routes_shared import _ctx, label_grants
+from .routes_shared import _ctx, _members, label_grants
 
 router = APIRouter(prefix="/api/shared-skills")
 
@@ -52,15 +52,6 @@ def _owned(platform: Any, user: dict[str, Any], skill_id: str) -> dict[str, Any]
     if skill is None or (str(skill["owner_user_id"]) != str(user["id"]) and user.get("role") != "master"):
         raise ApiProblem(404, "not found", code="not_found")
     return skill
-
-
-def _members(platform: Any, subject_type: str, subject_id: str) -> list[dict[str, Any]]:
-    users = [u for u in platform.store.list_users() if u.get("status") == "active"]
-    if subject_type == "user":
-        return [u for u in users if str(u["id"]) == subject_id]
-    if subject_type == "group":
-        return [u for u in users if str(u.get("plan_id") or "") == subject_id]
-    return users
 
 
 def _check_folders(platform: Any, owner: dict[str, Any], skill: dict[str, Any], subject_type: str,
@@ -130,13 +121,19 @@ async def put_grant(skill_id: str, payload: GrantPayload, request: Request) -> d
     owner = platform.store.get_user(skill["owner_user_id"]) or user
     if not SF.valid_subject(platform.store, payload.subject_type, payload.subject_id):
         raise ApiProblem(422, "unknown subject", code="invalid_subject")
+    already = any(g["subject_type"] == payload.subject_type and str(g["subject_id"]) == payload.subject_id
+                  for g in platform.store.list_shared_skill_grants(skill_id))
     platform.store.put_shared_skill_grant(skill_id, payload.subject_type, payload.subject_id, str(user["id"]))
     report = _check_folders(platform, owner, skill, payload.subject_type, payload.subject_id,
                             payload.grant_folders)
-    if payload.subject_type == "user":
-        await notify(platform, payload.subject_id, kind="skill_shared",
-                     title=f"{owner['email']} shared the skill \"{skill['name']}\" with you",
-                     ref={"skill": skill["name"]}, actor_id=str(user["id"]))
+    # "Everyone" raises no notice: it would reach the whole organization at once.
+    if payload.subject_type != "*" and not already:
+        for member in _members(platform, payload.subject_type, payload.subject_id):
+            if str(member["id"]) in (str(owner["id"]), str(user["id"])):
+                continue
+            await notify(platform, str(member["id"]), kind="skill_shared",
+                         title=f"{owner['email']} shared the skill \"{skill['name']}\" with you",
+                         ref={"skill": skill["name"]}, actor_id=str(user["id"]))
     await _push(platform)
     return {"ok": True, "folder_access": report}
 

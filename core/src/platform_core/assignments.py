@@ -19,6 +19,7 @@ Without a hook (tests, CLI) both are no-ops.
 from __future__ import annotations
 
 import logging
+import re
 from collections.abc import Callable, Iterable
 from typing import Any
 
@@ -121,3 +122,28 @@ def notify_completion(kind: str, path: str, item_id: str, title: str,
         _call(kind, path, item_id, title, refs, dry_run=False, due=due, event="completed")
     except Exception:  # noqa: BLE001 — never break the write over a notification
         log.warning("assignments: completion notify failed (%s %s)", kind, item_id, exc_info=True)
+
+
+_MENTION = re.compile(r"(?<![\w.])@([\w.+-]+@[\w-]+(?:\.[\w-]+)+)")
+
+
+def mentioned(text: str) -> list[str]:
+    """E-mails written as ``@name@company.com``."""
+    return sorted({m.rstrip(".").lower() for m in _MENTION.findall(text or "")})
+
+
+def notify_comment(kind: str, path: str, item_id: str, title: str, text: str, *, author: str,
+                   assignees: Iterable[str] | None, authors: Iterable[str] | None) -> None:
+    """Tell the assignees, earlier commenters and mentioned people (best-effort)."""
+    refs = user_refs([*(assignees or []), *(authors or []), *mentioned(text)])
+    me = (author or "").strip().lower()
+    named = set(mentioned(text))
+    # The gateway takes 20: mentioned people go first.
+    refs = sorted((r for r in refs if r != me), key=lambda r: r not in named)[:20]
+    if not refs or _hook is None:
+        return
+    try:
+        _hook({"kind": kind, "path": path, "item_id": item_id, "title": title, "assignees": refs,
+               "dry_run": False, "event": "comment", "body": text, "author": author})
+    except Exception:  # noqa: BLE001 — never break the write over a notification
+        log.warning("assignments: comment notify failed (%s %s)", kind, item_id, exc_info=True)

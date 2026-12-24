@@ -160,5 +160,11 @@
   "collab.history.onAssign": "{actor} dio acceso a {subject} al asignar una tarea",
   "collab.history.onSkill": "{actor} dio acceso a {subject} al compartir una skill",
   "collab.history.delete": "{actor} eliminó la carpeta",
-  "collab.history.other": "{actor} modificó la carpeta"
+  "collab.history.other": "{actor} modificó la carpeta",
+  "collab.inbox.kind.access": "Acceso a carpeta",
+  "collab.inbox.kind.comment": "Comentario",
+  "collab.news.many": "{n} avisos nuevos",
+  "collab.news.due": "{n} elementos por vencer",
+  "collab.news.overdue": "Atrasado",
+  "collab.news.dueToday": "Vence hoy"
 }
