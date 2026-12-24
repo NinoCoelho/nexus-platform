@@ -839,5 +839,6 @@
   "org.sharepoint.wiz.hint.sites_selected": "Sites.Selected app: no listing, add sites by hand.",
   "org.sharepoint.wiz.hint.graph_error": "Microsoft Graph returned an error.",
   "org.sharepoint.wiz.hint.no_sites": "No site selected yet.",
-  "org.sharepoint.wiz.hint.site_unreachable": "Sites the app cannot open:"
+  "org.sharepoint.wiz.hint.site_unreachable": "Sites the app cannot open:",
+  "org.nav.backup": "Backup"
 }

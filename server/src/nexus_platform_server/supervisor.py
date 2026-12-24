@@ -78,6 +78,8 @@ _OFFBOARDED_IDLE_SECS = 300.0
 
 
 class WorkerSupervisor:
+    closing = False  # set while restarting to apply a restore
+
     def __init__(
         self,
         config: PlatformConfig,
@@ -256,6 +258,8 @@ class WorkerSupervisor:
         """``allow_offboarded`` is INTERNAL: only ``offboarding.py`` (read-only handover)
         passes it. Every user-facing path (proxy, hooks, sessions, skills) leaves it
         False, so an offboarded account never gets a worker through normal use."""
+        if self.closing:  # a restore is about to swap the home: no new worker
+            raise OffboardedUserError("the gateway is restarting to restore a backup")
         if not allow_offboarded and self._is_offboarded(user_id):
             raise OffboardedUserError(f"account {user_id!r} is offboarded")
         handle = self._workers.get(user_id)

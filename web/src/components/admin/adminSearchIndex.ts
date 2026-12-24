@@ -39,6 +39,7 @@ export const ADMIN_SEARCH_INDEX: AdminSearchEntry[] = [
   T("identity", "org.nav.identity", "org.nav.company", "entra azure sso login"),
   T("sharepoint", "org.nav.sharepoint", "org.nav.company"),
   T("m365", "org.nav.m365", "org.nav.company", "outlook email calendar agenda sharepoint onedrive microsoft graph"),
+  T("backup", "org.nav.backup", "org.nav.system", "backup restore restaurar restauração s3 sftp recovery kit"),
   T("agents", "org.nav.agents", "org.nav.system", "skills"),
   T("heartbeat", "org.nav.heartbeat", "org.nav.system", "schedule cron"),
   T("dreams", "org.nav.dreams", "org.nav.system"),

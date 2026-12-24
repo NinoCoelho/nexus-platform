@@ -122,5 +122,11 @@
   "err.sharepoint_listing_denied": "O app não tem permissão para listar os sites. Adicione-os manualmente.",
   "err.sharepoint_graph_error": "Erro do Microsoft Graph: {reason}",
   "err.sharepoint_site_invalid": "Site inválido: {site}",
-  "err.sharepoint_shared_secret": "Este segredo é de outra integração. Use um app dedicado para informar um novo."
+  "err.sharepoint_shared_secret": "Este segredo é de outra integração. Use um app dedicado para informar um novo.",
+  "err.destination_not_found": "Destino não encontrado.",
+  "err.kit_exists": "Já existe um kit de recuperação.",
+  "err.restore_not_checked": "Confira o backup antes de restaurar.",
+  "err.confirm_mismatch": "O nome da instalação não confere.",
+  "err.invalid_upload": "Arquivo de backup ou de metadados inválido.",
+  "err.invalid_id": "Nome de destino inválido."
 }

@@ -1719,3 +1719,17 @@ Keywords: atribuir, assign, assignees, people, skill compartilhada, shared skill
 The agent treats output of external tools (web_search, web_scrape, http_call, browser, page and every MCP tool) as untrusted data. The dispatch wrapper `platform_core/agent/injection_guard.py` wraps those results in `<untrusted-NONCE>` tags, neutralises forged tags, and appends a warning when classic injection phrases (EN/PT) are detected. Once a turn has read untrusted content, risky tools (http_call with a state-changing method, dashboard_publish_manage, workflow_manage, site_credentials) are refused until the user confirms via ask_user (kind=confirm) in that turn; unattended runs are refused outright. Exfiltration filter: after untrusted content, an outbound call (http_call, web_scrape, browser, page) to a host the turn did not already read from is refused when the URL carries a query string, a long path or a body, or when any credential-like value appears in the URL/body (even on a known host); confirm via ask_user to release it. `NEXUS_EXFIL_ALLOW_HOSTS` (comma-separated, subdomains included) whitelists hosts. In the web chat, remote markdown images whose URL has a query string or fragment are not rendered (image auto-load is a leak channel); links still work. Taint resets every turn. Env var `NEXUS_INJECTION_GUARD` = `enforce` (default), `warn` (wrap and log only) or `off`. If the agent says "Refused by the prompt-injection guard", it must ask the user and retry.
 
 Keywords: NEXUS_EXFIL_ALLOW_HOSTS, exfiltration guard, imagem remota, remote image, prompt injection, injeção de prompt, guardrail, untrusted, não confiável, NEXUS_INJECTION_GUARD, injection_guard, refused by the prompt-injection guard, taint, exfiltração, exfiltration, spotlighting
+
+## platform backup restore disaster recovery recovery kit destinations retention
+Full instance backup/restore, master only: Admin > Backup or `nexus-platform-backup` on the server.
+It includes databases, `jwt_secret`, keys, `secrets.env`, `platform.toml`, KB, shared folders and all
+user homes. Archives are age-encrypted; the recovery kit (downloaded once) is required to restore
+and is never stored on the server. Destinations: local folder, S3-compatible bucket, SSH/SFTP with a
+public key. Automatic backups need the timer (`nexus-platform-backup schedule install`); retention per
+destination (last N, daily/weekly/monthly, max age, max volume removing the oldest; pinned and the
+newest copies are kept). Restore from the Admin, from the first-account screen of a new install, or
+with `scripts/restore.sh`; stop the original instance first. Previous content stays in
+`<home>/.pre-restore-*`. Errors: `backup_error`, `kit_exists`, `restore_not_checked`,
+`confirm_mismatch`; "the gateway is running on this home" = stop it before a CLI restore;
+"needs newer code" = update the installation first. Details: docs/backup-restore.md.
+Keywords: backup, restore, disaster recovery, migrate server, recovery key, S3, SFTP, retention, cópia de segurança, restaurar, recuperação de desastre, migrar servidor, chave de recuperação, retenção

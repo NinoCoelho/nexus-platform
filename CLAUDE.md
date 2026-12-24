@@ -73,6 +73,13 @@ fails when a registered tool, flag or config section is missing from the KB.
 - Web: `web/src/components/settings/sections/M365Section.tsx` (Settings > Microsoft 365), `components/admin/M365Section.tsx` (Admin > Company), flag in `GroupDialog.tsx`, OAuth return (`?m365=`/`?m365_error=`) handled in `App.tsx`. Setup and first-tenant checklist: `docs/m365-connector.md`.
 - Tests: `cd server && uv run pytest tests/test_m365.py tests/test_m365_ops.py tests/test_m365_poller.py -q`; `cd worker && uv run pytest tests/test_m365_tools.py -q`.
 
+## Backup and restore (disaster recovery)
+
+- Gateway: `server/src/nexus_platform_server/backup/` (engine, destinations, retention, schedule, restore, boot, CLI), `routes_backup.py` (`/admin/backup/*` master only; `/auth/restore/*` only with zero users). Docs: `docs/backup-restore.md`; script: `scripts/restore.sh`.
+- Web: `web/src/components/admin/BackupSection.tsx` and the restore wizard.
+- Rules: a new store under the home is backed up automatically (denylist in `backup/inventory.py`, anchored paths); add only regenerable data to it. A new absolute path stored outside `platform.db`/`knowledge.db`/the listed configs needs an entry in `restore._TEXT_CONFIGS`. The age identity is never stored on the server; destination secrets are write-only; restore only runs with the gateway stopped or at boot.
+- Tests: `cd server && uv run pytest tests/test_backup*.py -q`.
+
 ## Satellite release (mandatory for every version)
 
 1. Bump `satellite/src-tauri/{Cargo.toml,Cargo.lock,tauri.conf.json}`, commit, tag `satellite-vX.Y.Z`, push (the `satellite-linux` CI publishes the release with the Linux binaries).

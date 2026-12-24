@@ -122,5 +122,11 @@
   "err.sharepoint_listing_denied": "The app is not allowed to list sites. Add them by hand.",
   "err.sharepoint_graph_error": "Microsoft Graph error: {reason}",
   "err.sharepoint_site_invalid": "Invalid site: {site}",
-  "err.sharepoint_shared_secret": "This secret belongs to another integration. Use a dedicated app to set a new one."
+  "err.sharepoint_shared_secret": "This secret belongs to another integration. Use a dedicated app to set a new one.",
+  "err.destination_not_found": "Destination not found.",
+  "err.kit_exists": "A recovery kit already exists.",
+  "err.restore_not_checked": "Check the backup before restoring.",
+  "err.confirm_mismatch": "The installation name does not match.",
+  "err.invalid_upload": "Invalid backup or metadata file.",
+  "err.invalid_id": "Invalid destination name."
 }

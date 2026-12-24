@@ -839,5 +839,6 @@
   "org.sharepoint.wiz.hint.sites_selected": "App com Sites.Selected: sem listagem, adicione os sites manualmente.",
   "org.sharepoint.wiz.hint.graph_error": "O Microsoft Graph respondeu com erro.",
   "org.sharepoint.wiz.hint.no_sites": "Nenhum site selecionado ainda.",
-  "org.sharepoint.wiz.hint.site_unreachable": "Sites que o app não consegue abrir:"
+  "org.sharepoint.wiz.hint.site_unreachable": "Sites que o app não consegue abrir:",
+  "org.nav.backup": "Backup"
 }

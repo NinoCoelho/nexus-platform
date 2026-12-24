@@ -42,6 +42,7 @@ from urllib.parse import quote
 
 import httpx
 
+from .backup.boot import schedulers_paused
 from .capabilities import flag_allowed
 from .m365 import M365Error
 from .m365_ops import OpError, _addr, _drive_path, _get, _id, _odata_str
@@ -102,6 +103,9 @@ class M365Poller:
 
     async def poll_all(self) -> None:
         cfg = self._ent.m365_config()
+        app_config = getattr(self._ent, "config", None)
+        if app_config is not None and schedulers_paused(app_config.data_dir):
+            return  # restore drill: never act on real mailboxes
         if not cfg.ready:
             return
         wants = self._ent.estore.m365_list_wants()

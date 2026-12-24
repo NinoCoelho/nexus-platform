@@ -21,7 +21,7 @@ from pathlib import Path
 
 import typer
 
-backup_app = typer.Typer(help="Backup and restore ~/.nexus-platform/.", no_args_is_help=True)
+backup_app = typer.Typer(help="Single-user home archive (unencrypted). For a platform instance use nexus-platform-backup.", no_args_is_help=True)
 
 _NEXUS_HOME = Path("~/.nexus-platform").expanduser()
 _DEFAULT_OUT = Path("~/.nexus-platform/backups").expanduser()

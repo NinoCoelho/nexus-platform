@@ -14,3 +14,11 @@ Revisão feita contra o estado do repo em 2026-12-20: 5 de 7 itens restantes com
 (arquivos, registry e teste existem; `pytest core/tests/test_nexus_kb_coverage.py` → 24 passed).
 Pendentes: revisão independente de fatos e queries PT/EN manuais. Os 8 itens de rascunho
 foram removidos por obsolescência (drafts mesclados e apagados).
+
+## Backup / restore (DR) — branch feat/backup-restore
+- [x] Engine, CLI, local/S3/SFTP destinations, signed metadata, retention, schedule
+- [x] Admin > Backup, restore wizard (web and new installation), scripts/restore.sh, docs
+- [x] Independent review: 8 findings fixed with regression tests
+- [ ] Drill on a Linux host (garoupa dev) and cross-OS restore
+- [ ] systemd service template in restore.sh (today it starts with scripts/nexus.sh)
+- [ ] Periodic remote verification; one-time download URL for large archives
