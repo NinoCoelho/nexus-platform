@@ -41,7 +41,6 @@ _EXCLUDE_MODELS = (
     "users/*/.nexus-platform/models",
     "users/*/.nexus-platform/tts",
     "users/*/.nexus-platform/llama",
-    "users/*/.nexus/models",  # legacy layout
 )
 
 
