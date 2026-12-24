@@ -97,6 +97,9 @@ class SharepointConfig:
     client_secret_credential: str = "sharepoint-client-secret"
     sites: tuple[str, ...] = ()  # "contoso.sharepoint.com:/sites/rh"
     libraries: tuple[str, ...] = ()  # names; empty = all libraries of the site
+    # per-site choice made in the wizard: ((site, (drive_id, ...)), ...); a site
+    # without an entry indexes all its libraries (subject to ``libraries``)
+    site_libraries: tuple[tuple[str, tuple[str, ...]], ...] = ()
     sync_minutes: int = 60  # 0 = manual only
     acl_refresh_minutes: int = 60  # re-read of the ACLs (delta does not cover permissions)
     acl_max_age_hours: int = 48  # ACL older than this = invisible (0 = no expiry)
@@ -107,6 +110,16 @@ class SharepointConfig:
     @property
     def ready(self) -> bool:
         return bool(self.enabled and self.tenant and self.client_id and self.sites)
+
+    def wants_drive(self, site: str, drive_id: str, name: str) -> bool:
+        """Is this library part of the saved selection?"""
+        if site not in self.sites:
+            return False
+        chosen = dict(self.site_libraries).get(site)
+        if chosen:
+            return drive_id in chosen
+        wanted = {n.lower() for n in self.libraries}
+        return not wanted or name.lower() in wanted
 
     @classmethod
     def from_raw(cls, raw: Any) -> "SharepointConfig":
@@ -122,6 +135,11 @@ class SharepointConfig:
             ).strip(),
             sites=_str_tuple(raw.get("sites")),
             libraries=_str_tuple(raw.get("libraries")),
+            site_libraries=tuple(
+                (str(site), _str_tuple(ids))
+                for site, ids in (raw.get("site_libraries") or {}).items()
+                if _str_tuple(ids)
+            ) if isinstance(raw.get("site_libraries"), dict) else (),
             sync_minutes=_int(raw.get("sync_minutes"), d.sync_minutes, 0, 10080),
             acl_refresh_minutes=_int(raw.get("acl_refresh_minutes"), d.acl_refresh_minutes, 1, 10080),
             acl_max_age_hours=_int(raw.get("acl_max_age_hours"), d.acl_max_age_hours, 0, 8760),

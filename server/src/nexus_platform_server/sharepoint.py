@@ -121,6 +121,7 @@ class SharepointSync:
 
     def __init__(self, ent: "Enterprise") -> None:
         self._ent = ent
+        self._purged: set[str] = set()
 
     async def resolve_acl(self, graph: GraphClient, drive_id: str, item_id: str) -> list[str] | None:
         """None = could not prove who may read (⇒ fail closed)."""
@@ -149,16 +150,38 @@ class SharepointSync:
                 graph = ent.sharepoint_graph(http)
                 if graph is None:
                     raise GraphError("SharePoint app secret not configured")
+                self._purged.clear()
                 for site in cfg.sites:
                     await self._sync_site(graph, cfg, site, stats)
+            stats["removed"] += self.prune(drop_rows=True)
             ent.estore.sync_end(self.SOURCE, "ok", stats=stats)
         except GraphError as exc:
+            self.prune(drop_rows=True)
             ent.estore.sync_end(self.SOURCE, "error", str(exc), stats)
             raise
         except Exception as exc:  # never leaves running=1 stuck
+            self.prune(drop_rows=True)
             ent.estore.sync_end(self.SOURCE, "error", type(exc).__name__, stats)
             raise
         return stats
+
+    def prune(self, *, drop_rows: bool) -> int:
+        """Removes from the index every library that left the saved selection. Never
+        depends on Graph. ``drop_rows=False`` (a sync is running) keeps the drive row
+        so that the pass still finds what it re-inserted when it prunes at the end."""
+        ent = self._ent
+        cfg = ent.sp_config()
+        removed = 0
+        for drive in ent.estore.list_drives():
+            if cfg.wants_drive(drive["site"], drive["drive_id"], drive["library"]):
+                continue
+            removed += ent.index.delete_ns("sp", drive["slug"])
+            if drop_rows:
+                ent.estore.delete_drive(drive["drive_id"])
+            else:
+                ent.estore.clear_drive_delta(drive["drive_id"])
+                self._purged.add(drive["drive_id"])
+        return removed
 
     async def _sync_site(self, graph: GraphClient, cfg: Any, site: str, stats: dict[str, Any]) -> None:
         info = await graph.get_json(f"/sites/{site}")
@@ -166,12 +189,11 @@ class SharepointSync:
         web = urlparse(str(info.get("webUrl") or "")).path.strip("/")
         if not site_id:
             raise GraphError(f"site not found: {site}")
-        wanted = {n.lower() for n in cfg.libraries}
         async for page in graph.pages(f"/sites/{site_id}/drives"):
             for d in page.get("value", []):
                 if d.get("driveType") not in (None, "documentLibrary"):
                     continue
-                if wanted and str(d.get("name", "")).lower() not in wanted:
+                if not cfg.wants_drive(site, str(d.get("id", "")), str(d.get("name", ""))):
                     continue
                 row = self._ent.estore.get_drive(str(d["id"]))
                 if row is None:
@@ -206,6 +228,8 @@ class SharepointSync:
             raise
         await self._refresh_acls(graph, cfg, drive_id, slug, stats)
         stats["acl_unresolved"] += ent.index.count_unresolved(slug)
+        if drive_id in self._purged:  # deselected mid-pass: next time, from scratch
+            delta_link = ""
         ent.estore.set_drive_delta(drive_id, delta_link, ent.index.count("sp", slug))
 
     async def _apply_item(

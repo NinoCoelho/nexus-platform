@@ -12,21 +12,8 @@ import { api } from "../../api";
 import { errorMessage, fmtDateTime, fmtNumber, hasKey, useT, type I18nKey } from "../../i18n";
 import { Button } from "../Button";
 import { Skeleton, toast } from "../ui";
+import SharepointSetupWizard, { type OidcApp, type SpConfig as Sp, type SpDrive as Drive } from "./SharepointSetupWizard";
 
-type Sp = {
-  enabled: boolean;
-  ready: boolean;
-  tenant: string;
-  client_id: string;
-  secret_configured: boolean;
-  sites: string[];
-  libraries: string[];
-  sync_minutes: number;
-  acl_refresh_minutes: number;
-  acl_max_age_hours: number;
-  max_file_mb: number;
-};
-type Drive = { drive_id: string; site: string; library: string; docs: number; last_sync_at: string | null };
 type Sync = { status: string; running: boolean; started_at: string | null; finished_at: string | null; error: string; stats: Record<string, number> };
 type Status = { sync: Sync; drives: Drive[]; docs: number };
 
@@ -35,17 +22,14 @@ export default function SharepointSection() {
   const statLabel = (k: string) => (hasKey(`org.sharepoint.stat.${k}`) ? t(`org.sharepoint.stat.${k}` as I18nKey) : k);
   const [cfg, setCfg] = useState<Sp | null>(null);
   const [status, setStatus] = useState<Status | null>(null);
-  const [sites, setSites] = useState("");
-  const [libs, setLibs] = useState("");
-  const [secret, setSecret] = useState("");
+  const [oidc, setOidc] = useState<OidcApp | null>(null);
   const [error, setError] = useState("");
 
   const refresh = useCallback(async () => {
     try {
-      const d = await api<{ sharepoint: Sp }>("GET", "/admin/identity");
+      const d = await api<{ sharepoint: Sp; oidc: OidcApp }>("GET", "/admin/identity");
+      setOidc(d.oidc);
       setCfg(d.sharepoint);
-      setSites(d.sharepoint.sites.join("\n"));
-      setLibs(d.sharepoint.libraries.join(", "));
       setStatus(await api<Status>("GET", "/admin/sharepoint/status"));
       setError("");
     } catch (e) {
@@ -69,18 +53,11 @@ export default function SharepointSection() {
     if (!cfg) return;
     try {
       await api("PUT", "/admin/identity/sharepoint", {
-        enabled: cfg.enabled,
-        tenant: cfg.tenant,
-        client_id: cfg.client_id,
-        sites: sites.split("\n").map((s) => s.trim()).filter(Boolean),
-        libraries: libs.split(",").map((s) => s.trim()).filter(Boolean),
         sync_minutes: cfg.sync_minutes,
         acl_refresh_minutes: cfg.acl_refresh_minutes,
         acl_max_age_hours: cfg.acl_max_age_hours,
         max_file_mb: cfg.max_file_mb,
-        ...(secret ? { client_secret: secret } : {}),
       });
-      setSecret("");
       toast(t("org.sharepoint.saved"));
       void refresh();
     } catch (e) {
@@ -98,7 +75,7 @@ export default function SharepointSection() {
     }
   }
 
-  if (!cfg) {
+  if (!cfg || !oidc) {
     return (
       <section className="wide">
         <h2>{t("org.sharepoint.title")}</h2>
@@ -110,43 +87,12 @@ export default function SharepointSection() {
 
   return (
     <>
+      <SharepointSetupWizard cfg={cfg} oidc={oidc} drives={status?.drives ?? []} onSaved={refresh} />
+
       <section className="wide">
-        <h2>{t("org.sharepoint.titleRag")}</h2>
-        <p className="settings-help" style={{ marginTop: 0 }}>
-          {t("org.sharepoint.help")}
-        </p>
+        <h2>{t("org.sharepoint.advanced")}</h2>
         {error && <div className="banner">{error}</div>}
         <div className="admin-form-grid">
-          <label className="settings-field">
-            <span>{t("org.sharepoint.enabled")}</span>
-            <input type="checkbox" checked={cfg.enabled} onChange={(e) => setCfg({ ...cfg, enabled: e.target.checked })} />
-          </label>
-          <label className="settings-field">
-            <span>{t("org.sharepoint.tenant")}</span>
-            <input value={cfg.tenant} onChange={(e) => setCfg({ ...cfg, tenant: e.target.value })} />
-          </label>
-          <label className="settings-field">
-            <span>{t("org.sharepoint.clientId")}</span>
-            <input value={cfg.client_id} onChange={(e) => setCfg({ ...cfg, client_id: e.target.value })} />
-          </label>
-          <label className="settings-field">
-            <span>{t("org.sharepoint.clientSecret")} {cfg.secret_configured && <em className="muted">{t("org.sharepoint.configured")}</em>}</span>
-            <input
-              type="password"
-              autoComplete="new-password"
-              value={secret}
-              placeholder={cfg.secret_configured ? t("org.sharepoint.secretReplacePh") : t("org.sharepoint.secretPastePh")}
-              onChange={(e) => setSecret(e.target.value)}
-            />
-          </label>
-          <label className="settings-field">
-            <span>{t("org.sharepoint.sites")}</span>
-            <textarea rows={3} value={sites} placeholder="company.sharepoint.com:/sites/hr" onChange={(e) => setSites(e.target.value)} />
-          </label>
-          <label className="settings-field">
-            <span>{t("org.sharepoint.libraries")}</span>
-            <input value={libs} placeholder={t("org.sharepoint.librariesPh")} onChange={(e) => setLibs(e.target.value)} />
-          </label>
           <label className="settings-field">
             <span>{t("org.sharepoint.syncEvery")}</span>
             <input type="number" min={0} value={cfg.sync_minutes} onChange={num("sync_minutes")} />

@@ -14,7 +14,7 @@ from pathlib import Path
 import pytest
 
 from enterprise_fakes import (
-    DRIVE, SECRET, FakeDirectory, FakeIdp, FakeSharePoint, bootstrap_master, client, exchange,
+    DRIVE, SECRET, SITE, SITE_WEB, FakeDirectory, FakeIdp, FakeSharePoint, bootstrap_master, client, exchange,
     install_transport, make_app, make_docx, make_pdf, make_pptx, make_xlsx, perm_group,
     perm_user, sso,
 )
@@ -297,3 +297,84 @@ async def test_sharepoint_admin_status_authorization_and_not_configured(tmp_path
     with pytest.raises(GraphError):
         await app2.state.platform.enterprise.sharepoint.run()
     assert DRIVE  # usado pelos fakes
+
+
+# --- site picker, checks and deselection --------------------------------------
+
+
+async def test_sharepoint_lists_sites_without_personal_ones_and_libraries(tmp_path: Path) -> None:
+    app, idp, sps, master = await _world(tmp_path)
+    async with client(app, master) as m:
+        listed = (await m.get("/admin/sharepoint/sites")).json()
+        assert listed == {"sites": [{"site": SITE, "name": "RH", "url": SITE_WEB}], "truncated": False}
+        assert len((await m.get("/admin/sharepoint/sites", params={"q": "rh"})).json()["sites"]) == 1
+        libs = (await m.get("/admin/sharepoint/libraries", params={"site": SITE})).json()
+        assert [x["id"] for x in libs["libraries"]] == [DRIVE, "drive-x"]
+        for bad in ("a.test:/../users", "a.test:/x?y=1", "a.test/users", "a.test:/%2e%2e/users"):
+            r = await m.get("/admin/sharepoint/libraries", params={"site": bad})
+            assert r.status_code == 422, bad
+        assert (await m.put("/admin/identity/sharepoint", json={"sites": ["x/users"]})).status_code == 422
+        sps.listing_status = 403
+        r = await m.get("/admin/sharepoint/sites")
+        assert r.status_code == 409 and "sharepoint_listing_denied" in r.text and "nope" not in r.text
+
+
+async def test_sharepoint_discovery_routes_are_master_only(tmp_path: Path) -> None:
+    app, idp, sps, _master_token = await _world(tmp_path)
+    user = await _login(app, idp, "oid-ana", "ana@corp.com", [])
+    async with client(app, user) as c:
+        assert (await c.get("/admin/sharepoint/sites")).status_code == 403
+        assert (await c.get("/admin/sharepoint/libraries", params={"site": SITE})).status_code == 403
+        assert (await c.post("/admin/sharepoint/check")).status_code == 403
+
+
+async def test_sharepoint_deselecting_removes_content_and_reselect_reindexes(tmp_path: Path) -> None:
+    app, idp, sps, master = await _world(tmp_path)
+    _populate(sps)
+    ent = app.state.platform.enterprise
+    async with client(app, master) as m:
+        await m.post("/admin/sharepoint/sync?wait=true")
+        assert ent.index.count("sp") > 0
+        # another library chosen for this site: the indexed one leaves at once
+        await m.put("/admin/identity/sharepoint", json={"site_libraries": {SITE: ["drive-x"]}})
+        assert ent.index.count("sp") == 0 and ent.estore.list_drives() == []
+        await m.put("/admin/identity/sharepoint", json={"site_libraries": {SITE: [DRIVE]}})
+        sps.pending = list(sps.items)
+        await m.post("/admin/sharepoint/sync?wait=true")
+        assert ent.index.count("sp") > 0
+        await m.put("/admin/identity/sharepoint", json={"sites": []})
+        assert ent.index.count("sp") == 0 and ent.estore.list_drives() == []
+
+
+async def test_sharepoint_deselect_during_a_sync_leaves_nothing_behind(tmp_path: Path) -> None:
+    app, idp, sps, master = await _world(tmp_path)
+    _populate(sps)
+    ent = app.state.platform.enterprise
+    real = ent.sharepoint._refresh_acls
+
+    async def deselect_midway(*args, **kwargs):
+        async with client(app, master) as m:
+            await m.put("/admin/identity/sharepoint", json={"sites": []})
+        await real(*args, **kwargs)
+
+    ent.sharepoint._refresh_acls = deselect_midway
+    async with client(app, master) as m:
+        await m.post("/admin/sharepoint/sync?wait=true")
+    assert ent.index.count("sp") == 0 and ent.estore.list_drives() == []
+
+
+async def test_sharepoint_save_never_overwrites_the_login_app_secret(tmp_path: Path) -> None:
+    app, idp, sps, master = await _world(tmp_path)
+    async with client(app, master) as m:
+        r = await m.put("/admin/identity/sharepoint",
+                        json={"client_secret_credential": "entra-client-secret", "client_secret": "x"})
+        assert r.status_code == 409 and "sharepoint_shared_secret" in r.text
+    assert app.state.platform.enterprise.credential_value("entra-client-secret") == SECRET
+
+
+async def test_sharepoint_check_reports_codes_and_no_secret(tmp_path: Path) -> None:
+    app, idp, sps, master = await _world(tmp_path)
+    async with client(app, master) as m:
+        r = await m.post("/admin/sharepoint/check")
+    assert r.status_code == 200 and SECRET not in r.text
+    assert [c["id"] for c in r.json()["checks"]] == ["config", "secret", "consent", "sites"]

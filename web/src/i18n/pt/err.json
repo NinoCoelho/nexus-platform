@@ -118,5 +118,9 @@
   "err.account_offboarded": "A conta foi desligada e não pode ser reativada.",
   "err.feature_disabled": "Este recurso não está habilitado para o seu grupo.",
   "err.m365_not_enabled": "O conector do Microsoft 365 está desligado.",
-  "err.m365_no_secret": "O segredo do cliente do Microsoft 365 não está configurado."
+  "err.m365_no_secret": "O segredo do cliente do Microsoft 365 não está configurado.",
+  "err.sharepoint_listing_denied": "O app não tem permissão para listar os sites. Adicione-os manualmente.",
+  "err.sharepoint_graph_error": "Erro do Microsoft Graph: {reason}",
+  "err.sharepoint_site_invalid": "Site inválido: {site}",
+  "err.sharepoint_shared_secret": "Este segredo é de outra integração. Use um app dedicado para informar um novo."
 }
