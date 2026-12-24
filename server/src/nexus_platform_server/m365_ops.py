@@ -407,12 +407,14 @@ WRITE_SCOPES = {
     "cal_delete": "Calendars.ReadWrite", "sp_upload": "Files.ReadWrite.All",
     "mail_forward": "Mail.Send",
     "teams_chat_send": "ChatMessage.Send", "teams_channel_send": "ChannelMessage.Send",
+    "teams_direct_send": "Chat.Create",
 }
 # ops that belong to an optional admin-enabled pack (M365Config.PACKS); the route refuses them
 # (`pack_disabled`) while the pack is off. Ops not listed are always available.
 OP_PACKS = {op: "teams" for op in (
     "teams_chats", "teams_chat_get", "teams_chat_messages", "teams_list", "teams_channels",
-    "teams_channel_get", "teams_channel_messages", "teams_chat_send", "teams_channel_send")}
+    "teams_channel_get", "teams_channel_messages", "teams_chat_send", "teams_channel_send",
+    "teams_direct_send")}
 MAX_TEAMS_CHARS = 28_000
 MAX_RECIPIENTS = 50
 MAX_UPLOAD_BYTES = 4 * 1_048_576  # simple upload limit of Graph
@@ -505,6 +507,31 @@ async def teams_chat_send(graph: GraphClient, a: dict[str, Any]) -> dict[str, An
     return {"sent": True, "message_id": m.get("id"), "link": m.get("webUrl")}
 
 
+async def teams_direct_send(graph: GraphClient, a: dict[str, Any]) -> dict[str, Any]:
+    """1:1 message by e-mail: opens the chat (Graph returns the existing one, if any) and sends."""
+    to = _emails(a.get("to"), "to")
+    if len(to) != 1:
+        raise OpError("to must be exactly one e-mail address")
+    message = _teams_body(a)  # validated before anything is created
+    me = await _get(graph, "/me?$select=id,userPrincipalName,mail")
+    if to[0].lower() in {str(me.get(k) or "").lower() for k in ("userPrincipalName", "mail")}:
+        raise OpError("to is the user's own address; pick another recipient")
+    chat = {"chatType": "oneOnOne", "members": [{
+        "@odata.type": "#microsoft.graph.aadUserConversationMember", "roles": ["owner"],
+        "user@odata.bind": f"{graph.base}/users('{who}')",
+    } for who in (_id(me.get("id"), "user id"), quote(to[0], safe="@"))]}
+    try:
+        created = await _send(graph, "POST", "/chats", chat)
+    except OpError as exc:
+        if exc.status in (400, 404):
+            raise OpError("recipient not found in the organization; use their Teams sign-in e-mail "
+                          "(guests and external people are not supported)", exc.status) from None
+        raise
+    chat_id = created.get("id")
+    m = await _send(graph, "POST", f"/chats/{_id(chat_id, 'chat_id')}/messages", message)
+    return {"sent": True, "chat_id": chat_id, "message_id": m.get("id"), "link": m.get("webUrl")}
+
+
 async def teams_channel_send(graph: GraphClient, a: dict[str, Any]) -> dict[str, Any]:
     tid, cid = _id(a.get("team_id"), "team_id"), _id(a.get("channel_id"), "channel_id")
     m = await _send(graph, "POST", f"/teams/{tid}/channels/{cid}/messages", _teams_body(a))
@@ -587,6 +614,7 @@ WRITE_OPS: dict[str, Callable[..., Awaitable[dict[str, Any]]]] = {
     "cal_create": cal_create, "cal_update": cal_update, "cal_delete": cal_delete,
     "sp_upload": sp_upload, "mail_forward": mail_forward,
     "teams_chat_send": teams_chat_send, "teams_channel_send": teams_channel_send,
+    "teams_direct_send": teams_direct_send,
 }
 
 

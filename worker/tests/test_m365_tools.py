@@ -72,7 +72,7 @@ def test_every_non_read_op_needs_approval() -> None:
     ops = {o for acts in m365_tools.ACTIONS.values() for o in acts.values()}
     assert m365_tools.APPROVAL_OPS == {
         "mail_draft", "mail_send", "mail_forward", "cal_create", "cal_update", "cal_delete",
-        "sp_upload", "teams_chat_send", "teams_channel_send",
+        "sp_upload", "teams_chat_send", "teams_channel_send", "teams_direct_send",
         "sp_mkdir", "sp_rename", "sp_move", "sp_copy", "sp_delete", "sp_share_link",
         "list_item_create", "list_item_update", "xl_range_write", "xl_table_add",
         "mail_mark_read", "mail_flag", "mail_categorize", "mail_move", "mail_delete", "mailbox_auto_reply_set",
@@ -182,6 +182,20 @@ async def test_teams_declined_never_sends(monkeypatch) -> None:
     run = m365_tools.make_handler("http://gw", "t", "m365_teams")
     out = json.loads(await run({"action": "send_chat", "chat_id": "C1", "body": "oi"}))
     assert out["executed"] is False and [c[0] for c in calls] == ["teams_chat_get"]
+
+
+@pytest.mark.asyncio
+async def test_teams_direct_shows_the_recipient_and_respects_a_refusal(monkeypatch) -> None:
+    calls = _gateway(monkeypatch)
+    prompts = _approver(monkeypatch, None)
+    run = m365_tools.make_handler("http://gw", "t", "m365_teams")
+    args = {"action": "send_direct", "to": "bob@x.com", "body": "segue o report"}
+    assert json.loads(await run(args))["ok"]
+    assert calls == [("teams_direct_send", {"to": "bob@x.com", "body": "segue o report"})]
+    assert "bob@x.com" in prompts[0] and "segue o report" in prompts[0] and "1:1" in prompts[0]
+    calls.clear()
+    _approver(monkeypatch, "not executed: the user declined")
+    assert json.loads(await run(args))["executed"] is False and calls == []
 
 
 def test_teams_tool_is_registered() -> None:
