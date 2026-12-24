@@ -10,6 +10,7 @@ import { useCallback, useEffect, useState } from "react";
 
 import { useT } from "../../i18n";
 import { Button } from "../Button";
+import { EntraReauth } from "./EntraReauth";
 import { toast } from "../ui";
 import { Input } from "../Input";
 import { Dialog } from "../ui";
@@ -137,6 +138,7 @@ export function SatellitePairDialog({
               <input type="checkbox" checked={makeDefault} onChange={(e) => setMakeDefault(e.target.checked)} /> {t("settings.devices.makeDefault")}
             </label>
           )}
+          <EntraReauth label={p.entra} waiting={p.waiting} onClick={p.confirmEntra} />
           <Input label={t("settings.ext.reauthEmail")} value={p.email} readOnly autoComplete="username" />
           <Input
             label={t("settings.ext.reauthPassword")}
@@ -144,10 +146,10 @@ export function SatellitePairDialog({
             value={p.password}
             onChange={(e) => p.setPassword(e.target.value)}
             autoComplete="current-password"
-            autoFocus
+            autoFocus={p.entra === null}
           />
           {p.error && <div className="banner">{p.error}</div>}
-          <Button variant="primary" type="submit" disabled={!p.password || p.busy}>
+          <Button variant={p.entra === null ? "primary" : "secondary"} type="submit" disabled={!p.password || p.busy}>
             {t("settings.sat.reauthSubmit")}
           </Button>
         </form>

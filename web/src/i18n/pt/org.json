@@ -556,7 +556,7 @@
   "org.identity.wizard.credentials.s1": "Na página Overview do app copie “Directory (tenant) ID” e “Application (client) ID”.",
   "org.identity.wizard.credentials.s2": "Certificates & secrets → New client secret. Copie o “Value” (não o “Secret ID”) na hora: ele só aparece uma vez.",
   "org.identity.wizard.credentials.secretNote": "O segredo é guardado cifrado e nunca mais exibido; salvar outro substitui.",
-  "org.identity.wizard.permissions.s1": "Token configuration → Add groups claim → Security groups → emitir “Group ID” no ID token.",
+  "org.identity.wizard.permissions.s1": "Token configuration → Add groups claim → Security groups → emitir “Group ID” no ID token. Em Add optional claim → ID, marque também “auth_time” (usado para confirmar a identidade ao conectar dispositivos).",
   "org.identity.wizard.permissions.s2": "API permissions → Microsoft Graph → Delegated: openid, profile, email.",
   "org.identity.wizard.permissions.s3": "Microsoft Graph → Application: User.Read.All e GroupMember.Read.All, depois “Grant admin consent”.",
   "org.identity.wizard.permissions.optional": "As permissões Application só são necessárias para sincronizar o diretório e para usuários com mais de 200 grupos. O login funciona sem elas.",

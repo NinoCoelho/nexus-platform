@@ -13,6 +13,7 @@ import { api } from "../../../api";
 import { errorMessage, fmtDate, useT } from "../../../i18n";
 import { Input } from "../../Input";
 import { Button } from "../../Button";
+import { EntraReauth } from "../EntraReauth";
 import { ConfirmDialog, Dialog, toast } from "../../ui";
 import { MobilePairDialog } from "../MobilePairDialog";
 import { SatellitePairDialog } from "../SatellitePairDialog";
@@ -53,7 +54,7 @@ async function copyText(text: string, okMsg: string): Promise<void> {
 /** "Connect Chrome extension" dialog: generates the one-time code and shows the countdown. */
 function PairDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
   const { t } = useT();
-  const { email, password, setPassword, busy, error, pair, left, expired, stage, confirmPassword, another } =
+  const { email, password, setPassword, busy, error, pair, left, expired, stage, confirmPassword, another, entra, waiting, confirmEntra } =
     usePairing<{ code: string; expires_at: string }>(open, createChromePairCode);
 
   return (
@@ -78,6 +79,7 @@ function PairDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
       {stage === "password" ? (
         <form className="ext-reauth" onSubmit={(e) => void confirmPassword(e)}>
           <p className="settings-help">{t("settings.ext.reauthHelp")}</p>
+          <EntraReauth label={entra} waiting={waiting} onClick={confirmEntra} />
           <Input label={t("settings.ext.reauthEmail")} value={email} readOnly autoComplete="username" />
           <Input
             label={t("settings.ext.reauthPassword")}
@@ -85,10 +87,10 @@ function PairDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
             value={password}
             onChange={(e) => setPassword(e.target.value)}
             autoComplete="current-password"
-            autoFocus
+            autoFocus={entra === null}
           />
           {error && <div className="banner">{error}</div>}
-          <Button variant="primary" type="submit" disabled={!password || busy}>
+          <Button variant={entra === null ? "primary" : "secondary"} type="submit" disabled={!password || busy}>
             {t("settings.ext.reauthSubmit")}
           </Button>
         </form>
