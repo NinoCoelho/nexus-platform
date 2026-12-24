@@ -104,7 +104,7 @@ Fixed in code (`terminal_sandbox.run_args`), not configurable per plan:
 | Filesystem | `--read-only`; `/tmp` on `tmpfs` (256 MB); only bind mount: `/workspace` |
 | Processes / memory | `--pids-limit 256`; `--memory` = `--memory-swap` (no swap) |
 | Network | `--network none` by default; the plan can enable a **domain list** (proxy-filtered network, section 2.1) or full network |
-| Secrets | none: no provider keys, no agent `env`, no Docker socket |
+| Secrets | only the user's entitled credentials that the command names (`$NAME` or the bare name), resolved by the gateway and masked in the output (best effort). No provider keys, no agent `env`, no Docker socket |
 | Time | `timeout -k 2 <s>` inside the container; plan ceiling |
 
 Per-plan limits (group `flags` fields): `can_server_terminal` (default
