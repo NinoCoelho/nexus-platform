@@ -326,6 +326,7 @@ class FakeSharePoint:
         self.cdn_auth_headers: list[str | None] = []
         self.gone_once = False
         self.version = 0
+        self.listing_status = 200
 
     def add(self, item_id: str, name: str, data: bytes, perms: list[dict[str, Any]],
             folder: str = "Shared Documents", mtime: str = "2026-01-01T00:00:00Z") -> None:
@@ -367,6 +368,14 @@ class FakeSharePoint:
         if not url.startswith(GRAPH):
             return None
         path = urlparse(url).path.removeprefix("/v1.0")
+        if path in ("/sites/getAllSites", "/sites"):
+            if self.listing_status != 200:
+                return httpx.Response(self.listing_status, json={"error": {"message": "nope"}})
+            return httpx.Response(200, json={"value": [
+                {"id": "site-1", "displayName": "RH", "webUrl": SITE_WEB},
+                {"id": "p", "displayName": "Ana", "isPersonalSite": True,
+                 "webUrl": "https://corp-my.sharepoint.test/personal/ana"},
+            ]})
         if path == f"/sites/{SITE}":
             return httpx.Response(200, json={"id": "site-1", "webUrl": SITE_WEB})
         if path == "/sites/site-1/drives":

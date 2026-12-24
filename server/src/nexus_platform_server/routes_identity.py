@@ -17,6 +17,7 @@ import json
 import re
 import uuid
 from typing import Any
+from urllib.parse import quote, unquote, urlparse
 
 from fastapi import APIRouter, Request
 from pydantic import BaseModel, Field
@@ -67,6 +68,7 @@ class SharepointPayload(BaseModel):
     client_secret_credential: str | None = Field(default=None, max_length=80)
     sites: list[str] | None = None
     libraries: list[str] | None = None
+    site_libraries: dict[str, list[str]] | None = None
     sync_minutes: int | None = Field(default=None, ge=0, le=10080)
     acl_refresh_minutes: int | None = Field(default=None, ge=1, le=10080)
     acl_max_age_hours: int | None = Field(default=None, ge=0, le=8760)
@@ -143,6 +145,7 @@ def _sp_view(ent: Any, cfg: SharepointConfig) -> dict[str, Any]:
         "secret_configured": ent.secret_configured(cfg.client_secret_credential),
         "sites": list(cfg.sites),
         "libraries": list(cfg.libraries),
+        "site_libraries": {s: list(ids) for s, ids in cfg.site_libraries},
         "sync_minutes": cfg.sync_minutes,
         "acl_refresh_minutes": cfg.acl_refresh_minutes,
         "acl_max_age_hours": cfg.acl_max_age_hours,
@@ -185,7 +188,16 @@ def put_oidc(payload: OidcPayload, request: Request) -> dict[str, Any]:
 def put_sharepoint(payload: SharepointPayload, request: Request) -> dict[str, Any]:
     _master(request)
     ent = _ent(request)
+    for site in payload.sites or ():
+        _site_ref(site.strip())
+    credential = payload.client_secret_credential or ent.sp_config().client_secret_credential
+    shared = {ent.oidc_config().client_secret_credential, ent.m365_config().client_secret_credential}
+    if payload.client_secret and credential in shared:
+        # writing it would overwrite the login / Microsoft 365 app secret
+        raise ApiProblem(409, "this secret belongs to another app setup", code="sharepoint_shared_secret")
     _apply(request, "sharepoint", payload, SharepointConfig, ent.sp_config())
+    if not {"sites", "libraries", "site_libraries"}.isdisjoint(payload.model_fields_set):
+        ent.sharepoint.prune(drop_rows=not ent.estore.get_sync("sharepoint")["running"])
     return _sp_view(ent, ent.sp_config())
 
 
@@ -308,13 +320,12 @@ def _check(cid: str, status: str, hint: str = "", detail: str = "") -> dict[str,
     return {"id": cid, "status": status, "hint": hint, "detail": detail}
 
 
-async def _check_secret(ent: Any, cfg: OidcConfig, http: Any) -> dict[str, str]:
+async def _check_secret(
+    ent: Any, cfg: Any, http: Any, login_host: str
+) -> dict[str, str]:
     secret = ent.credential_value(cfg.client_secret_credential)
     if not secret:
         return _check("secret", "skip", "no_secret")
-    login_host = (
-        cfg.authority.split(f"/{cfg.tenant}")[0] if cfg.authority else "https://login.microsoftonline.com"
-    )
     try:
         resp = await http.post(
             f"{login_host}/{cfg.tenant}/oauth2/v2.0/token",
@@ -420,7 +431,11 @@ async def check_oidc(request: Request) -> dict[str, Any]:
         checks.append(_check("graph", "skip", "tenant_first"))
     else:
         async with ent.http_factory() as http:
-            sec = await _check_secret(ent, cfg, http)
+            login_host = (
+                cfg.authority.split(f"/{cfg.tenant}")[0] if cfg.authority
+                else "https://login.microsoftonline.com"
+            )
+            sec = await _check_secret(ent, cfg, http, login_host)
             checks.append(sec)
             if sec["status"] == "ok":
                 checks.append(await _check_graph(ent, http))
@@ -442,3 +457,171 @@ async def check_oidc(request: Request) -> dict[str, Any]:
         c["status"] == "skip" for c in checks if c["id"] != "graph"
     )
     return {"checks": checks, "can_enable": ok, "redirect_uri": effective}
+
+
+# --- SharePoint: site discovery and setup checks ---------------------------------
+
+_SITE_LIMIT = 500
+_SITE_REF = re.compile(r"^[A-Za-z0-9.-]+(:/[^?#\\]+)?$")
+
+
+def _site_ref(site: str) -> str:
+    """``host`` or ``host:/sites/x``. The value goes into a Graph path: nothing that
+    could change which resource is read."""
+    decoded = unquote(site)
+    if (not _SITE_REF.match(site) or "?" in decoded or "#" in decoded or "\\" in decoded
+            or any(part in (".", "..") for part in decoded.split("/"))):
+        raise ApiProblem(422, "invalid site", code="sharepoint_site_invalid", params={"site": site})
+    return site
+
+
+def _sp_graph(ent: Any, http: Any) -> GraphClient:
+    graph = ent.sharepoint_graph(http)
+    if graph is None:
+        raise ApiProblem(409, "SharePoint not configured", code="sharepoint_not_configured")
+    return graph
+
+
+def _graph_problem(exc: GraphError) -> ApiProblem:
+    # never 401/403 here: the web app would read it as our own session failing
+    if exc.status in (401, 403):
+        return ApiProblem(409, "Graph refused the request", code="sharepoint_listing_denied")
+    return ApiProblem(
+        502, f"Graph error: {exc}", code="sharepoint_graph_error", params={"reason": str(exc)}
+    )
+
+
+def _site_entry(info: dict[str, Any]) -> dict[str, str] | None:
+    """Team/communication sites only: personal (OneDrive) sites are left out."""
+    url = urlparse(str(info.get("webUrl") or ""))
+    path = url.path.strip("/")
+    if (not url.netloc or info.get("isPersonalSite") or path.startswith("personal/")
+            or "-my.sharepoint." in url.netloc):
+        return None
+    return {
+        "site": f"{url.netloc}:/{path}" if path else url.netloc,
+        "name": str(info.get("displayName") or info.get("name") or path or url.netloc),
+        "url": str(info.get("webUrl")),
+    }
+
+
+@router.get("/sharepoint/sites")
+async def list_sharepoint_sites(request: Request, q: str = "") -> dict[str, Any]:
+    _master(request)
+    ent = _ent(request)
+    q = q.strip()[:100]
+    found: dict[str, dict[str, str]] = {}
+    truncated = False
+    async with ent.http_factory() as http:
+        graph = _sp_graph(ent, http)
+        url = f"/sites?search={quote(q)}" if q else "/sites/getAllSites"
+        try:
+            async for page in graph.pages(url):
+                for info in page.get("value", []):
+                    entry = _site_entry(info)
+                    if entry:
+                        found[entry["site"]] = entry
+                if len(found) >= _SITE_LIMIT:
+                    truncated = len(found) > _SITE_LIMIT or bool(page.get("@odata.nextLink"))
+                    break
+        except GraphError as exc:
+            raise _graph_problem(exc) from exc
+    sites = sorted(found.values(), key=lambda s: s["name"].lower())
+    return {"sites": sites[:_SITE_LIMIT], "truncated": truncated}
+
+
+@router.get("/sharepoint/libraries")
+async def list_sharepoint_libraries(request: Request, site: str) -> dict[str, Any]:
+    _master(request)
+    ent = _ent(request)
+    site = _site_ref(site.strip())
+    libraries: list[dict[str, str]] = []
+    async with ent.http_factory() as http:
+        graph = _sp_graph(ent, http)
+        try:
+            info = await graph.get_json(f"/sites/{site}")
+            async for page in graph.pages(f"/sites/{info.get('id')}/drives"):
+                libraries += [
+                    {"id": str(d["id"]), "name": str(d.get("name", ""))}
+                    for d in page.get("value", [])
+                    if d.get("driveType") in (None, "documentLibrary")
+                ]
+        except GraphError as exc:
+            raise _graph_problem(exc) from exc
+    return {"libraries": libraries}
+
+
+# role -> application roles that also satisfy it
+_SP_NEED = (
+    ("Sites.Read.All", {"Sites.Read.All", "Sites.ReadWrite.All", "Sites.FullControl.All"}),
+    ("Files.Read.All", {"Files.Read.All", "Files.ReadWrite.All"}),
+)
+
+
+async def _check_sp_consent(graph: GraphClient) -> dict[str, str]:
+    try:
+        roles = _token_roles(await graph._ensure_token())
+        if roles is None:  # unreadable token: probe
+            resp = await graph.request("GET", "/sites?search=a")
+            if resp.status_code in (401, 403):
+                return _check("consent", "fail", "missing_consent", "Sites.Read.All")
+            if resp.status_code != 200:
+                return _check("consent", "warn", "graph_error", f"HTTP {resp.status_code}")
+            return _check("consent", "ok")
+    except GraphError as exc:
+        return _check("consent", "skip", "secret_failed", str(exc))
+    if "Sites.Selected" in roles and not roles & _SP_NEED[0][1]:
+        return _check("consent", "warn", "sites_selected")
+    gone = [name for name, ok in _SP_NEED if not roles & ok]
+    if gone:
+        return _check("consent", "fail", "missing_consent", ", ".join(gone))
+    return _check("consent", "ok")
+
+
+async def _check_sp_sites(graph: GraphClient, sites: tuple[str, ...]) -> dict[str, str]:
+    if not sites:
+        return _check("sites", "skip", "no_sites")
+    bad: list[str] = []
+    for site in sites[:50]:
+        try:
+            await graph.get_json(f"/sites/{_site_ref(site)}")
+        except (ApiProblem, GraphError):
+            bad.append(site)
+    if bad:
+        return _check("sites", "warn", "site_unreachable", ", ".join(bad))
+    return _check("sites", "ok")
+
+
+@router.post("/sharepoint/check")
+async def check_sharepoint(request: Request) -> dict[str, Any]:
+    """Wizard checks: codes and hints only, never a secret, token or Graph body."""
+    _master(request)
+    ent = _ent(request)
+    cfg = ent.sp_config()
+    if not (_GUID.match(cfg.tenant) or _DOMAIN.match(cfg.tenant)):
+        config = _check("config", "fail", "tenant_format" if cfg.tenant else "tenant_invalid")
+    elif not cfg.client_id:
+        config = _check("config", "fail", "client_missing")
+    elif not ent.secret_configured(cfg.client_secret_credential):
+        config = _check("config", "fail", "no_secret")
+    else:
+        config = _check("config", "ok")
+    checks = [config]
+    if config["status"] != "ok":
+        checks += [_check(c, "skip", "config_first") for c in ("secret", "consent", "sites")]
+    else:
+        async with ent.http_factory() as http:
+            secret = await _check_secret(ent, cfg, http, cfg.login_host)
+            checks.append(secret)
+            graph = ent.sharepoint_graph(http)
+            if secret["status"] != "ok" or graph is None:
+                checks += [_check(c, "skip", "secret_first") for c in ("consent", "sites")]
+            else:
+                checks.append(await _check_sp_consent(graph))
+                checks.append(await _check_sp_sites(graph, cfg.sites))
+    status = {c["id"]: c["status"] for c in checks}
+    return {
+        "checks": checks,
+        "can_list": status["consent"] == "ok",
+        "can_enable": status["secret"] == "ok" and status["consent"] in ("ok", "warn"),
+    }

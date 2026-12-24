@@ -114,5 +114,9 @@
   "err.account_offboarded": "La cuenta está dada de baja y no se puede reactivar.",
   "err.feature_disabled": "Esta función no está habilitada para tu grupo.",
   "err.m365_not_enabled": "El conector de Microsoft 365 está apagado.",
-  "err.m365_no_secret": "El secreto de cliente de Microsoft 365 no está configurado."
+  "err.m365_no_secret": "El secreto de cliente de Microsoft 365 no está configurado.",
+  "err.sharepoint_listing_denied": "La aplicación no puede listar los sitios. Agréguelos manualmente.",
+  "err.sharepoint_graph_error": "Error de Microsoft Graph: {reason}",
+  "err.sharepoint_site_invalid": "Sitio no válido: {site}",
+  "err.sharepoint_shared_secret": "Este secreto pertenece a otra integración. Use una aplicación dedicada para indicar uno nuevo."
 }

@@ -493,6 +493,9 @@ class EnterpriseStore:
         assert row is not None
         return row
 
+    def delete_drive(self, drive_id: str) -> None:
+        self._exec("DELETE FROM sp_drives WHERE drive_id=?", (drive_id,))
+
     def slug_taken(self, slug: str) -> bool:
         return self._one("SELECT 1 AS x FROM sp_drives WHERE slug=?", (slug,)) is not None
 
