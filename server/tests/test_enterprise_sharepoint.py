@@ -8,18 +8,23 @@ query time, incremental delta, ACL re-read and fail closed (fake Graph)."""
 
 from __future__ import annotations
 
+import asyncio
 import datetime as dt
+import time
 from pathlib import Path
 
+import httpx
 import pytest
 
 from enterprise_fakes import (
-    DRIVE, SECRET, SITE, SITE_WEB, FakeDirectory, FakeIdp, FakeSharePoint, bootstrap_master, client, exchange,
+    DRIVE, GRAPH, SECRET, SITE, SITE_WEB, FakeDirectory, FakeIdp, FakeSharePoint, bootstrap_master, client, exchange,
     install_transport, make_app, make_docx, make_pdf, make_pptx, make_xlsx, perm_group,
     perm_user, sso,
 )
+from nexus_platform_server import kb_extract_child
 from nexus_platform_server.graph import GraphError
 from nexus_platform_server.kb_extractors import ExtractError, extract_markdown
+from nexus_platform_server.knowledge import chunk_text
 
 G_RH = "aaaaaaaa-0000-0000-0000-00000000000a"
 G_TI = "bbbbbbbb-0000-0000-0000-00000000000b"
@@ -378,3 +383,83 @@ async def test_sharepoint_check_reports_codes_and_no_secret(tmp_path: Path) -> N
         r = await m.post("/admin/sharepoint/check")
     assert r.status_code == 200 and SECRET not in r.text
     assert [c["id"] for c in r.json()["checks"]] == ["config", "secret", "consent", "sites"]
+
+
+# --- the crawl must not stall the gateway --------------------------------------
+
+
+async def test_sharepoint_stuck_extraction_keeps_the_gateway_responsive(tmp_path: Path, monkeypatch) -> None:
+    app, idp, sps, master = await _world(tmp_path)
+    sps.add("i-ferias", "Ferias.docx", FERIAS, [perm_group(G_RH)])
+    monkeypatch.setattr(kb_extract_child, "_CHILD_ARGS", ("-c", "import time; time.sleep(60)"))
+    monkeypatch.setattr(kb_extract_child, "TIMEOUT_SECS", 1.0)
+    run = asyncio.create_task(app.state.platform.enterprise.sharepoint.run())
+    worst, probes = 0.0, 0
+    async with client(app) as c:
+        while not run.done():
+            started = time.monotonic()
+            await asyncio.sleep(0.02)
+            assert (await c.get("/healthz")).status_code == 200
+            worst, probes = max(worst, time.monotonic() - started), probes + 1
+    stats = run.result()
+    assert stats["errors"] == 1 and stats["indexed"] == 0
+    assert probes > 10 and worst < 0.5
+    logged = (app.state.platform.config.data_dir / "logs" / "sharepoint-sync.log").read_text()
+    assert "extraction exceeded" in logged and "Ferias" not in logged
+
+
+async def test_sharepoint_interrupted_crawl_resumes_from_the_last_page(tmp_path: Path) -> None:
+    app, idp, sps, master = await _world(tmp_path)
+    sps.add("i-ferias", "Ferias.docx", FERIAS, [perm_group(G_RH)])
+    first = sps._delta_page()["value"]
+    sps.add("i-feriados", "Feriados.pdf", PUBLICO, [perm_group(G_RH)])
+    second = sps._delta_page()["value"]
+    base = f"{GRAPH}/drives/{DRIVE}/root/delta"
+    seen: list[str] = []
+    page2_status = [500]
+
+    def paged(request: httpx.Request) -> httpx.Response | None:
+        url = str(request.url)
+        if not url.startswith(base):
+            return None
+        seen.append(url)
+        if "skiptoken" not in url:
+            return httpx.Response(200, json={"value": first, "@odata.nextLink": f"{base}?skiptoken=2"})
+        if page2_status:
+            return httpx.Response(page2_status.pop(0), json={})
+        return httpx.Response(200, json={"value": second, "@odata.deltaLink": f"{base}?token=end"})
+
+    install_transport(app, idp.handle, paged, sps.handle)
+    ent = app.state.platform.enterprise
+    with pytest.raises(GraphError):
+        await ent.sharepoint.run()
+    assert ent.estore.get_drive(DRIVE)["delta_link"] == f"{base}?skiptoken=2"
+    seen.clear()
+    assert (await ent.sharepoint.run())["indexed"] == 1
+    assert seen == [f"{base}?skiptoken=2"] and ent.index.count("sp") == 2
+    assert ent.estore.get_drive(DRIVE)["delta_link"] == f"{base}?token=end"
+
+    # an expired page cursor restarts the library from scratch, once
+    ent.estore.set_drive_cursor(DRIVE, f"{base}?skiptoken=2")
+    page2_status.append(404)
+    seen.clear()
+    await ent.sharepoint.run()
+    assert seen == [f"{base}?skiptoken=2", base, f"{base}?skiptoken=2"]
+
+
+async def test_sharepoint_scheduled_crawl_waits_after_boot(tmp_path: Path) -> None:
+    app, idp, sps, master = await _world(tmp_path)
+    ent = app.state.platform.enterprise
+    assert not ent._sharepoint_due()
+    ent._started -= 301
+    assert ent._sharepoint_due()
+
+
+def test_sharepoint_extraction_cost_is_bounded() -> None:
+    far = make_xlsx([["a"] + [""] * 3000 + ["far"], ["b"]])
+    assert len(extract_markdown("a.xlsx", far)) < 200
+    giant = "abc;def;ghi\n" * 400_000  # one paragraph, no blank lines
+    started = time.monotonic()
+    chunks = chunk_text(giant)
+    assert time.monotonic() - started < 2 and max(map(len, chunks)) <= 1200
+    assert "".join(chunks).replace(" ", "").replace("\n", "") == giant.replace("\n", "")

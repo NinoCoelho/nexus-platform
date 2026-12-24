@@ -79,6 +79,10 @@ permissions > test (`POST /admin/sharepoint/check`: config, secret, consent, sel
   lists a site's document libraries. All master only.
 - `Sites.Selected` cannot list sites: add each one by hand.
 - With the shared app, the backend refuses a new secret on save (`sharepoint_shared_secret`).
+- The crawl never runs CPU work on the gateway's event loop: extraction in a child process
+  (120 s per file, 1 GB on Linux, 2,000,000 chars, 256 table columns), index writes in threads,
+  delta cursor saved per page. Scheduled runs wait 5 min after boot. Log:
+  `<home>/logs/sharepoint-sync.log`. Stop it with `enabled = false` or `sync_minutes = 0`.
 - The choice is saved as `sites` plus `site_libraries` (`{site: [drive_id]}`; no entry = all
   libraries, still filtered by the legacy `libraries` names). The wizard clears `libraries`.
 - **Deselecting removes content**: documents of a library that left the selection are deleted from

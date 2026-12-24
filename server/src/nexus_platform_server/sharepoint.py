@@ -16,18 +16,29 @@ PERMISSION TRIMMING (fail closed):
   * the Graph delta does not notify permission-only changes ⇒ each run
     re-reads the expired ACLs (`acl_refresh_minutes`) and the query ignores ACLs older
     than `acl_max_age_hours` (stalled sync ⇒ content disappears, does not leak).
+
+THE CRAWL MUST NOT STALL THE GATEWAY: it shares the event loop with every
+request, so parsing runs in a child process (kb_extract_child.py) and index
+writes run in threads. The delta cursor is saved per page, so a restart resumes.
+Progress goes to `<data_dir>/logs/sharepoint-sync.log` (item ids, never names).
 """
 
 from __future__ import annotations
 
+import asyncio
 import datetime as _dt
 import logging
+import os
 import re
+import time
+from logging.handlers import RotatingFileHandler
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from urllib.parse import unquote, urlparse
 
 from .graph import GraphClient, GraphError
-from .kb_extractors import SUPPORTED, ExtractError, extract_markdown
+from .kb_extract_child import extract_in_child
+from .kb_extractors import SUPPORTED, ExtractError
 from .knowledge import title_of
 
 if TYPE_CHECKING:
@@ -39,6 +50,21 @@ _READ_ROLES = {"read", "write", "owner"}
 _GUID = r"[0-9a-fA-F]{8}-(?:[0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}"
 _CLAIM_GROUP_RE = re.compile(rf"(?:federateddirectoryclaimprovider|tenant)\|({_GUID})(?:_o)?$")
 _CLAIM_USER_RE = re.compile(r"i:0#\.f\|membership\|(.+)$", re.IGNORECASE)
+
+
+def setup_sync_log(log_dir: Path) -> None:
+    """Own rotating file: the service journal needs root to read."""
+    for old in [h for h in log.handlers if isinstance(h, RotatingFileHandler)]:
+        log.removeHandler(old)
+        old.close()
+    log_dir.mkdir(parents=True, exist_ok=True)
+    handler = RotatingFileHandler(
+        log_dir / "sharepoint-sync.log", maxBytes=2_000_000, backupCount=3, delay=True,
+        encoding="utf-8",
+    )
+    handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(message)s"))
+    log.addHandler(handler)
+    log.setLevel(logging.INFO)
 
 
 def _now() -> _dt.datetime:
@@ -151,16 +177,20 @@ class SharepointSync:
                 if graph is None:
                     raise GraphError("SharePoint app secret not configured")
                 self._purged.clear()
+                log.info("sync start: %d site(s)", len(cfg.sites))
                 for site in cfg.sites:
                     await self._sync_site(graph, cfg, site, stats)
-            stats["removed"] += self.prune(drop_rows=True)
+            stats["removed"] += await asyncio.to_thread(self.prune, drop_rows=True)
             ent.estore.sync_end(self.SOURCE, "ok", stats=stats)
+            log.info("sync ok: %s", stats)
         except GraphError as exc:
-            self.prune(drop_rows=True)
+            log.warning("sync failed: %s", exc)
+            await asyncio.to_thread(self.prune, drop_rows=True)
             ent.estore.sync_end(self.SOURCE, "error", str(exc), stats)
             raise
         except Exception as exc:  # never leaves running=1 stuck
-            self.prune(drop_rows=True)
+            log.exception("sync failed")
+            await asyncio.to_thread(self.prune, drop_rows=True)
             ent.estore.sync_end(self.SOURCE, "error", type(exc).__name__, stats)
             raise
         return stats
@@ -179,8 +209,8 @@ class SharepointSync:
             if drop_rows:
                 ent.estore.delete_drive(drive["drive_id"])
             else:
-                ent.estore.clear_drive_delta(drive["drive_id"])
                 self._purged.add(drive["drive_id"])
+                ent.estore.clear_drive_delta(drive["drive_id"])
         return removed
 
     async def _sync_site(self, graph: GraphClient, cfg: Any, site: str, stats: dict[str, Any]) -> None:
@@ -215,13 +245,19 @@ class SharepointSync:
         drive_id, slug = drive["drive_id"], drive["slug"]
         url = drive["delta_link"] or f"/drives/{drive_id}/root/delta"
         delta_link = ""
+        log.info("drive %s: start (%s)", slug, "incremental/resume" if drive["delta_link"] else "full")
         try:
             async for page in graph.pages(url):
                 for item in page.get("value", []):
                     await self._apply_item(graph, cfg, drive_id, slug, item, site_prefix, stats)
                 delta_link = str(page.get("@odata.deltaLink") or delta_link)
+                cursor = str(page.get("@odata.nextLink") or "")
+                if cursor and drive_id not in self._purged:
+                    ent.estore.set_drive_cursor(drive_id, cursor)
+                ent.estore.sync_progress(self.SOURCE, stats)
         except GraphError as exc:
-            if exc.status == 410 and drive["delta_link"]:  # resyncRequired: restart from scratch
+            # 410 = resyncRequired; 400/404 = expired page cursor: restart from scratch
+            if exc.status in (400, 404, 410) and drive["delta_link"]:
                 ent.estore.clear_drive_delta(drive_id)
                 drive = {**drive, "delta_link": ""}
                 return await self._sync_drive(graph, cfg, drive, site_prefix, stats)
@@ -231,6 +267,8 @@ class SharepointSync:
         if drive_id in self._purged:  # deselected mid-pass: next time, from scratch
             delta_link = ""
         ent.estore.set_drive_delta(drive_id, delta_link, ent.index.count("sp", slug))
+        await asyncio.to_thread(ent.index.checkpoint)
+        log.info("drive %s: done, %d document(s)", slug, ent.index.count("sp", slug))
 
     async def _apply_item(
         self, graph: GraphClient, cfg: Any, drive_id: str, slug: str, item: dict[str, Any],
@@ -241,7 +279,7 @@ class SharepointSync:
         if not item_id:
             return
         if "deleted" in item:
-            stats["removed"] += ent.index.delete_by_ext_id(slug, item_id)
+            stats["removed"] += await asyncio.to_thread(ent.index.delete_by_ext_id, slug, item_id)
             return
         if "file" not in item:
             return  # folder/root: inherited comes in each file's ACL
@@ -258,27 +296,31 @@ class SharepointSync:
         if existing and existing["mtime"] == mtime and existing["path"] == path:
             stats["unchanged"] += 1
             return
+        ext = os.path.splitext(name)[1].lower()
+        log.info("item %s %s %s bytes: start", item_id, ext, item.get("size"))
+        started = time.monotonic()
         try:
             data = await graph.download(
                 f"/drives/{drive_id}/items/{item_id}/content", cfg.max_file_mb * 1024 * 1024
             )
-            body = extract_markdown(name, data)
+            body = await extract_in_child(name, data)
         except (GraphError, ExtractError) as exc:
-            log.warning("sharepoint: item %s ignorado (%s)", item_id, exc)
+            log.warning("item %s skipped after %.1fs (%s)", item_id, time.monotonic() - started, exc)
             stats["errors"] += 1
             return
+        log.info("item %s: %d chars in %.1fs", item_id, len(body), time.monotonic() - started)
         if not body.strip():
             stats["skipped"] += 1
             return
         if existing and existing["path"] != path:
-            ent.index.delete_doc_id(int(existing["id"]))  # renomeado/movido
+            await asyncio.to_thread(ent.index.delete_doc_id, int(existing["id"]))  # renomeado/movido
         acl = await self.resolve_acl(graph, drive_id, item_id)
         if not acl:
             # without a proven ACL ⇒ index INVISIBLE (empty acl = nobody sees) and let the
             # next run's re-read try again — delta does not repeat the item
             pass
-        ent.index.upsert_doc(
-            "sp", slug, path, title_of(path, body) if body.lstrip().startswith("#") else name,
+        await asyncio.to_thread(
+            ent.index.upsert_doc, "sp", slug, path, title_of(path, body) if body.lstrip().startswith("#") else name,
             body, url=str(item.get("webUrl") or ""), ext_id=item_id, mtime=mtime,
             acl=acl or [], acl_checked_at=_now().isoformat() if acl else "",
         )
@@ -289,13 +331,13 @@ class SharepointSync:
     ) -> None:
         ent = self._ent
         cutoff = (_now() - _dt.timedelta(minutes=cfg.acl_refresh_minutes)).isoformat()
-        for doc in ent.index.docs_for_ns("sp", slug):
+        for doc in await asyncio.to_thread(ent.index.docs_for_ns, "sp", slug):
             if doc["acl_checked_at"] and doc["acl_checked_at"] >= cutoff:
                 continue
             acl = await self.resolve_acl(graph, drive_id, str(doc["ext_id"]))
             if not acl:
                 # fail closed: empty ACL = invisible; checked_at '' = retry on the next run
-                ent.index.set_acl(int(doc["id"]), [], "")
+                await asyncio.to_thread(ent.index.set_acl, int(doc["id"]), [], "")
                 continue
-            ent.index.set_acl(int(doc["id"]), acl, _now().isoformat())
+            await asyncio.to_thread(ent.index.set_acl, int(doc["id"]), acl, _now().isoformat())
             stats["acl_refreshed"] += 1

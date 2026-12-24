@@ -100,14 +100,18 @@ def chunk_text(text: str, limit: int = _CHUNK_CHARS) -> list[str]:
         para = para.strip()
         if not para:
             continue
-        while len(para) > limit:  # giant paragraph: cut at a whitespace boundary
-            cut = para.rfind(" ", 0, limit)
+        pos = 0  # walk by index: re-slicing the remainder is quadratic on huge paragraphs
+        while len(para) - pos > limit:  # giant paragraph: cut at a whitespace boundary
+            cut = para.rfind(" ", pos, pos + limit) - pos
             cut = cut if cut > limit // 2 else limit
             if cur:
                 out.append(cur)
                 cur = ""
-            out.append(para[:cut].strip())
-            para = para[cut:].strip()
+            out.append(para[pos:pos + cut].strip())
+            pos += cut
+            while pos < len(para) and para[pos].isspace():
+                pos += 1
+        para = para[pos:]
         if cur and len(cur) + len(para) + 2 > limit:
             out.append(cur)
             cur = ""
@@ -139,10 +143,16 @@ class KnowledgeIndex:
             conn.row_factory = sqlite3.Row
             conn.execute("PRAGMA journal_mode=WAL")
             conn.execute("PRAGMA busy_timeout=5000")
+            conn.execute("PRAGMA journal_size_limit=16777216")
             self._local.conn = conn
         return conn
 
     # write -----------------------------------------------------------------
+    def checkpoint(self) -> None:
+        """Folds the WAL back into the database (bulk writers call it between batches)."""
+        with self.write_lock:
+            self._c.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchall()
+
     def _drop_chunks(self, doc_id: int) -> None:
         for r in self._c.execute("SELECT id FROM kchunks WHERE doc_id=?", (doc_id,)).fetchall():
             self._c.execute("DELETE FROM kfts WHERE rowid=?", (r["id"],))
