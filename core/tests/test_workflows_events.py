@@ -386,3 +386,91 @@ def test_m365_wants_only_from_enabled_valid_workflows_and_callback(env):
     svc.delete("b")
     assert svc.m365_wants() == [{"event": "calendar.upcoming", "minutes_before": 15}]
     assert len(seen) >= 7  # every save / enable / disable / delete re-declares
+
+
+# -- Microsoft 365: mail.sent, teams.message, file.changed ----------------------------------
+
+
+def _teams(**kw):
+    return {"event": "teams.message", "chat_id": "C1", "from_name": "Ana Souza", "from_me": False,
+            "mentions_me": True, **kw}
+
+
+def test_m365_teams_matching_scopes_to_the_declared_chat_or_channel():
+    from platform_core.workflows.triggers import M365_EVENT
+
+    chat = Trigger("m365", {"event": "teams.message", "chat_id": "C1"})
+    assert matches(chat, M365_EVENT, _teams())
+    assert not matches(chat, M365_EVENT, _teams(chat_id="C2"))
+    chan = Trigger("m365", {"event": "teams.message", "team_id": "T", "channel_id": "H"})
+    assert matches(chan, M365_EVENT, {"event": "teams.message", "team_id": "T", "channel_id": "H"})
+    assert not matches(chan, M365_EVENT, {"event": "teams.message", "team_id": "T", "channel_id": "OTHER"})
+    assert not matches(chan, M365_EVENT, _teams())  # a chat message never matches a channel trigger
+    assert matches(Trigger("m365", {**chat.config, "from": "ana*"}), M365_EVENT, _teams())
+    assert not matches(Trigger("m365", {**chat.config, "from": "bob*"}), M365_EVENT, _teams())
+    assert matches(Trigger("m365", {**chat.config, "mentions_me": True}), M365_EVENT, _teams())
+    assert not matches(Trigger("m365", {**chat.config, "mentions_me": True}), M365_EVENT, _teams(mentions_me=False))
+
+
+def test_m365_own_messages_and_changes_never_trigger_unless_opted_in():
+    """Loop guard: the agent posting/uploading as the user must not restart its own workflow."""
+    from platform_core.workflows.triggers import M365_EVENT
+
+    chat = {"event": "teams.message", "chat_id": "C1"}
+    assert not matches(Trigger("m365", chat), M365_EVENT, _teams(from_me=True))
+    assert matches(Trigger("m365", {**chat, "include_own": True}), M365_EVENT, _teams(from_me=True))
+    f = {"event": "file.changed", "drive_id": "D1"}
+    ev = {"event": "file.changed", "drive_id": "D1", "name": "Plano.XLSX", "by_me": False}
+    assert matches(Trigger("m365", f), M365_EVENT, ev)
+    assert not matches(Trigger("m365", f), M365_EVENT, {**ev, "by_me": True})
+    assert matches(Trigger("m365", {**f, "include_own": True}), M365_EVENT, {**ev, "by_me": True})
+    assert not matches(Trigger("m365", {**f, "drive_id": "D2"}), M365_EVENT, ev)
+    assert matches(Trigger("m365", {**f, "name": "*.xlsx"}), M365_EVENT, ev)
+    assert not matches(Trigger("m365", {**f, "name": "*.docx"}), M365_EVENT, ev)
+
+
+def test_m365_mail_sent_matching():
+    from platform_core.workflows.triggers import M365_EVENT
+
+    ev = {"event": "mail.sent", "to": ["Cliente@Corp.com", "x@y.com"], "subject": "Proposta 7", "has_attachments": True}
+    assert matches(Trigger("m365", {"event": "mail.sent"}), M365_EVENT, ev)
+    assert matches(Trigger("m365", {"event": "mail.sent", "to": "*@corp.com"}), M365_EVENT, ev)
+    assert not matches(Trigger("m365", {"event": "mail.sent", "to": "*@other.com"}), M365_EVENT, ev)
+    assert matches(Trigger("m365", {"event": "mail.sent", "subject": "proposta*"}), M365_EVENT, ev)
+    assert not matches(Trigger("m365", {"event": "mail.sent", "has_attachments": False}), M365_EVENT, ev)
+    assert not matches(Trigger("m365", {"event": "mail.received"}), M365_EVENT, ev)
+
+
+@pytest.mark.parametrize("trigger,err", [
+    ("{type: m365, event: teams.message}", "chat_id"),
+    ("{type: m365, event: teams.message, team_id: T}", "chat_id"),
+    ("{type: m365, event: teams.message, chat_id: ''}", "non-empty"),
+    ("{type: m365, event: teams.message, chat_id: C, mentions_me: maybe}", "true or false"),
+    ("{type: m365, event: file.changed}", "drive_id"),
+    ("{type: m365, event: file.changed, drive_id: D, include_own: 1}", "true or false"),
+    ("{type: m365, event: mail.sent, to: 5}", "non-empty string"),
+])
+def test_m365_new_trigger_validation(trigger, err, env):
+    svc, *_ = env
+    with pytest.raises(Exception) as exc:
+        svc.save("v", wf_yaml("v", trigger))
+    assert err in str(exc.value)
+
+
+def test_m365_new_wants_carry_only_the_declared_target(env):
+    svc, *_ = env
+    for wid, trig in (
+        ("t", "{type: m365, event: teams.message, chat_id: C1, from: 'ana*', mentions_me: true}"),
+        ("u", "{type: m365, event: teams.message, team_id: T1, channel_id: H1}"),
+        ("f", "{type: m365, event: file.changed, drive_id: D1, name: '*.xlsx'}"),
+        ("s", "{type: m365, event: mail.sent, to: '*@corp.com'}"),
+    ):
+        svc.save(wid, wf_yaml(wid, trig))
+        svc.set_enabled(wid, True)
+    wants = svc.m365_wants()
+    assert len(wants) == 4 and all(w in wants for w in (
+        {"event": "teams.message", "chat_id": "C1"},
+        {"event": "teams.message", "team_id": "T1", "channel_id": "H1"},
+        {"event": "file.changed", "drive_id": "D1"},
+        {"event": "mail.sent"},
+    ))  # filters (from, name, to, ...) stay in the worker: the gateway only learns WHERE to look

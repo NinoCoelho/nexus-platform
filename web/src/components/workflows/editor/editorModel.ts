@@ -204,9 +204,12 @@ export function triggerSummary(t: { type: string; [k: string]: unknown }): strin
     case "flow": return [v("workflow"), v("on")].filter(Boolean).join(" · ");
     case "hook": return v("hook");
     case "satellite": return [v("sensor"), v("device"), v("state")].filter(Boolean).join(" · ");
-    case "m365": return t.event === "calendar.upcoming"
-      ? [v("event"), `${t.minutes_before ?? 10} min`].join(" · ")
-      : [v("event"), v("from") && `from ${v("from")}`, v("subject") && `subject ${v("subject")}`, v("importance")].filter(Boolean).join(" · ");
+    case "m365":
+      if (t.event === "calendar.upcoming") return [v("event"), `${t.minutes_before ?? 10} min`].join(" · ");
+      if (t.event === "teams.message") return [v("event"), v("chat_id") || [v("team_id"), v("channel_id")].filter(Boolean).join("/"), v("from") && `from ${v("from")}`].filter(Boolean).join(" · ");
+      if (t.event === "file.changed") return [v("event"), v("drive_id"), v("name")].filter(Boolean).join(" · ");
+      if (t.event === "mail.sent") return [v("event"), v("to") && `to ${v("to")}`, v("subject") && `subject ${v("subject")}`].filter(Boolean).join(" · ");
+      return [v("event"), v("from") && `from ${v("from")}`, v("subject") && `subject ${v("subject")}`, v("importance")].filter(Boolean).join(" · ");
     default: return "";
   }
 }

@@ -14,6 +14,7 @@ Secrets are write-only; tokens never appear in any response.
 from __future__ import annotations
 
 import logging
+import re
 from typing import Any
 from urllib.parse import quote
 
@@ -197,8 +198,9 @@ async def check_m365(request: Request) -> dict[str, Any]:
 # --- worker (ephemeral instance token) -------------------------------------------
 
 
-_WANT_EVENTS = {"mail.received", "calendar.upcoming"}
+_WANT_EVENTS = {"mail.received", "mail.sent", "calendar.upcoming", "teams.message", "file.changed"}
 _MAX_WANTS = 32
+_WANT_ID_RE = re.compile(r"^[A-Za-z0-9_\-=+/.!,:$@ ]{1,512}$|^me$")
 
 
 @router.put("/internal/m365/triggers")
@@ -236,6 +238,13 @@ async def internal_m365_triggers(request: Request) -> JSONResponse:
             if isinstance(mb, bool) or not isinstance(mb, int) or not 1 <= mb <= 1440:
                 return JSONResponse({"ok": False, "error": "minutes_before must be 1..1440"}, status_code=422)
             item["minutes_before"] = mb
+        elif ev in ("teams.message", "file.changed"):
+            keys = (("chat_id",) if w.get("chat_id") else ("team_id", "channel_id")) if ev == "teams.message" else ("drive_id",)
+            for k in keys:
+                v = w.get(k)
+                if not isinstance(v, str) or not _WANT_ID_RE.match(v):
+                    return JSONResponse({"ok": False, "error": f"{ev} needs a valid {' + '.join(keys)}"}, status_code=422)
+                item[k] = v
         if item not in wants:
             wants.append(item)
     platform.enterprise.estore.m365_set_wants(handle.user_id, wants)

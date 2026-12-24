@@ -93,6 +93,9 @@ A workflow can start from Microsoft 365 (`triggers: [{type: m365, event: ...}]`)
 |---|---|---|
 | `mail.received` | optional `from`, `subject` (globs, case-insensitive), `importance` (`low`/`normal`/`high`), `has_attachments` | a new message lands in the Inbox |
 | `calendar.upcoming` | `minutes_before` (1-1440, default 10) | a non-cancelled, non-all-day event is at most that far from starting |
+| `mail.sent` | optional `to`, `subject` (globs), `has_attachments` | a message appears in Sent Items (also the agent's own approved sends: **filter, or a workflow that sends mail can loop**) |
+| `teams.message` | `chat_id` **or** `team_id` + `channel_id` (required); optional `from` (glob on sender name), `mentions_me`, `include_own` | a new message in that ONE chat/channel; needs pack `teams`; the user's own messages are ignored unless `include_own` |
+| `file.changed` | `drive_id` (required; `me` = OneDrive); optional `name` (glob), `include_own` | a file in that library changed or was deleted (drive delta feed; folders ignored; created vs modified is not distinguishable); the user's own changes are ignored unless `include_own` |
 
 How it works: the worker declares what its enabled workflows need (`PUT /internal/m365/triggers`, table
 `m365_wants`); the gateway's poller (`m365_poller.py`, every `[m365] poll_interval_s`, default 300, range
@@ -134,6 +137,7 @@ fetch the body with `m365_mail read`. Unattended runs cannot send, draft, forwar
 - [ ] Disable the user → token row gone; the worker gets 403.
 - [ ] Workflow trigger: enable a workflow with `{type: m365, event: mail.received}`, send yourself a mail, it runs
       within `poll_interval_s`; a mail sent BEFORE enabling does not run it.
+- [ ] `mail.sent`: send yourself an approved mail → one event with `to` (no body); `teams.message`: pack on, post from ANOTHER account in the named chat → one event (`mentions_me` when @mentioned), your own post does not fire; same message id in two chats must not collide; `file.changed`: edit a file as another user → `changed`, delete → `deleted`, your own edit ignored (not verified: delta latency, `token=latest` behaviour per library type, channel message ordering).
 - [ ] `calendar.upcoming` with `minutes_before: 10` on a meeting 12 minutes away fires at the next poll after the
       10-minute mark, once; cancelled/all-day events never fire.
 - [ ] Disconnect Microsoft 365, reconnect: no replay of mail received meanwhile.

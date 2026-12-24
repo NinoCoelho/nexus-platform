@@ -646,6 +646,11 @@ class WorkflowService:
                 want: dict[str, Any] = {"event": t.config["event"]}
                 if t.config["event"] == "calendar.upcoming":
                     want["minutes_before"] = int(t.config.get("minutes_before", 10))
+                elif t.config["event"] == "teams.message":
+                    keys = ("chat_id",) if t.config.get("chat_id") else ("team_id", "channel_id")
+                    want |= {k: t.config[k] for k in keys}
+                elif t.config["event"] == "file.changed":
+                    want["drive_id"] = t.config["drive_id"]
                 if want not in wants:
                     wants.append(want)
         return wants

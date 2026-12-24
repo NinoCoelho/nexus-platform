@@ -3,7 +3,8 @@
 # See LICENSE for details.
 # Commercial use requires a separate license.
 
-"""Microsoft 365 event poller for workflow triggers (``mail.received``, ``calendar.upcoming``).
+"""Microsoft 365 event poller for workflow triggers (``mail.received``, ``mail.sent``,
+``calendar.upcoming``, ``teams.message``, ``file.changed``).
 
 The gateway is the only place that holds Graph tokens, so it polls on behalf of each
 user whose workflows declared a need (``PUT /internal/m365/triggers``, table
@@ -19,6 +20,12 @@ Rules:
   untrusted data; the worker exposes it to stages as ``${trigger.event.*}`` references.
 * Delivery is at-least-once: a cursor/seen-set only advances for events the worker
   accepted, and the worker dedupes on the idempotency key.
+* ``teams.message`` polls only the chats/channels a workflow declared (and only while the admin
+  pack ``teams`` is on); messages written by the user themself carry ``from_me`` and
+  ``file.changed`` changes made by the user carry ``by_me`` so a workflow cannot loop on its
+  own agent's actions unless it opts in with ``include_own``.
+* ``file.changed`` uses the drive delta feed (first pass = "start from now"); the delta link only
+  advances once every event of the pass was accepted.
 * ``calendar.upcoming`` fires at the first pass where ``start - now <= minutes_before``,
   so it is never early and up to one interval late.
 """
@@ -37,13 +44,16 @@ import httpx
 
 from .capabilities import flag_allowed
 from .m365 import M365Error
-from .m365_ops import OpError, _addr, _get, _odata_str
+from .m365_ops import OpError, _addr, _drive_path, _get, _id, _odata_str
 
 log = logging.getLogger(__name__)
 
 Deliver = Callable[[str, dict[str, Any]], Awaitable[int]]
 
 MAIL_SELECT = "id,subject,from,receivedDateTime,isRead,hasAttachments,importance,conversationId"
+SENT_SELECT = "id,subject,toRecipients,sentDateTime,hasAttachments,conversationId"
+TEAMS_LOOKBACK = dt.timedelta(minutes=10)
+MAX_FILE_EVENTS_PER_PASS = 200
 EVENT_SELECT = "id,subject,start,end,location,organizer,isAllDay,isCancelled,isOnlineMeeting"
 MAX_MAIL_PER_PASS = 25
 MAIL_LOOKBACK = dt.timedelta(minutes=30)  # late-synced mail still arrives after the cursor
@@ -123,10 +133,25 @@ class M365Poller:
         events = {str(w.get("event")) for w in wants}
         if "mail.received" in events:
             await self._poll_mail(graph, user_id)
+        if "mail.sent" in events:
+            await self._poll_sent(graph, user_id)
+        teams = [w for w in wants if w.get("event") == "teams.message"]
+        if teams and "teams" in self._ent.m365_config().active_packs:
+            me = await self._me(graph)
+            for w in teams:
+                await self._poll_teams(graph, user_id, w, me)
+        files = [w for w in wants if w.get("event") == "file.changed"]
+        if files:
+            me = await self._me(graph)
+            for w in files:
+                await self._poll_files(graph, user_id, w, me)
         mbs = sorted({int(w["minutes_before"]) for w in wants
                       if w.get("event") == "calendar.upcoming" and isinstance(w.get("minutes_before"), int)})
         if mbs:
             await self._poll_calendar(graph, user_id, mbs)
+
+    async def _me(self, graph: Any) -> str:
+        return str((await _get(graph, "/me?$select=id")).get("id") or "")
 
     async def _send(self, user_id: str, event: str, key: str, payload: dict[str, Any]) -> bool:
         status = await self._deliver(
@@ -134,48 +159,164 @@ class M365Poller:
         )
         return status in (200, 202)
 
-    # mail ------------------------------------------------------------------------
-    async def _poll_mail(self, graph: Any, user_id: str) -> None:
+    # message streams (mail, sent mail, Teams) --------------------------------------------
+    async def _poll_stream(
+        self, graph: Any, user_id: str, *, resource: str, url: Callable[[str], str], event: str,
+        key_kind: str, lookback: dt.timedelta, time_field: Callable[[dict[str, Any]], str],
+        build: Callable[[dict[str, Any], dt.datetime], dict[str, Any] | None],
+    ) -> None:
+        """One cursor + seen-set per resource: the first pass records "now" (nothing replays);
+        later passes deliver items newer than the window that the worker has not accepted yet."""
         store, now = self._ent.estore, self._clock()
-        cur = store.m365_get_cursor(user_id, "mail")
+        cur = store.m365_get_cursor(user_id, resource)
         if cur is None:  # first pass: remember "now", replay nothing
-            store.m365_put_cursor(user_id, "mail", {"t": _iso(now), "seen": {}})
+            store.m365_put_cursor(user_id, resource, {"t": _iso(now), "seen": {}})
             return
         newest = _utc(str(cur.get("t", ""))) or now
         seen: dict[str, str] = {k: v for k, v in dict(cur.get("seen") or {}).items() if isinstance(v, str)}
-        window = newest - MAIL_LOOKBACK
-        since = _iso(window)
-        url = (
-            f"/me/mailFolders/inbox/messages?$select={MAIL_SELECT}&$top=200"
-            f"&$orderby=receivedDateTime asc&$filter="
-            + quote(f"receivedDateTime ge {_odata_str(since)}", safe="")
-        ).replace(" ", "%20")
-        data = await _get(graph, url)
-        sent = 0
+        window = newest - lookback
+        data = await _get(graph, url(_iso(window)))
+        rows = []
         for m in data.get("value", []):
-            mid, received = str(m.get("id") or ""), str(m.get("receivedDateTime") or "")
-            at = _utc(received)
-            if not mid or at is None or mid in seen or at < window:
-                continue  # (the filter already excludes older mail; this keeps replay impossible)
+            at = _utc(str(time_field(m) or ""))
+            if str(m.get("id") or "") and at is not None:
+                rows.append((at, m))
+        sent = 0
+        for at, m in sorted(rows, key=lambda r: r[0]):
+            mid = str(m.get("id"))
+            if mid in seen or at < window:
+                continue  # (replay is impossible: older than the window or already delivered)
             if sent >= MAX_MAIL_PER_PASS:
                 break  # the rest comes with the next pass (cursor stays behind them)
-            sender = _addr(m.get("from"))
-            payload = {
-                "id": mid, "subject": str(m.get("subject") or ""), "from_name": sender["name"],
-                "from_address": sender["email"], "received_at": _iso(at),
-                "has_attachments": bool(m.get("hasAttachments")), "is_read": bool(m.get("isRead")),
-                "importance": str(m.get("importance") or "normal").lower(),
-                "conversation_id": str(m.get("conversationId") or ""),
-            }
-            if not await self._send(user_id, "mail.received", _key("mail", mid), payload):
+            payload = build(m, at)
+            if payload is None:
+                seen[mid] = _iso(at)  # not an event (system message...): never look at it again
+                continue
+            if not await self._send(user_id, event, _key(key_kind, mid), payload):
                 break  # worker not accepting: retry from here next pass
             seen[mid] = _iso(at)
             newest = max(newest, at)
             sent += 1
         # an id older than the next window start can never be fetched again: drop it
-        horizon = newest - MAIL_LOOKBACK
+        horizon = newest - lookback
         seen = {k: v for k, v in seen.items() if (_utc(v) or now) >= horizon}
-        store.m365_put_cursor(user_id, "mail", {"t": _iso(newest), "seen": seen})
+        store.m365_put_cursor(user_id, resource, {"t": _iso(newest), "seen": seen})
+
+    async def _poll_mail(self, graph: Any, user_id: str) -> None:
+        def url(since: str) -> str:
+            return (
+                f"/me/mailFolders/inbox/messages?$select={MAIL_SELECT}&$top=200"
+                f"&$orderby=receivedDateTime asc&$filter="
+                + quote(f"receivedDateTime ge {_odata_str(since)}", safe="")
+            ).replace(" ", "%20")
+
+        def build(m: dict[str, Any], at: dt.datetime) -> dict[str, Any]:
+            sender = _addr(m.get("from"))
+            return {
+                "id": str(m.get("id")), "subject": str(m.get("subject") or ""), "from_name": sender["name"],
+                "from_address": sender["email"], "received_at": _iso(at),
+                "has_attachments": bool(m.get("hasAttachments")), "is_read": bool(m.get("isRead")),
+                "importance": str(m.get("importance") or "normal").lower(),
+                "conversation_id": str(m.get("conversationId") or ""),
+            }
+
+        await self._poll_stream(
+            graph, user_id, resource="mail", url=url, event="mail.received", key_kind="mail",
+            lookback=MAIL_LOOKBACK, time_field=lambda m: m.get("receivedDateTime"), build=build)
+
+    async def _poll_sent(self, graph: Any, user_id: str) -> None:
+        def url(since: str) -> str:
+            return (
+                f"/me/mailFolders/sentitems/messages?$select={SENT_SELECT}&$top=200"
+                f"&$orderby=sentDateTime asc&$filter="
+                + quote(f"sentDateTime ge {_odata_str(since)}", safe="")
+            ).replace(" ", "%20")
+
+        def build(m: dict[str, Any], at: dt.datetime) -> dict[str, Any]:
+            to = [a["email"] for a in map(_addr, m.get("toRecipients") or []) if a["email"]]
+            return {
+                "id": str(m.get("id")), "subject": str(m.get("subject") or ""), "to": to[:10],
+                "to_count": len(to), "sent_at": _iso(at), "has_attachments": bool(m.get("hasAttachments")),
+                "conversation_id": str(m.get("conversationId") or ""),
+            }
+
+        await self._poll_stream(
+            graph, user_id, resource="mail_sent", url=url, event="mail.sent", key_kind="sent",
+            lookback=MAIL_LOOKBACK, time_field=lambda m: m.get("sentDateTime"), build=build)
+
+    # Teams -------------------------------------------------------------------------------
+    async def _poll_teams(self, graph: Any, user_id: str, want: dict[str, Any], me: str) -> None:
+        if want.get("chat_id"):
+            chat = str(want["chat_id"])
+            resource, ids = f"teams:chat:{chat}", {"chat_id": chat}
+            path = f"/chats/{_id(chat, 'chat_id')}/messages?$top=20&$orderby=createdDateTime desc"
+        else:
+            team, chan = str(want.get("team_id") or ""), str(want.get("channel_id") or "")
+            resource, ids = f"teams:channel:{team}:{chan}", {"team_id": team, "channel_id": chan}
+            path = f"/teams/{_id(team, 'team_id')}/channels/{_id(chan, 'channel_id')}/messages?$top=20"
+
+        def build(m: dict[str, Any], at: dt.datetime) -> dict[str, Any] | None:
+            if m.get("messageType") != "message" or m.get("deletedDateTime"):
+                return None
+            sender = (m.get("from") or {}).get("user") or {}
+            mentions = [((x.get("mentioned") or {}).get("user") or {}).get("id") for x in m.get("mentions") or []]
+            return {
+                **ids, "id": str(m.get("id")), "from_name": str(sender.get("displayName") or ""),
+                "from_me": bool(me) and sender.get("id") == me, "created_at": _iso(at),
+                "mentions_me": bool(me) and me in mentions,
+                "has_attachments": bool(m.get("attachments")), "importance": str(m.get("importance") or "normal"),
+            }
+
+        await self._poll_stream(
+            graph, user_id, resource=resource, url=lambda _since: path.replace(" ", "%20"),
+            event="teams.message", key_kind=resource, lookback=TEAMS_LOOKBACK,
+            time_field=lambda m: m.get("createdDateTime"), build=build)
+
+    # files (drive delta) -----------------------------------------------------------------
+    async def _poll_files(self, graph: Any, user_id: str, want: dict[str, Any], me: str) -> None:
+        store, now = self._ent.estore, self._clock()
+        drive = str(want.get("drive_id") or "")
+        base = _drive_path({"drive_id": drive})
+        resource = f"files:{drive}"
+        cur = store.m365_get_cursor(user_id, resource)
+        if cur is None or not cur.get("link"):  # first pass: start the feed from NOW
+            data = await _get(graph, f"{base}/root/delta?token=latest")
+            link = str(data.get("@odata.deltaLink") or "")
+            if link:
+                store.m365_put_cursor(user_id, resource, {"link": link})
+            return
+        url, items = str(cur["link"]), []
+        for _ in range(10):  # pages
+            data = await _get(graph, url)
+            items += data.get("value", [])
+            if data.get("@odata.nextLink"):
+                url = str(data["@odata.nextLink"])
+                continue
+            link = str(data.get("@odata.deltaLink") or "")
+            break
+        else:
+            link = ""  # too many pages: try again from the same link next pass
+        if not link:
+            return
+        if len(items) > MAX_FILE_EVENTS_PER_PASS:
+            log.warning("m365 file.changed: %d changes in one pass, delivering the first %d",
+                        len(items), MAX_FILE_EVENTS_PER_PASS)
+        for it in items[:MAX_FILE_EVENTS_PER_PASS]:
+            if "folder" in it or "root" in it or not it.get("id"):
+                continue  # only files are events
+            deleted = "deleted" in it
+            by = ((it.get("lastModifiedBy") or {}).get("user") or {})
+            when = str(it.get("lastModifiedDateTime") or _iso(now))
+            payload = {
+                "id": str(it["id"]), "drive_id": drive, "name": str(it.get("name") or ""),
+                "change": "deleted" if deleted else "changed", "modified_at": when,
+                "modified_by": str(by.get("displayName") or ""), "by_me": bool(me) and by.get("id") == me,
+                "size": int(it.get("size") or 0), "link": str(it.get("webUrl") or ""),
+            }
+            key = _key("file", drive, it["id"], when, payload["change"], it.get("cTag") or "")
+            if not await self._send(user_id, "file.changed", key, payload):
+                return  # keep the old delta link: the whole batch is retried (the key dedupes)
+        store.m365_put_cursor(user_id, resource, {"link": link})
 
     # calendar --------------------------------------------------------------------
     async def _poll_calendar(self, graph: Any, user_id: str, mbs: list[int]) -> None:
