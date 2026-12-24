@@ -49,6 +49,7 @@ def _set_versions(monkeypatch, current: str | None, latest: str | None) -> None:
     monkeypatch.setattr(routes_admin, "_current_version", lambda: current)
     monkeypatch.setattr(routes_admin, "_latest_version", lambda: latest)
     monkeypatch.setattr(routes_admin, "_is_downgrade", lambda _tag: False)
+    monkeypatch.setattr(routes_admin, "_short_commit", lambda ref: ref and f"c-{ref}")
 
 
 class _FakeProc:
@@ -109,6 +110,8 @@ def test_update_available_true_false(tmp_path: Path, monkeypatch) -> None:
     assert body == {
         "current": "sha-1",
         "latest": "sha-2",
+        "current_commit": "c-sha-1",
+        "latest_commit": "c-sha-2",
         "update_available": True,
         "updating": False,
     }
@@ -181,3 +184,73 @@ def test_latest_version_fetches_tags_with_force(monkeypatch) -> None:
     assert routes_admin._latest_version() == "v0.5.1"
     fetch = next(a for a in calls if a[0] == "fetch")
     assert "--force" in fetch and "--tags" in fetch
+
+
+# ── GET /admin/release-notes ────────────────────────────────────────────────
+
+
+def _release_repo(root: Path) -> None:
+    """Same shape as release.yml: the tag sits on a release commit off main."""
+
+    def git(*args: str) -> None:
+        subprocess.run(
+            ["git", "-c", "user.name=t", "-c", "user.email=t@x", *args],
+            cwd=root, check=True, capture_output=True,
+        )
+
+    def commit(subject: str) -> None:
+        git("commit", "--allow-empty", "-m", subject)
+
+    def release(version: str) -> None:
+        git("checkout", "-q", "--detach", "main")
+        commit(f"release: {version} (web dist)")
+        git("tag", "-a", version, "-m", version)
+        git("checkout", "-q", "main")
+
+    git("init", "-q", "-b", "main")
+    commit("chore: start")
+    release("v0.9.0")
+    commit("feat(vault): permalinks")
+    release("v0.10.0")
+    commit("fix: login label")
+    commit("Plain subject")
+    release("v0.11.0")
+
+
+def test_release_notes_pending_and_running(tmp_path: Path, monkeypatch) -> None:
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    _release_repo(repo)
+    monkeypatch.setattr(routes_admin, "_checkout_root", lambda: repo)
+    monkeypatch.setattr(routes_admin, "_latest_version", lambda: "v0.11.0")
+    client, app = _client(tmp_path)
+    master = _login(app, "m@x.com")
+
+    def notes(current: str) -> list[dict[str, Any]]:
+        monkeypatch.setattr(routes_admin, "_current_version", lambda: current)
+        return client.get("/admin/release-notes", headers=master).json()["releases"]
+
+    pending = notes("v0.9.0")
+    assert [r["version"] for r in pending] == ["v0.11.0", "v0.10.0"]  # numeric order
+    assert pending[0]["fixes"] == [{"scope": "", "text": "login label"}]
+    assert pending[0]["other"] == [{"scope": "", "text": "Plain subject"}]
+    assert pending[0]["features"] == [] and pending[0]["commit"] and pending[0]["date"]
+    assert pending[1]["features"] == [{"scope": "vault", "text": "permalinks"}]
+    assert pending[1]["other"] == []  # the release commit is not a change
+
+    assert [r["version"] for r in notes("0.9.0")] == ["v0.11.0", "v0.10.0"]  # .deployed-version
+    running = notes("v0.11.0")  # up to date: notes of the running release
+    assert [r["version"] for r in running] == ["v0.11.0"] and running[0]["fixes"]
+
+    sha = subprocess.run(
+        ["git", "rev-parse", "v0.10.0^"], cwd=repo, capture_output=True, text=True, check=True
+    ).stdout.strip()  # untagged checkout: only what it does not contain yet
+    subprocess.run(["git", "checkout", "-q", sha], cwd=repo, check=True, capture_output=True)
+    assert [r["version"] for r in notes(sha)] == ["v0.11.0"]
+
+
+def test_release_notes_master_only(tmp_path: Path) -> None:
+    client, app = _client(tmp_path)
+    assert client.get("/admin/release-notes").status_code == 401
+    r = client.get("/admin/release-notes", headers=_login(app, "u@x.com"))
+    assert r.status_code == 403 and r.json()["code"] == "master_only"

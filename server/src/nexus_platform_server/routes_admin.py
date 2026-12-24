@@ -23,6 +23,7 @@ from pydantic import BaseModel, Field
 from . import __version__ as _PKG_VERSION
 from .auth import Principal
 from .errors import ApiProblem
+from .release_notes import group_subjects, version_key
 from .routes_groups import GroupPayload as PlanPayload  # compat: plans = groups
 from .routes_groups import create_group, list_groups, user_row
 from .security import gen_token, sha256_hex
@@ -435,6 +436,69 @@ def _is_downgrade(latest: str) -> bool:
     return anc is not None and anc.returncode == 0
 
 
+_NOTES_MAX_RELEASES = 20
+_NOTES_MAX_COMMITS = 200
+
+
+def _short_commit(ref: str | None) -> str | None:
+    """Short commit hash of a tag or SHA; None without git or for unknown refs."""
+    root = _checkout_root()
+    if root is None or not ref:
+        return None
+    out = _git(root, "rev-parse", "--short", "--verify", "--quiet", f"{ref}^{{commit}}")
+    if out is None or out.returncode != 0:
+        return None
+    return out.stdout.strip() or None
+
+
+def _release_tags() -> list[str]:
+    """Local `v*` tags, oldest first."""
+    root = _checkout_root()
+    if root is None:
+        return []
+    out = _git(root, "tag", "--list", "v*")
+    if out is None or out.returncode != 0:
+        return []
+    return sorted(out.stdout.split(), key=version_key)
+
+
+def _release_entry(tag: str, base: str | None) -> dict[str, Any]:
+    """Notes of `tag`: the commits it has that `base` (previous release) lacks."""
+    root = _checkout_root()
+    assert root is not None  # only called with tags read from the checkout
+    date = _git(root, "log", "-1", "--format=%cI", f"{tag}^{{commit}}")
+    log = _git(
+        root, "log", "--no-merges", "--format=%s", f"--max-count={_NOTES_MAX_COMMITS}",
+        f"{base}..{tag}" if base else tag,
+    )
+    return {
+        "version": tag,
+        "commit": _short_commit(tag),
+        "date": date.stdout.strip() if date is not None and date.returncode == 0 else None,
+        **group_subjects(log.stdout.splitlines() if log is not None and log.returncode == 0 else []),
+    }
+
+
+def _release_notes(current: str | None) -> list[dict[str, Any]]:
+    """Releases still to be applied on top of `current`, newest first; when there
+    are none, the notes of the running release itself."""
+    tags = _release_tags()
+    if not tags or not current:
+        return []
+    # `.deployed-version` records the tag without the "v"
+    running = next((t for t in (current, f"v{current}") if t in tags), None)
+    if running is not None:
+        pos = tags.index(running)
+        pending = [(t, tags[i - 1]) for i, t in enumerate(tags) if i > pos]
+        if not pending:
+            pending = [(running, tags[pos - 1] if pos else None)]
+    else:
+        # untagged checkout (a SHA): pending = releases it does not contain yet
+        newer = [t for t in tags if not _is_downgrade(t)]
+        pending = list(zip(newer, [current, *newer[:-1]]))
+    return [_release_entry(t, base) for t, base in reversed(pending[-_NOTES_MAX_RELEASES:])]
+
+
 @router.get("/version")
 def version(request: Request) -> dict[str, Any]:
     """Running version vs the newest release tag — polled by the master shell;
@@ -445,11 +509,21 @@ def version(request: Request) -> dict[str, Any]:
     return {
         "current": current,
         "latest": latest,
+        "current_commit": _short_commit(current) or _short_commit(current and f"v{current}"),
+        "latest_commit": _short_commit(latest),
         "update_available": bool(
             current and latest and current != latest and not _is_downgrade(latest)
         ),
         "updating": getattr(request.app.state, "update_in_progress", False),
     }
+
+
+@router.get("/release-notes")
+def release_notes(request: Request) -> dict[str, Any]:
+    """Changes of each release pending on this host (or of the running one)."""
+    _master(request)
+    _latest_version()  # fetches the tags
+    return {"releases": _release_notes(_current_version())}
 
 
 @router.post("/update")

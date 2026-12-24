@@ -17,8 +17,17 @@ import { ApiError, api } from "../api";
 export interface PlatformVersionInfo {
   current: string | null;
   latest: string | null;
+  current_commit: string | null;
+  latest_commit: string | null;
   update_available: boolean;
   updating: boolean;
+}
+
+/** "v0.14.0 (1a2b3c4)"; an untagged checkout shows just its short hash. */
+export function versionLabel(version: string | null | undefined, commit: string | null | undefined): string {
+  if (!version) return "—";
+  if (/^[0-9a-f]{40}$/.test(version)) return commit ?? version.slice(0, 7);
+  return commit ? `${version} (${commit})` : version;
 }
 
 const SLOW_MS = 60000;
@@ -35,6 +44,8 @@ export function usePlatformVersion() {
         setInfo({
           current: typeof r.current === "string" ? r.current : null,
           latest: typeof r.latest === "string" ? r.latest : null,
+          current_commit: typeof r.current_commit === "string" ? r.current_commit : null,
+          latest_commit: typeof r.latest_commit === "string" ? r.latest_commit : null,
           update_available: r.update_available === true,
           updating: r.updating === true,
         }),
