@@ -9,7 +9,7 @@ import {
   roleRank, canWrite, canManage, inboxKindKey, inboxTarget, unreadCount, pendingAccess,
   subjectLabel, validFolderName, sharedPath, granteeName, initials, relativeTime, shareableSkills,
   sharedWithSummary, pendingFirst,
-  pendingItems, isOverdue, limitRows, boardRows, overviewKpis, dayOf, groupByDay, activityQuery,
+  pendingItems, isOverdue, limitRows, boardRows, overviewKpis, dayOf, groupByDay, activityQuery, auditKey,
 } from "./model.ts";
 
 test("role ranks and capabilities", () => {
@@ -170,4 +170,10 @@ test("rows are grouped by local day", () => {
   const g = groupByDay([mk(3, new Date(2026, 11, 24, 9)), mk(2, new Date(2026, 11, 24, 1)),
     mk(1, new Date(2026, 11, 23, 23)), mk(0, new Date(2026, 11, 1, 12))], now);
   assert.deepEqual(g.map((x) => [x.label, x.items.length]), [["today", 2], ["yesterday", 1], ["date", 1]]);
+});
+
+test("every recorded folder action has a sentence", () => {
+  for (const a of ["create", "grant", "revoke", "access_requested", "access_approved", "access_denied",
+    "grant_on_assign", "grant_on_skill_share", "delete", "delete_started"]) assert.notEqual(auditKey(a), "other");
+  assert.equal(auditKey("new_thing"), "other");
 });

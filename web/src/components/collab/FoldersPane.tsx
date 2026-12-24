@@ -11,6 +11,7 @@ import { api } from "../../api";
 import { useT, type I18nKey } from "../../i18n";
 import { Button } from "../Button";
 import { Dialog } from "../ui";
+import FolderHistory from "./FolderHistory";
 import PeoplePicker from "./PeoplePicker";
 import {
   canManage, granteeName, pendingFirst, sharedPath, validFolderName, type Grantee, type Role, type Subject,
@@ -175,6 +176,8 @@ function FolderDetail({ id, guard, me, onOpenInVault, onGone }: {
           </div>
         </section>
       )}
+
+      {manage && <FolderHistory folderId={id} guard={guard} version={d} />}
 
       {manage && (
         <details className="co-danger">

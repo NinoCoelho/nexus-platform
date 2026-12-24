@@ -149,5 +149,16 @@
   "collab.inbox.loadMore": "Load more",
   "collab.inbox.by": "By {who}",
   "collab.inbox.today": "Today",
-  "collab.inbox.yesterday": "Yesterday"
+  "collab.inbox.yesterday": "Yesterday",
+  "collab.history.title": "History",
+  "collab.history.create": "{actor} created the folder",
+  "collab.history.grant": "{actor} gave {subject} access as {role}",
+  "collab.history.revoke": "{actor} removed access from {subject}",
+  "collab.history.asked": "{actor} asked for access as {role}",
+  "collab.history.approved": "{actor} approved access for {subject} as {role}",
+  "collab.history.denied": "{actor} denied access to {subject}",
+  "collab.history.onAssign": "{actor} gave {subject} access when assigning a task",
+  "collab.history.onSkill": "{actor} gave {subject} access when sharing a skill",
+  "collab.history.delete": "{actor} deleted the folder",
+  "collab.history.other": "{actor} changed the folder"
 }

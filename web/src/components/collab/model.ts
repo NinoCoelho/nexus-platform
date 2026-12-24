@@ -274,3 +274,19 @@ export function overviewKpis(pending: PendingItem[], boards: BoardRow[], today: 
     totalCards: boards.reduce((n, b) => n + b.total, 0),
   };
 }
+
+// --- folder history ----------------------------------------------------------------
+
+export type AuditEntry = {
+  id: number; ts: string; action: string; actor: string;
+  subject_type: string; subject: string; role: string;
+};
+
+const AUDIT_KEYS: Record<string, "create" | "grant" | "revoke" | "asked" | "approved" | "denied" | "onAssign" | "onSkill" | "delete"> = {
+  create: "create", grant: "grant", revoke: "revoke", access_requested: "asked",
+  access_approved: "approved", access_denied: "denied", grant_on_assign: "onAssign",
+  grant_on_skill_share: "onSkill", delete: "delete", delete_started: "delete",
+};
+
+/** i18n key suffix for an audit action. */
+export const auditKey = (action: string) => AUDIT_KEYS[action] ?? "other";
