@@ -746,6 +746,7 @@
   "org.m365.writeNote": "After enabling writing, users must reconnect to grant the extra permissions.",
   "org.m365.packs": "Optional features",
   "org.m365.pack.teams": "Microsoft Teams (chats and channels)",
+  "org.m365.pack.lists": "SharePoint Lists (create and edit items)",
   "org.m365.packsNote": "Users must reconnect after a pack is enabled. Teams reading (ChannelMessage.Read.All) needs tenant-admin consent in Entra BEFORE enabling, or every sign-in will fail.",
   "org.m365.maxMb": "Max file size to read (MB)",
   "org.m365.scopes": "Delegated Graph permissions requested (grant admin consent):",

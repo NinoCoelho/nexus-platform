@@ -166,6 +166,8 @@ class M365Config:
             ("Chat.Read", "ChannelMessage.Read.All", "Team.ReadBasic.All", "Channel.ReadBasic.All"),
             ("ChatMessage.Send", "ChannelMessage.Send"),
         ),
+        # SharePoint Lists: reading needs no new scope (Sites.Read.All is already requested)
+        "lists": ((), ("Sites.ReadWrite.All",)),
     }
 
     @property

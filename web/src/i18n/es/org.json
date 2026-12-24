@@ -746,6 +746,7 @@
   "org.m365.writeNote": "Tras habilitar la escritura, los usuarios deben reconectar para conceder los permisos adicionales.",
   "org.m365.packs": "Funciones opcionales",
   "org.m365.pack.teams": "Microsoft Teams (chats y canales)",
+  "org.m365.pack.lists": "Listas de SharePoint (crear y editar elementos)",
   "org.m365.packsNote": "Los usuarios deben reconectar tras habilitar una función. La lectura de Teams (ChannelMessage.Read.All) requiere consentimiento de administrador del tenant en Entra ANTES de habilitarla; si no, todos los inicios de sesión fallarán.",
   "org.m365.maxMb": "Tamaño máximo de archivo a leer (MB)",
   "org.m365.scopes": "Permisos delegados de Graph solicitados (otorga el consentimiento del administrador):",

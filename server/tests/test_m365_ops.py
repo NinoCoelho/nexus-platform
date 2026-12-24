@@ -25,9 +25,18 @@ class FakeGraph:
         self.writes: list[tuple[str, str, bytes]] = []  # (method, path+query, body)
         self.existing_files = {"taken.md"}
         self.att_name, self.att_size = "contract.txt", 24
+        self.chunks: list[str] = []
 
     def handle(self, request: httpx.Request) -> httpx.Response | None:
         url = str(request.url)
+        if url.startswith("https://upload.sp/"):  # pre-signed upload session: NO bearer token allowed
+            assert "authorization" not in request.headers
+            self.chunks.append(request.headers["content-range"])
+            rng = request.headers["content-range"].split(" ")[1]
+            end, total = rng.split("/")[0].split("-")[1], rng.split("/")[1]
+            if int(end) + 1 == int(total):
+                return httpx.Response(201, json={"id": "BIG1", "webUrl": "https://sp/big"})
+            return httpx.Response(202, json={})
         if not url.startswith(GRAPH):
             return None
         self.seen.append(request)
@@ -35,6 +44,15 @@ class FakeGraph:
         path = unquote(urlparse(url).path)
         if request.method != "GET" and not path.endswith("/search/query"):
             self.writes.append((request.method, unquote(url.removeprefix(GRAPH)), request.content))
+            if path.endswith("/createUploadSession"):
+                if "taken.md" in path and "fail" in request.content.decode():
+                    return httpx.Response(409, json={})
+                return httpx.Response(200, json={"uploadUrl": "https://upload.sp/s1"})
+            if path.endswith("/createLink"):
+                j = __import__("json").loads(request.content)
+                return httpx.Response(201, json={"link": {"webUrl": "https://sp/share", **j}})
+            if path.endswith("/children") and __import__("json").loads(request.content).get("name") == "dup":
+                return httpx.Response(409, json={"error": {"message": "SECRET-INTERNALS"}})
             if path.endswith(("/sendMail", "/reply", "/replyAll", "/forward")):
                 return httpx.Response(202)
             if request.method == "DELETE":
@@ -52,6 +70,28 @@ class FakeGraph:
         if self.throttle_once:
             self.throttle_once = False
             return httpx.Response(429, headers={"Retry-After": "0"}, json={})
+        if path == "/v1.0/drives/D1/items/I1/permissions":
+            return httpx.Response(200, json={"value": [
+                {"id": "p1", "roles": ["write"], "grantedToV2": {"user": {"displayName": "Bob"}}},
+                {"id": "p2", "roles": ["read"], "link": {"scope": "anonymous", "type": "view"}}]})
+        if path == "/v1.0/drives/D1/items/I1/versions":
+            return httpx.Response(200, json={"value": [{"id": "2.0", "lastModifiedDateTime": "2026-01-01T00:00:00Z",
+                                                        "size": 5, "lastModifiedBy": {"user": {"displayName": "Ana"}}}]})
+        if path == "/v1.0/me/drive/items/ROOT1/children":
+            return httpx.Response(200, json={"value": [{"id": "X1", "name": "mine.md", "size": 3, "webUrl": "https://od/x"}]})
+        if path == "/v1.0/sites/S1/lists":
+            return httpx.Response(200, json={"value": [
+                {"id": "L1", "displayName": "Tarefas", "list": {"hidden": False}},
+                {"id": "L2", "displayName": "Hidden", "list": {"hidden": True}}]})
+        if path == "/v1.0/sites/S1/lists/L1/items":
+            return httpx.Response(200, json={"value": [{"id": "7", "fields": {
+                "Title": "A", "Status": "Open", "@odata.etag": "x", "_UIVersion": 1}}]})
+        if path == "/v1.0/sites/S1/lists/L1/items/7":
+            return httpx.Response(200, json={"id": "7", "fields": {"Title": "A", "Status": "Open"}})
+        if path == "/v1.0/drives/D1/items/XL1/workbook/worksheets":
+            return httpx.Response(200, json={"value": [{"name": "Plan1", "position": 0}]})
+        if path == "/v1.0/drives/D1/items/XL1/workbook/worksheets/Plan1/range(address='A1:B2')":
+            return httpx.Response(200, json={"address": "Plan1!A1:B2", "values": [["a", 1], ["b", 2]]})
         if path == "/v1.0/me/mailFolders":
             return httpx.Response(200, json={"value": [
                 {"id": "F-INBOX", "displayName": "Inbox", "totalItemCount": 5, "unreadItemCount": 2, "childFolderCount": 1},
@@ -343,9 +383,9 @@ async def test_sharepoint_upload_never_overwrites_by_default(tmp_path: Path) -> 
         for bad in ("../x.md", "a/b.md", "", ".."):
             r = await c.post("/internal/m365/sp_upload", headers=_w(), json={"drive_id": "D1", "name": bad, "content": "x"})
             assert r.status_code == 400
-        big = await c.post("/internal/m365/sp_upload", headers=_w(),
-                           json={"drive_id": "D1", "name": "big.md", "content": "x" * (4 * 1_048_576 + 1)})
-        assert big.status_code == 413 and len(graph.writes) == n
+        huge = await c.post("/internal/m365/sp_upload", headers=_w(),
+                            json={"drive_id": "D1", "name": "huge.md", "content": "x" * (25 * 1_048_576 + 1)})
+        assert huge.status_code == 413 and len(graph.writes) == n
 
 
 TEAMS_GRANT = ALL_SCOPES + " Chat.Read ChatMessage.Send ChannelMessage.Send"
@@ -462,5 +502,137 @@ def test_every_write_op_has_a_scope_and_the_gate_set_matches() -> None:
 
     assert set(WRITE_OPS) == set(WRITE_SCOPES) == {
         "mail_draft", "mail_send", "mail_forward", "cal_create", "cal_update", "cal_delete",
-        "sp_upload", "teams_chat_send", "teams_channel_send"}
+        "sp_upload", "teams_chat_send", "teams_channel_send",
+        "sp_mkdir", "sp_rename", "sp_move", "sp_copy", "sp_delete", "sp_share_link",
+        "list_item_create", "list_item_update", "xl_range_write", "xl_table_add"}
     assert not set(READ_OPS) & set(WRITE_OPS) and set(OP_PACKS) <= set(READ_OPS) | set(WRITE_OPS)
+
+
+PH2_GRANT = ALL_SCOPES + " Sites.ReadWrite.All"
+
+
+async def test_large_upload_uses_a_session_without_the_bearer_token(tmp_path: Path) -> None:
+    app, graph, _, _ = await _env(tmp_path, allow_write=True, grant=PH2_GRANT)
+    size = 4 * 1_048_576 + 1
+    async with client(app) as c:
+        r = await c.post("/internal/m365/sp_upload", headers=_w(),
+                         json={"drive_id": "D1", "name": "big.md", "content": "x" * size})
+        assert r.status_code == 200 and r.json()["item_id"] == "BIG1" and r.json()["size"] == size
+        assert len(graph.chunks) == 2 and graph.chunks[-1].endswith(f"/{size}")  # 3.2 MB chunks
+        assert graph.writes[0][1].endswith("/root:/big.md:/createUploadSession")
+        r = await c.post("/internal/m365/sp_upload", headers=_w(),
+                         json={"drive_id": "D1", "name": "taken.md", "content": "x" * size})
+        assert r.status_code == 409  # never overwrites by default, also on the session path
+
+
+async def test_onedrive_personal_drive_and_item_info(tmp_path: Path) -> None:
+    app, graph, _, _ = await _env(tmp_path, grant=PH2_GRANT)
+    async with client(app) as c:
+        r = await c.post("/internal/m365/sp_list", headers=_w(), json={"drive_id": "me", "item_id": "ROOT1"})
+        assert r.json()["items"][0]["name"] == "mine.md"
+        r = await c.post("/internal/m365/sp_item", headers=_w(), json={"drive_id": "D1", "item_id": "I1"})
+        assert r.json()["item"]["name"] == "pol.txt"
+        assert (await c.post("/internal/m365/sp_item", headers=_w(), json={"item_id": "I1"})).status_code == 400
+
+
+async def test_permissions_and_versions(tmp_path: Path) -> None:
+    app, _, _, _ = await _env(tmp_path)
+    async with client(app) as c:
+        perms = (await c.post("/internal/m365/sp_permissions", headers=_w(), json={"drive_id": "D1", "item_id": "I1"})).json()["permissions"]
+        assert perms[0]["user"] == "Bob" and perms[1]["link_scope"] == "anonymous"
+        v = (await c.post("/internal/m365/sp_versions", headers=_w(), json={"drive_id": "D1", "item_id": "I1"})).json()["versions"]
+        assert v[0]["by"] == "Ana"
+
+
+async def test_file_organisation_writes(tmp_path: Path) -> None:
+    import json as _j
+
+    app, graph, _, _ = await _env(tmp_path, allow_write=True, grant=PH2_GRANT)
+    base = {"drive_id": "D1", "item_id": "I1"}
+    async with client(app) as c:
+        r = await c.post("/internal/m365/sp_mkdir", headers=_w(), json={"drive_id": "D1", "parent_id": "P1", "name": "Docs"})
+        assert r.status_code == 200
+        method, path, body = graph.writes[-1]
+        assert (method, path) == ("POST", "/drives/D1/items/P1/children")
+        assert _j.loads(body)["@microsoft.graph.conflictBehavior"] == "fail" and "folder" in _j.loads(body)
+        r = await c.post("/internal/m365/sp_mkdir", headers=_w(), json={"drive_id": "D1", "name": "dup"})
+        assert r.status_code == 409 and "SECRET-INTERNALS" not in r.text
+        for bad in ("../x", "a/b", "", ".."):
+            assert (await c.post("/internal/m365/sp_mkdir", headers=_w(), json={"drive_id": "D1", "name": bad})).status_code == 400
+        r = await c.post("/internal/m365/sp_rename", headers=_w(), json={**base, "name": "new.md"})
+        assert r.status_code == 200 and graph.writes[-1][:2] == ("PATCH", "/drives/D1/items/I1")
+        await c.post("/internal/m365/sp_move", headers=_w(), json={**base, "parent_id": "P2"})
+        assert _j.loads(graph.writes[-1][2])["parentReference"] == {"id": "P2"}
+        assert (await c.post("/internal/m365/sp_move", headers=_w(), json=base)).status_code == 400  # needs a destination
+        r = await c.post("/internal/m365/sp_copy", headers=_w(), json={**base, "parent_id": "P2"})
+        assert r.json()["accepted"] is True and "conflictBehavior=fail" in graph.writes[-1][1]
+        r = await c.post("/internal/m365/sp_delete", headers=_w(), json=base)
+        assert r.json()["deleted"] is True and graph.writes[-1][:2] == ("DELETE", "/drives/D1/items/I1")
+        r = await c.post("/internal/m365/sp_share_link", headers=_w(), json=base)
+        assert _j.loads(graph.writes[-1][2]) == {"type": "view", "scope": "organization"}  # internal by default
+        assert r.json()["link"] == "https://sp/share"
+        r = await c.post("/internal/m365/sp_share_link", headers=_w(), json={**base, "type": "edit", "scope": "anonymous"})
+        assert r.json()["scope"] == "anonymous"
+        assert (await c.post("/internal/m365/sp_share_link", headers=_w(), json={**base, "scope": "users"})).status_code == 400
+        r = await c.post("/internal/m365/sp_delete", headers=_w(), json={"drive_id": "D1", "item_id": "../x"})
+        assert "/items/..%2Fx" in str(graph.seen[-1].url)  # quoted into ONE path segment
+
+
+async def test_lists_pack_gate_and_ops(tmp_path: Path) -> None:
+    import json as _j
+
+    app, graph, master, _ = await _env(tmp_path, allow_write=True, grant=PH2_GRANT)
+    args = {"site_id": "S1", "list_id": "L1"}
+    async with client(app) as c:
+        r = await c.post("/internal/m365/lists_list", headers=_w(), json={"site_id": "S1"})
+        assert r.status_code == 403 and r.json()["code"] == "pack_disabled"
+        r = await c.post("/internal/m365/list_item_create", headers=_w(), json={**args, "fields": {"Title": "x"}})
+        assert r.status_code == 403 and r.json()["code"] == "pack_disabled" and graph.writes == []
+    async with client(app, master) as m:
+        v = (await m.put("/admin/m365", json={"packs": ["lists"]})).json()
+        assert "Sites.ReadWrite.All" in v["scopes"]
+    async with client(app) as c:
+        r = await c.post("/internal/m365/lists_list", headers=_w(), json={"site_id": "S1"})
+        assert [x["name"] for x in r.json()["lists"]] == ["Tarefas"]  # hidden lists are not shown
+        r = await c.post("/internal/m365/list_items", headers=_w(), json={**args, "filter": "fields/Status eq 'Open'"})
+        assert r.json()["items"] == [{"item_id": "7", "fields": {"Title": "A", "Status": "Open"}, "modified": None, "link": None}]
+        assert graph.seen[-1].headers["prefer"].startswith("HonorNonIndexed")
+        r = await c.post("/internal/m365/list_item_get", headers=_w(), json={**args, "item_id": "7"})
+        assert r.json()["item"]["fields"]["Status"] == "Open"
+        r = await c.post("/internal/m365/list_item_create", headers=_w(), json={**args, "fields": {"Title": "novo", "N": 3}})
+        assert r.status_code == 200 and graph.writes[-1][:2] == ("POST", "/sites/S1/lists/L1/items")
+        assert _j.loads(graph.writes[-1][2]) == {"fields": {"Title": "novo", "N": 3}}
+        r = await c.post("/internal/m365/list_item_update", headers=_w(), json={**args, "item_id": "7", "fields": {"Status": "Done"}})
+        assert r.json()["updated"] == ["Status"] and graph.writes[-1][:2] == ("PATCH", "/sites/S1/lists/L1/items/7/fields")
+        n = len(graph.writes)
+        for bad in ({}, {"fields": {}}, {"fields": {"a/b": 1}}, {"fields": {"A": {"x": 1}}}, {"fields": {f"c{i}": 1 for i in range(51)}}):
+            assert (await c.post("/internal/m365/list_item_create", headers=_w(), json={**args, **bad})).status_code == 400
+        assert len(graph.writes) == n
+
+
+async def test_excel_ops(tmp_path: Path) -> None:
+    import json as _j
+
+    app, graph, _, _ = await _env(tmp_path, allow_write=True, grant=PH2_GRANT)
+    b = {"drive_id": "D1", "item_id": "XL1"}
+    async with client(app) as c:
+        assert (await c.post("/internal/m365/xl_sheets", headers=_w(), json=b)).json()["sheets"][0]["name"] == "Plan1"
+        r = await c.post("/internal/m365/xl_range_read", headers=_w(), json={**b, "sheet": "Plan1", "range": "A1:B2"})
+        assert r.json()["values"] == [["a", 1], ["b", 2]]
+        r = await c.post("/internal/m365/xl_range_write", headers=_w(), json={**b, "sheet": "Plan1", "range": "$A$1:B2", "values": [["x", 1], ["y", 2]]})
+        assert r.json()["written"] == 4
+        method, path, body = graph.writes[-1]
+        assert (method, path) == ("PATCH", "/drives/D1/items/XL1/workbook/worksheets/Plan1/range(address='A1:B2')")
+        assert _j.loads(body) == {"values": [["x", 1], ["y", 2]]}
+        r = await c.post("/internal/m365/xl_table_add", headers=_w(), json={**b, "table": "Vendas", "values": [["a", 1]]})
+        assert r.json()["rows_added"] == 1 and graph.writes[-1][1].endswith("/tables/Vendas/rows/add")
+        n = len(graph.writes)
+        for op, bad in (("xl_range_write", {"range": "A1'); drop", "values": [[1]]}),
+                        ("xl_range_write", {"range": "A1", "values": [['=HYPERLINK("http://evil")']]}),
+                        ("xl_range_write", {"range": "A1", "values": [[{"a": 1}]]}),
+                        ("xl_range_write", {"range": "A1:Z999", "values": [[1] * 2001]}),
+                        ("xl_range_write", {"range": "A1", "values": []}),
+                        ("xl_table_add", {"table": "../x", "values": [[1]]})):
+            r = await c.post(f"/internal/m365/{op}", headers=_w(), json={**b, "sheet": "Plan1", **bad})
+            assert r.status_code == 400, (op, bad)
+        assert len(graph.writes) == n

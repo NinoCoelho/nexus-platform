@@ -45,13 +45,24 @@ ACTIONS: dict[str, dict[str, str]] = {
         "list": "cal_list", "get": "cal_get", "create": "cal_create",
         "update": "cal_update", "delete": "cal_delete",
     },
-    "m365_sharepoint": {"search": "sp_search", "list": "sp_list", "read": "sp_read", "upload": "sp_upload"},
+    "m365_sharepoint": {
+        "search": "sp_search", "list": "sp_list", "read": "sp_read", "info": "sp_item",
+        "permissions": "sp_permissions", "versions": "sp_versions", "upload": "sp_upload",
+        "mkdir": "sp_mkdir", "rename": "sp_rename", "move": "sp_move", "copy": "sp_copy",
+        "delete": "sp_delete", "share_link": "sp_share_link",
+        "lists": "lists_list", "list_items": "list_items", "list_item": "list_item_get",
+        "item_create": "list_item_create", "item_update": "list_item_update",
+    },
+    "m365_excel": {
+        "sheets": "xl_sheets", "read": "xl_range_read", "write": "xl_range_write", "add_rows": "xl_table_add",
+    },
 }
 # Gateway ops that only READ. EVERYTHING ELSE needs the human's approval (fail closed: a new
 # op that is not listed here asks first, even a draft).
 READ_ONLY_OPS = frozenset({
     "mail_search", "mail_read", "mail_folders", "mail_attachment", "cal_list", "cal_get",
-    "sp_search", "sp_list", "sp_read", "teams_chats", "teams_chat_messages", "teams_list",
+    "sp_search", "sp_list", "sp_read", "sp_item", "sp_permissions", "sp_versions",
+    "lists_list", "list_items", "list_item_get", "xl_sheets", "xl_range_read", "teams_chats", "teams_chat_messages", "teams_list",
     "teams_channels", "teams_channel_messages",
 })
 APPROVAL_OPS = frozenset(op for acts in ACTIONS.values() for op in acts.values()) - READ_ONLY_OPS
@@ -80,11 +91,23 @@ DESCRIPTIONS = {
         "action=update (`id` + campos a mudar), action=delete (`id`; cancela para os participantes). " + _NOTE
     ),
     "m365_sharepoint": (
-        "Arquivos do SharePoint/OneDrive que ESTE usuário pode acessar. action=search: `query`. "
-        "action=list: `site_search` (acha sites), ou `site_id` (lista bibliotecas), ou `drive_id` "
-        "[+ `item_id` de pasta] (lista itens). action=read: `drive_id` + `item_id` de um arquivo "
-        "(pdf/docx/xlsx/pptx/md/txt/csv) → texto. Cite o `link`. action=upload: `drive_id`, `name`, `content` "
-        "(texto, máx. 4 MB), opcionais `parent_id` (pasta) e `overwrite` (padrão false); o usuário aprova. " + _NOTE
+        "Arquivos do SharePoint/OneDrive que ESTE usuário pode acessar (`drive_id`=\"me\" é o OneDrive pessoal). "
+        "Leitura: action=search (`query`); list (`site_search` acha sites, `site_id` lista bibliotecas, `drive_id` "
+        "[+ `item_id` de pasta] lista itens); read (`drive_id`+`item_id` → texto de pdf/docx/xlsx/pptx/md/txt/csv; "
+        "cite o `link`); info; permissions (quem tem acesso); versions. "
+        "Escrita (o usuário aprova CADA uma num card): upload (`drive_id`, `name`, `content` texto até 25 MB, "
+        "opcionais `parent_id`, `overwrite` padrão false); mkdir (`name`, `parent_id`); rename (`item_id`, `name`); "
+        "move/copy (`item_id`, `parent_id` destino, `name` opcional); delete (vai para a lixeira); share_link "
+        "(`item_id`, `type` view|edit, `scope` organization [padrão]|anonymous — anônimo só se o usuário pedir). "
+        "Listas do SharePoint (precisa do recurso `lists` habilitado pelo admin): lists (`site_id`), list_items "
+        "(`site_id`, `list_id`, `filter` ex. \"fields/Status eq 'Open'\"), list_item, item_create (`fields` objeto), "
+        "item_update (`item_id`, `fields`). " + _NOTE
+    ),
+    "m365_excel": (
+        "Pastas de trabalho Excel (.xlsx) no SharePoint/OneDrive do usuário; sempre `drive_id` + `item_id`. "
+        "action=sheets: abas. action=read: `sheet`, `range` (ex. A1:C10, máx. 2000 células) → valores. "
+        "Escrita (o usuário aprova, o card mostra antes→depois): action=write (`sheet`, `range`, `values` matriz de "
+        "linhas; sem fórmulas) e action=add_rows (`table`, `values`) acrescenta linhas a uma Tabela do Excel. " + _NOTE
     ),
 }
 
@@ -112,7 +135,13 @@ PROPS: dict[str, dict[str, Any]] = {
         "query": {"type": "string"}, "site_search": {"type": "string"}, "site_id": {"type": "string"},
         "drive_id": {"type": "string"}, "item_id": {"type": "string"}, "limit": {"type": "integer"},
         "name": {"type": "string"}, "content": {"type": "string"}, "parent_id": {"type": "string"},
-        "overwrite": {"type": "boolean"},
+        "overwrite": {"type": "boolean"}, "type": {"type": "string"}, "scope": {"type": "string"},
+        "list_id": {"type": "string"}, "filter": {"type": "string"}, "fields": {"type": "object"},
+    },
+    "m365_excel": {
+        "drive_id": {"type": "string"}, "item_id": {"type": "string"}, "sheet": {"type": "string"},
+        "range": {"type": "string"}, "table": {"type": "string"},
+        "values": {"type": "array", "items": {"type": "array", "items": {}}},
     },
 }
 
@@ -125,6 +154,58 @@ def _clip(value: Any, n: int) -> str:
 def _list(value: Any) -> str:
     items = value if isinstance(value, list) else ([value] if value else [])
     return ", ".join(str(x) for x in items) or "—"
+
+
+_FILE_OPS = frozenset({
+    "sp_mkdir", "sp_rename", "sp_move", "sp_copy", "sp_delete", "sp_share_link",
+    "list_item_create", "list_item_update", "xl_range_write", "xl_table_add",
+})
+
+
+def _fmt_rows(rows: Any, n: int = 8) -> str:
+    rows = rows if isinstance(rows, list) else []
+    shown = "\n".join("  " + " | ".join(str(c) for c in (r if isinstance(r, list) else [r])) for r in rows[:n])
+    return _clip(shown, 600) + (f"\n  … (+{len(rows) - n} linhas)" if len(rows) > n else "")
+
+
+def _file_prompt(op: str, a: dict[str, Any], current: dict[str, Any] | None) -> str:
+    cur = (current or {}).get("item") or {}
+    what = f"{cur.get('name') or a.get('item_id')} ({'pasta' if cur.get('folder') else 'arquivo'})"
+    where = f"Biblioteca: {_clip(a.get('drive_id'), 60)}"
+    if op == "sp_mkdir":
+        return f"CRIAR pasta '{_clip(a.get('name'), 200)}'\n{where}  Dentro de: {_clip(a.get('parent_id'), 60) or 'raiz'}"
+    if op == "sp_rename":
+        return f"RENOMEAR {what}\npara: {_clip(a.get('name'), 200)}\n{where}"
+    if op in ("sp_move", "sp_copy"):
+        verb = "MOVER" if op == "sp_move" else "COPIAR"
+        return (f"{verb} {what}\npara a pasta {_clip(a.get('parent_id'), 60)}"
+                + (f" com o nome {_clip(a.get('name'), 200)}" if a.get("name") else "") + f"\n{where}\nFalha se já existir o nome.")
+    if op == "sp_delete":
+        return f"APAGAR {what}\n(vai para a lixeira, pode ser restaurado)\n{where}" + (
+            "\nATENÇÃO: é uma pasta; todo o conteúdo vai junto." if cur.get("folder") else "")
+    if op == "sp_share_link":
+        anon = str(a.get("scope") or "organization").lower() == "anonymous"
+        return (
+            f"CRIAR LINK de compartilhamento ({a.get('type') or 'view'}) para {what}\n"
+            + ("ATENÇÃO: link ANÔNIMO — qualquer pessoa com o link acessa, mesmo de fora da empresa."
+               if anon else "Alcance: somente pessoas da organização.")
+        )
+    if op in ("list_item_create", "list_item_update"):
+        fields = a.get("fields") or {}
+        lines = "\n".join(f"  {k}: {_clip(v, 200)}" for k, v in fields.items())
+        if op == "list_item_create":
+            return f"CRIAR item na lista {_clip(a.get('list_id'), 60)} (site {_clip(a.get('site_id'), 60)})\n{lines}"
+        before = (current or {}).get("item", {}).get("fields", {}) if isinstance((current or {}).get("item"), dict) else {}
+        diff = "\n".join(f"  {k}: {_clip(before.get(k), 120) or '—'} → {_clip(v, 200)}" for k, v in fields.items())
+        return f"ALTERAR item {_clip(a.get('item_id'), 30)} da lista {_clip(a.get('list_id'), 60)}\n{diff}"
+    if op == "xl_range_write":
+        return (
+            f"ESCREVER no Excel (aba {_clip(a.get('sheet'), 60)}, intervalo {_clip(a.get('range'), 40)})\n"
+            f"Arquivo: {_clip(a.get('item_id'), 60)}\nAtual:\n{_fmt_rows((current or {}).get('values'))}\n"
+            f"Novo:\n{_fmt_rows(a.get('values'))}"
+        )
+    return (f"ACRESCENTAR {len(a.get('values') or [])} linha(s) à tabela {_clip(a.get('table'), 60)} do Excel\n"
+            f"Arquivo: {_clip(a.get('item_id'), 60)}\n{_fmt_rows(a.get('values'))}")
 
 
 def approval_prompt(op: str, a: dict[str, Any], current: dict[str, Any] | None = None) -> str:
@@ -143,6 +224,8 @@ def approval_prompt(op: str, a: dict[str, Any], current: dict[str, Any] | None =
             f"Original: {_clip(orig.get('subject') or a.get('id'), 200)} (de {(orig.get('from') or {}).get('email') or '—'})\n"
             f"Para: {_list(a.get('to'))}\n\n{_clip(a.get('body'), 800) or '(sem comentário)'}"
         )
+    if op in _FILE_OPS:
+        return _file_prompt(op, a, current)
     if op == "teams_chat_send":
         chat = (current or {}).get("chat") or {}
         kind = {"oneOnOne": "chat 1:1", "group": "chat em grupo", "meeting": "chat de reunião"}.get(
@@ -219,7 +302,7 @@ def make_handler(gateway_url: str, instance_token: str, tool: str):
         if data.get("code") == "not_connected":
             data["error"] = "O usuário ainda não conectou o Microsoft 365 (Configurações → Microsoft 365)."
         elif data.get("code") == "pack_disabled":
-            data["error"] = "O administrador ainda não habilitou esta função do Microsoft 365 (Teams)."
+            data["error"] = "O administrador ainda não habilitou esta função do Microsoft 365 (Admin > Microsoft 365 > Recursos opcionais)."
         elif data.get("code") == "write_not_granted":
             data["error"] = "Sem permissão de escrita: o usuário precisa reconectar o Microsoft 365 (Configurações)."
         return data
@@ -237,6 +320,13 @@ def make_handler(gateway_url: str, instance_token: str, tool: str):
                 "cal_update": ("cal_get", {"id": body.get("id")}),
                 "cal_delete": ("cal_get", {"id": body.get("id")}),
                 "mail_forward": ("mail_read", {"id": body.get("id")}),
+                **{o: ("sp_item", {"drive_id": body.get("drive_id"), "item_id": body.get("item_id")})
+                   for o in ("sp_rename", "sp_move", "sp_copy", "sp_delete", "sp_share_link")},
+                "list_item_update": ("list_item_get", {
+                    "site_id": body.get("site_id"), "list_id": body.get("list_id"), "item_id": body.get("item_id")}),
+                "xl_range_write": ("xl_range_read", {
+                    "drive_id": body.get("drive_id"), "item_id": body.get("item_id"),
+                    "sheet": body.get("sheet"), "range": body.get("range")}),
                 "teams_chat_send": ("teams_chat_get", {"chat_id": body.get("chat_id")}),
                 "teams_channel_send": ("teams_channel_get", {
                     "team_id": body.get("team_id"), "channel_id": body.get("channel_id")}),
