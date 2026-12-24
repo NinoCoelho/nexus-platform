@@ -128,6 +128,26 @@ class GraphClient:
             raise GraphError("file above the size limit")
         return resp.content
 
+    async def upload_chunks(self, url: str, data: bytes, chunk: int) -> dict[str, Any]:
+        """PUT `data` to a Graph upload-session URL in chunks. The session URL is pre-signed on
+        another host: it is called WITHOUT the Authorization header (the token must not leak)."""
+        if not url.startswith("https://"):
+            raise GraphError("invalid upload session URL")
+        total, resp = len(data), None
+        for start in range(0, total, chunk):
+            part = data[start:start + chunk]
+            try:
+                resp = await self._http.put(
+                    url, content=part, follow_redirects=False,
+                    headers={"Content-Range": f"bytes {start}-{start + len(part) - 1}/{total}"},
+                )
+            except httpx.HTTPError as exc:
+                raise GraphError(f"upload unreachable: {type(exc).__name__}") from exc
+            if resp.status_code not in (200, 201, 202):
+                raise GraphError(f"upload HTTP {resp.status_code}", resp.status_code)
+        out = resp.json() if resp is not None and resp.content else {}
+        return out if isinstance(out, dict) else {}
+
     async def get_json(self, url: str) -> dict[str, Any]:
         resp = await self.request("GET", url)
         if resp.status_code != 200:

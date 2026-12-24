@@ -153,7 +153,7 @@ export default function M365AdminSection() {
                     setCfg({ ...cfg, packs: e.target.checked ? [...cfg.packs, p] : cfg.packs.filter((x) => x !== p) })
                   }
                 />{" "}
-                {p === "teams" ? t("org.m365.pack.teams") : p}
+                {p === "teams" ? t("org.m365.pack.teams") : p === "lists" ? t("org.m365.pack.lists") : p}
               </label>
             ))}
             <small className="muted">{t("org.m365.packsNote")}</small>

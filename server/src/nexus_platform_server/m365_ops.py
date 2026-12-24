@@ -198,6 +198,12 @@ async def cal_get(graph: GraphClient, a: dict[str, Any]) -> dict[str, Any]:
 # --- SharePoint / OneDrive ---------------------------------------------------------
 
 
+def _drive_path(a: dict[str, Any]) -> str:
+    """`drive_id` = a drive id, or "me" for the user's personal OneDrive."""
+    raw = str(a.get("drive_id") or "").strip()
+    return "/me/drive" if raw.lower() == "me" else f"/drives/{_id(raw, 'drive_id')}"
+
+
 def _item(it: dict[str, Any]) -> dict[str, Any]:
     ref = it.get("parentReference") or {}
     return {
@@ -228,9 +234,8 @@ async def sp_search(graph: GraphClient, a: dict[str, Any]) -> dict[str, Any]:
 async def sp_list(graph: GraphClient, a: dict[str, Any]) -> dict[str, Any]:
     top = _limit(a.get("limit"), 50, 200)
     if a.get("drive_id"):
-        drive = _id(a["drive_id"], "drive_id")
         where = f"/items/{_id(a['item_id'], 'item_id')}" if a.get("item_id") else "/root"
-        data = await _get(graph, f"/drives/{drive}{where}/children?$top={top}")
+        data = await _get(graph, f"{_drive_path(a)}{where}/children?$top={top}")
         return {"items": [_item(i) for i in data.get("value", [])]}
     if a.get("site_id"):
         data = await _get(graph, f"/sites/{_id(a['site_id'], 'site_id')}/drives?$select=id,name,webUrl")
@@ -245,8 +250,8 @@ async def sp_list(graph: GraphClient, a: dict[str, Any]) -> dict[str, Any]:
 
 
 async def sp_read(graph: GraphClient, a: dict[str, Any], max_bytes: int) -> dict[str, Any]:
-    drive, item = _id(a.get("drive_id"), "drive_id"), _id(a.get("item_id"), "item_id")
-    meta = await _get(graph, f"/drives/{drive}/items/{item}?$select=id,name,size,webUrl,file,folder")
+    drive, item = _drive_path(a), _id(a.get("item_id"), "item_id")
+    meta = await _get(graph, f"{drive}/items/{item}?$select=id,name,size,webUrl,file,folder")
     name = str(meta.get("name") or "")
     if "folder" in meta:
         raise OpError("that item is a folder; use sp_list")
@@ -255,7 +260,7 @@ async def sp_read(graph: GraphClient, a: dict[str, Any], max_bytes: int) -> dict
     if int(meta.get("size") or 0) > max_bytes:
         raise OpError("file above the size limit", 413)
     try:
-        data = await graph.download(f"/drives/{drive}/items/{item}/content", max_bytes)
+        data = await graph.download(f"{drive}/items/{item}/content", max_bytes)
         text = extract_markdown(name, data)
     except GraphError as exc:
         _check(exc.status or 502)
@@ -551,14 +556,18 @@ async def sp_upload(graph: GraphClient, a: dict[str, Any]) -> dict[str, Any]:
     if not name or name in (".", "..") or _BAD_NAME.search(name) or len(name) > 200:
         raise OpError("name must be a plain file name (no / \\ : * ? \" < > |)")
     content = str(a.get("content") or "").encode("utf-8")
-    if len(content) > MAX_UPLOAD_BYTES:
-        raise OpError("content above the 4 MB upload limit", 413)
-    drive = _id(a.get("drive_id"), "drive_id")
+    drive = _drive_path(a)
     parent = f"/items/{_id(a['parent_id'], 'parent_id')}" if a.get("parent_id") else "/root"
     behavior = "replace" if a.get("overwrite") else "fail"  # never overwrite unless asked
+    if len(content) > MAX_UPLOAD_BYTES:
+        from .m365_ops_files import MAX_LARGE_UPLOAD_BYTES, upload_session
+
+        if len(content) > MAX_LARGE_UPLOAD_BYTES:
+            raise OpError("content above the 25 MB upload limit", 413)
+        return await upload_session(graph, drive, parent, name, content, behavior)
     resp = await graph.request(
         "PUT",
-        f"/drives/{drive}{parent}:/{quote(name, safe='')}:/content?@microsoft.graph.conflictBehavior={behavior}",
+        f"{drive}{parent}:/{quote(name, safe='')}:/content?@microsoft.graph.conflictBehavior={behavior}",
         content=content, headers={"Content-Type": "application/octet-stream"},
     )
     if resp.status_code == 409:
@@ -574,3 +583,12 @@ WRITE_OPS: dict[str, Callable[..., Awaitable[dict[str, Any]]]] = {
     "sp_upload": sp_upload, "mail_forward": mail_forward,
     "teams_chat_send": teams_chat_send, "teams_channel_send": teams_channel_send,
 }
+
+
+# optional modules register their ops here (imported last: they use the helpers above)
+from . import m365_ops_files as _files  # noqa: E402
+
+READ_OPS.update(_files.READ_OPS)
+WRITE_OPS.update(_files.WRITE_OPS)
+WRITE_SCOPES.update(_files.WRITE_SCOPES)
+OP_PACKS.update(_files.OP_PACKS)

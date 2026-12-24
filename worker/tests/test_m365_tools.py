@@ -73,6 +73,8 @@ def test_every_non_read_op_needs_approval() -> None:
     assert m365_tools.APPROVAL_OPS == {
         "mail_draft", "mail_send", "mail_forward", "cal_create", "cal_update", "cal_delete",
         "sp_upload", "teams_chat_send", "teams_channel_send",
+        "sp_mkdir", "sp_rename", "sp_move", "sp_copy", "sp_delete", "sp_share_link",
+        "list_item_create", "list_item_update", "xl_range_write", "xl_table_add",
     }
     assert m365_tools.APPROVAL_OPS | m365_tools.READ_ONLY_OPS == ops
     assert not m365_tools.APPROVAL_OPS & m365_tools.READ_ONLY_OPS
@@ -226,3 +228,59 @@ async def test_write_not_granted_is_actionable(monkeypatch) -> None:
     run = m365_tools.make_handler("http://gw", "t", "m365_sharepoint")
     out = json.loads(await run({"action": "upload", "drive_id": "D", "name": "a.md", "content": "c"}))
     assert "reconectar" in out["error"]
+
+
+@pytest.mark.asyncio
+async def test_file_writes_show_the_target_and_never_run_when_declined(monkeypatch) -> None:
+    item = {"ok": True, "item": {"name": "Contrato.docx", "folder": False}}
+    calls = _gateway(monkeypatch, {"sp_item": item})
+    prompts = _approver(monkeypatch, None)
+    run = m365_tools.make_handler("http://gw", "t", "m365_sharepoint")
+    base = {"drive_id": "D1", "item_id": "I1"}
+    for action, extra, expect in (
+        ("delete", {}, "lixeira"), ("rename", {"name": "novo.docx"}, "novo.docx"),
+        ("move", {"parent_id": "P9"}, "P9"), ("copy", {"parent_id": "P9"}, "COPIAR"),
+    ):
+        prompts.clear()
+        assert json.loads(await run({"action": action, **base, **extra}))["ok"]
+        assert "Contrato.docx" in prompts[0] and expect in prompts[0], action
+    assert [c[0] for c in calls][:2] == ["sp_item", "sp_delete"]
+    # public links are loudly flagged, internal ones say who can open
+    prompts.clear()
+    await run({"action": "share_link", **base, "scope": "anonymous"})
+    assert "ANÔNIMO" in prompts[0]
+    await run({"action": "share_link", **base})
+    assert "somente pessoas da organização" in prompts[1]
+    # declined: only the read lookup happened, never the write
+    calls.clear()
+    _approver(monkeypatch, "not executed: the user declined")
+    out = json.loads(await run({"action": "delete", **base}))
+    assert out["executed"] is False and [c[0] for c in calls] == ["sp_item"]
+    # mkdir (no lookup) is gated too
+    calls.clear()
+    out = json.loads(await run({"action": "mkdir", "drive_id": "D1", "name": "Nova"}))
+    assert out["executed"] is False and calls == []
+
+
+@pytest.mark.asyncio
+async def test_list_update_and_excel_write_show_before_and_after(monkeypatch) -> None:
+    calls = _gateway(monkeypatch, {
+        "list_item_get": {"ok": True, "item": {"fields": {"Status": "Open"}}},
+        "xl_range_read": {"ok": True, "values": [["a", 1], ["b", 2]]},
+    })
+    prompts = _approver(monkeypatch, None)
+    sp = m365_tools.make_handler("http://gw", "t", "m365_sharepoint")
+    await sp({"action": "item_update", "site_id": "S", "list_id": "L", "item_id": "7", "fields": {"Status": "Done"}})
+    assert "Open → Done" in prompts[0]
+    xl = m365_tools.make_handler("http://gw", "t", "m365_excel")
+    await xl({"action": "write", "drive_id": "D", "item_id": "X", "sheet": "Plan1", "range": "A1:B2",
+              "values": [["x", 9], ["y", 8]]})
+    assert "Atual:" in prompts[1] and "a | 1" in prompts[1] and "Novo:" in prompts[1] and "x | 9" in prompts[1]
+    assert [c[0] for c in calls] == ["list_item_get", "list_item_update", "xl_range_read", "xl_range_write"]
+    await xl({"action": "add_rows", "drive_id": "D", "item_id": "X", "table": "Vendas", "values": [["n", 1]]})
+    assert "Vendas" in prompts[2] and calls[-1][0] == "xl_table_add"
+
+
+def test_excel_tool_registered_and_pack_error_is_actionable() -> None:
+    assert "m365_excel" in m365_tools.ACTIONS and "m365_excel" in m365_tools.DESCRIPTIONS
+    assert set(m365_tools.PROPS["m365_excel"]) >= {"drive_id", "item_id", "sheet", "range", "table", "values"}
