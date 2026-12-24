@@ -26,7 +26,7 @@ from .capabilities import flag_allowed
 from .errors import ApiProblem
 from .graph import GraphClient, GraphError
 from .m365 import M365Error
-from .m365_ops import READ_OPS, WRITE_OPS, WRITE_SCOPES, OpError, sp_read
+from .m365_ops import OP_PACKS, READ_OPS, WRITE_OPS, WRITE_SCOPES, OpError, mail_attachment, sp_read
 from .routes_identity import _apply
 
 router = APIRouter()
@@ -40,6 +40,7 @@ class M365Payload(BaseModel):
     client_secret_credential: str | None = Field(default=None, max_length=80)
     redirect_uri: str | None = Field(default=None, max_length=400)
     allow_write: bool | None = None
+    packs: list[str] | None = None
     max_attachment_mb: int | None = Field(default=None, ge=1, le=100)
     client_secret: str | None = Field(default=None, max_length=4000)  # write-only
 
@@ -149,6 +150,8 @@ def _view(request: Request) -> dict[str, Any]:
         "redirect_uri": cfg.redirect_uri,
         "redirect_uri_effective": ent.m365.redirect_uri(cfg, str(request.base_url)),
         "allow_write": cfg.allow_write,
+        "packs": list(cfg.active_packs),
+        "available_packs": sorted(cfg.PACKS),
         "max_attachment_mb": cfg.max_attachment_mb,
         "scopes": list(cfg.scopes),
     }
@@ -261,6 +264,10 @@ async def internal_m365(op: str, request: Request) -> JSONResponse:
     cfg = ent.m365_config()
     if not cfg.ready:
         return JSONResponse({"ok": False, "error": "Microsoft 365 connector is off"}, status_code=404)
+    if OP_PACKS.get(op) and OP_PACKS[op] not in cfg.active_packs:
+        return JSONResponse(
+            {"ok": False, "error": f"the '{OP_PACKS[op]}' feature is not enabled by the admin",
+             "code": "pack_disabled"}, status_code=403)
     if op in WRITE_OPS:
         # Defense in depth: the worker already asked the human; the gateway still requires the
         # admin switch and that THIS user consented to the write scope (else: reconnect).
@@ -283,6 +290,8 @@ async def internal_m365(op: str, request: Request) -> JSONResponse:
             graph = ent.m365.graph_for(http, handle.user_id)
             if op == "sp_read":
                 result = await sp_read(graph, args, cfg.max_attachment_mb * 1_048_576)
+            elif op == "mail_attachment":
+                result = await mail_attachment(graph, args, cfg.max_attachment_mb * 1_048_576)
             elif op in WRITE_OPS:
                 result = await WRITE_OPS[op](graph, args)
                 log.info("m365: write %s by user %s", op, handle.user_id)  # audit trail, no content

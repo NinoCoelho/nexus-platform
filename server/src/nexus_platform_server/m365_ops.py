@@ -86,11 +86,27 @@ def _addr(entry: Any) -> dict[str, str]:
 # --- mail ----------------------------------------------------------------------
 
 
+_WELL_KNOWN_FOLDERS = {
+    "inbox": "inbox", "sent": "sentitems", "sentitems": "sentitems", "drafts": "drafts",
+    "trash": "deleteditems", "deleted": "deleteditems", "deleteditems": "deleteditems",
+    "archive": "archive", "junk": "junkemail", "junkemail": "junkemail", "spam": "junkemail",
+    "outbox": "outbox",
+}
+
+
+def _folder_messages_path(folder: Any) -> str:
+    """`folder` = well-known name (inbox, sent, drafts, trash, archive, junk, outbox) or the id
+    of any folder returned by `mail_folders`. Empty = every folder."""
+    raw = str(folder or "").strip()
+    if not raw:
+        return "/me/messages"
+    well_known = _WELL_KNOWN_FOLDERS.get(raw.lower())
+    return f"/me/mailFolders/{well_known or _id(raw, 'folder')}/messages"
+
+
 async def mail_search(graph: GraphClient, a: dict[str, Any]) -> dict[str, Any]:
     top = _limit(a.get("limit"), 10, 25)
-    folder = str(a.get("folder") or "").strip().lower()
-    base = {"inbox": "/me/mailFolders/inbox/messages", "sent": "/me/mailFolders/sentitems/messages",
-            "drafts": "/me/mailFolders/drafts/messages"}.get(folder, "/me/messages")
+    base = _folder_messages_path(a.get("folder"))
     q = f"$select={_MAIL_SELECT}&$top={top}"
     query = str(a.get("query") or "").strip()
     headers = None
@@ -250,8 +266,127 @@ async def sp_read(graph: GraphClient, a: dict[str, Any], max_bytes: int) -> dict
     return {"name": name, "content": content, "truncated": truncated, "link": meta.get("webUrl")}
 
 
+def _folder(f: dict[str, Any], parent: str | None = None) -> dict[str, Any]:
+    return {"id": f.get("id"), "name": f.get("displayName"), "parent": parent,
+            "total": f.get("totalItemCount"), "unread": f.get("unreadItemCount"),
+            "has_children": (f.get("childFolderCount") or 0) > 0}
+
+
+async def mail_folders(graph: GraphClient, a: dict[str, Any]) -> dict[str, Any]:
+    """The mailbox folder tree (top level + one level of children) with counts."""
+    sel = "$select=id,displayName,totalItemCount,unreadItemCount,childFolderCount&$top=100"
+    top = (await _get(graph, f"/me/mailFolders?{sel}")).get("value", [])
+    out = [_folder(f) for f in top]
+    for f in top[:25]:  # bounded fan-out
+        if (f.get("childFolderCount") or 0) > 0:
+            kids = await _get(graph, f"/me/mailFolders/{_id(f.get('id'), 'id')}/childFolders?{sel}")
+            out += [_folder(k, f.get("displayName")) for k in kids.get("value", [])]
+    return {"folders": out}
+
+
+async def mail_attachment(graph: GraphClient, a: dict[str, Any], max_bytes: int) -> dict[str, Any]:
+    mid, aid = _id(a.get("id"), "id"), _id(a.get("attachment_id"), "attachment_id")
+    meta = await _get(graph, f"/me/messages/{mid}/attachments/{aid}?$select=id,name,size,contentType")
+    name = str(meta.get("name") or "")
+    if "fileAttachment" not in str(meta.get("@odata.type") or "fileAttachment"):
+        raise OpError("only file attachments can be read")
+    if not name.lower().endswith(SUPPORTED):
+        raise OpError(f"unsupported file type (supported: {', '.join(SUPPORTED)})")
+    if int(meta.get("size") or 0) > max_bytes:
+        raise OpError("attachment above the size limit", 413)
+    try:
+        data = await graph.download(f"/me/messages/{mid}/attachments/{aid}/$value", max_bytes)
+        text = extract_markdown(name, data)
+    except GraphError as exc:
+        _check(exc.status or 502)
+        raise OpError(str(exc), 502) from exc
+    except ExtractError as exc:
+        raise OpError(f"could not extract text: {exc}", 422) from exc
+    content, truncated = _text(text)
+    return {"name": name, "content": content, "truncated": truncated}
+
+
+# --- Teams (pack "teams") --------------------------------------------------------
+
+_TAG_RE = re.compile(r"<[^>]+>")
+_BR_RE = re.compile(r"(?i)<\s*(br|/p|/div|/li)\s*/?>")
+
+
+def _html_text(html: Any) -> str:
+    import html as _html
+
+    s = _BR_RE.sub("\n", str(html or ""))
+    return _html.unescape(_TAG_RE.sub("", s)).strip()
+
+
+def _teams_message(m: dict[str, Any]) -> dict[str, Any] | None:
+    if m.get("messageType") != "message" or m.get("deletedDateTime"):
+        return None  # system events / deleted messages
+    body = m.get("body") or {}
+    content = _html_text(body.get("content")) if body.get("contentType") == "html" else str(body.get("content") or "")
+    who = (m.get("from") or {}).get("user") or (m.get("from") or {}).get("application") or {}
+    text, truncated = _text(content, 4_000)
+    return {
+        "id": m.get("id"), "from": str(who.get("displayName") or ""), "created": m.get("createdDateTime"),
+        "text": text, "truncated": truncated, "link": m.get("webUrl"),
+        "attachments": [x.get("name") for x in m.get("attachments") or [] if x.get("name")][:10],
+    }
+
+
+def _members(c: dict[str, Any]) -> list[str]:
+    return [str(m.get("displayName") or m.get("email") or "") for m in c.get("members") or []]
+
+
+async def teams_chats(graph: GraphClient, a: dict[str, Any]) -> dict[str, Any]:
+    data = await _get(graph, f"/me/chats?$expand=members&$top={_limit(a.get('limit'), 20, 50)}")
+    return {"chats": [{"id": c.get("id"), "topic": c.get("topic"), "type": c.get("chatType"),
+                       "members": _members(c), "updated": c.get("lastUpdatedDateTime"),
+                       "link": c.get("webUrl")} for c in data.get("value", [])]}
+
+
+async def teams_chat_get(graph: GraphClient, a: dict[str, Any]) -> dict[str, Any]:
+    c = await _get(graph, f"/me/chats/{_id(a.get('chat_id'), 'chat_id')}?$expand=members")
+    return {"chat": {"id": c.get("id"), "topic": c.get("topic"), "type": c.get("chatType"),
+                     "members": _members(c)}}
+
+
+async def teams_chat_messages(graph: GraphClient, a: dict[str, Any]) -> dict[str, Any]:
+    cid = _id(a.get("chat_id"), "chat_id")
+    data = await _get(graph, f"/me/chats/{cid}/messages?$top={_limit(a.get('limit'), 20, 50)}")
+    return {"messages": [m for m in map(_teams_message, data.get("value", [])) if m]}
+
+
+async def teams_list(graph: GraphClient, a: dict[str, Any]) -> dict[str, Any]:
+    data = await _get(graph, "/me/joinedTeams?$select=id,displayName,description")
+    return {"teams": [{"team_id": t.get("id"), "name": t.get("displayName"),
+                       "description": _text(t.get("description"), 200)[0]} for t in data.get("value", [])]}
+
+
+async def teams_channels(graph: GraphClient, a: dict[str, Any]) -> dict[str, Any]:
+    data = await _get(graph, f"/teams/{_id(a.get('team_id'), 'team_id')}/channels?$select=id,displayName,membershipType")
+    return {"channels": [{"channel_id": c.get("id"), "name": c.get("displayName"),
+                          "type": c.get("membershipType")} for c in data.get("value", [])]}
+
+
+async def teams_channel_get(graph: GraphClient, a: dict[str, Any]) -> dict[str, Any]:
+    tid, cid = _id(a.get("team_id"), "team_id"), _id(a.get("channel_id"), "channel_id")
+    team = await _get(graph, f"/teams/{tid}?$select=id,displayName")
+    chan = await _get(graph, f"/teams/{tid}/channels/{cid}?$select=id,displayName")
+    return {"channel": {"team": team.get("displayName"), "name": chan.get("displayName")}}
+
+
+async def teams_channel_messages(graph: GraphClient, a: dict[str, Any]) -> dict[str, Any]:
+    tid, cid = _id(a.get("team_id"), "team_id"), _id(a.get("channel_id"), "channel_id")
+    data = await _get(graph, f"/teams/{tid}/channels/{cid}/messages?$top={_limit(a.get('limit'), 20, 50)}")
+    return {"messages": [m for m in map(_teams_message, data.get("value", [])) if m]}
+
+
 READ_OPS: dict[str, Callable[..., Awaitable[dict[str, Any]]]] = {
-    "mail_search": mail_search, "mail_read": mail_read,
+    "mail_search": mail_search, "mail_read": mail_read, "mail_folders": mail_folders,
+    "mail_attachment": mail_attachment,
+    "teams_chats": teams_chats, "teams_chat_get": teams_chat_get, "teams_chat_messages": teams_chat_messages,
+    "teams_list": teams_list, "teams_channels": teams_channels, "teams_channel_get": teams_channel_get,
+    "teams_channel_messages": teams_channel_messages,
     "cal_list": cal_list, "cal_get": cal_get,
     "sp_search": sp_search, "sp_list": sp_list, "sp_read": sp_read,
 }
@@ -263,7 +398,15 @@ WRITE_SCOPES = {
     "mail_draft": "Mail.ReadWrite", "mail_send": "Mail.Send",
     "cal_create": "Calendars.ReadWrite", "cal_update": "Calendars.ReadWrite",
     "cal_delete": "Calendars.ReadWrite", "sp_upload": "Files.ReadWrite.All",
+    "mail_forward": "Mail.Send",
+    "teams_chat_send": "ChatMessage.Send", "teams_channel_send": "ChannelMessage.Send",
 }
+# ops that belong to an optional admin-enabled pack (M365Config.PACKS); the route refuses them
+# (`pack_disabled`) while the pack is off. Ops not listed are always available.
+OP_PACKS = {op: "teams" for op in (
+    "teams_chats", "teams_chat_get", "teams_chat_messages", "teams_list", "teams_channels",
+    "teams_channel_get", "teams_channel_messages", "teams_chat_send", "teams_channel_send")}
+MAX_TEAMS_CHARS = 28_000
 MAX_RECIPIENTS = 50
 MAX_UPLOAD_BYTES = 4 * 1_048_576  # simple upload limit of Graph
 _EMAIL_RE = re.compile(r"^[^@\s<>,;\"']{1,64}@[A-Za-z0-9.-]{1,255}\.[A-Za-z]{2,}$")
@@ -328,6 +471,37 @@ async def mail_send(graph: GraphClient, a: dict[str, Any]) -> dict[str, Any]:
         raise OpError("to is required")
     await _send(graph, "POST", "/me/sendMail", {"message": msg, "saveToSentItems": True})
     return {"sent": True}
+
+
+async def mail_forward(graph: GraphClient, a: dict[str, Any]) -> dict[str, Any]:
+    to = _emails(a.get("to"), "to")
+    if not to:
+        raise OpError("to is required")
+    if len(to) > MAX_RECIPIENTS:
+        raise OpError(f"at most {MAX_RECIPIENTS} recipients")
+    await _send(graph, "POST", f"/me/messages/{_id(a.get('id'), 'id')}/forward",
+                {"toRecipients": _recips(to), "comment": str(a.get("body") or "")[:200_000]})
+    return {"sent": True, "forwarded_to": to}
+
+
+def _teams_body(a: dict[str, Any]) -> dict[str, Any]:
+    text = str(a.get("body") or "").strip()
+    if not text:
+        raise OpError("body is required")
+    if len(text) > MAX_TEAMS_CHARS:
+        raise OpError("message too large (28000 characters max)", 413)
+    return {"body": {"contentType": "text", "content": text}}
+
+
+async def teams_chat_send(graph: GraphClient, a: dict[str, Any]) -> dict[str, Any]:
+    m = await _send(graph, "POST", f"/chats/{_id(a.get('chat_id'), 'chat_id')}/messages", _teams_body(a))
+    return {"sent": True, "message_id": m.get("id"), "link": m.get("webUrl")}
+
+
+async def teams_channel_send(graph: GraphClient, a: dict[str, Any]) -> dict[str, Any]:
+    tid, cid = _id(a.get("team_id"), "team_id"), _id(a.get("channel_id"), "channel_id")
+    m = await _send(graph, "POST", f"/teams/{tid}/channels/{cid}/messages", _teams_body(a))
+    return {"sent": True, "message_id": m.get("id"), "link": m.get("webUrl")}
 
 
 def _event_body(a: dict[str, Any], *, creating: bool) -> dict[str, Any]:
@@ -397,5 +571,6 @@ async def sp_upload(graph: GraphClient, a: dict[str, Any]) -> dict[str, Any]:
 WRITE_OPS: dict[str, Callable[..., Awaitable[dict[str, Any]]]] = {
     "mail_draft": mail_draft, "mail_send": mail_send,
     "cal_create": cal_create, "cal_update": cal_update, "cal_delete": cal_delete,
-    "sp_upload": sp_upload,
+    "sp_upload": sp_upload, "mail_forward": mail_forward,
+    "teams_chat_send": teams_chat_send, "teams_channel_send": teams_channel_send,
 }

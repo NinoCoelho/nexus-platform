@@ -45,6 +45,10 @@ You can reuse the login app or create a dedicated one (**single tenant**).
 3. *API permissions* → Microsoft Graph → **Delegated**:
    - Read: `offline_access`, `User.Read`, `Mail.Read`, `Calendars.Read`, `Files.Read.All`, `Sites.Read.All`.
    - Write (only if you enable writing): `Mail.ReadWrite`, `Mail.Send`, `Calendars.ReadWrite`, `Files.ReadWrite.All`.
+   - **Pack `teams`** (optional, Admin → Microsoft 365 → Features): `Chat.Read`, `ChannelMessage.Read.All`,
+     `Team.ReadBasic.All`, `Channel.ReadBasic.All`; with writing also `ChatMessage.Send`, `ChannelMessage.Send`.
+     `ChannelMessage.Read.All` **requires tenant-admin consent**: grant it BEFORE enabling the pack, otherwise
+     every user's sign-in fails. Enabling a pack changes the requested scopes, so users must *Reconnect*.
 4. Grant admin consent (or let users consent, if your tenant allows it).
 
 ## 3. Enable it
@@ -57,21 +61,22 @@ You can reuse the login app or create a dedicated one (**single tenant**).
    If writing is enabled **after** a user connected, they must press *Reconnect* to grant the extra scopes.
 
 `platform.toml` equivalent: `[m365] enabled, tenant, client_id, client_secret_credential = "m365-client-secret",
-redirect_uri, allow_write, max_attachment_mb`.
+redirect_uri, allow_write, max_attachment_mb, packs = ["teams"]`.
 
 ## 4. What the agent can do
 
 | Tool | Read | Write (asks the user first) |
 |---|---|---|
-| `m365_mail` | `search` (text, folder, since, unread), `read` (text body ≤ 24k chars, attachment metadata) | `draft` (saved to Drafts, no approval, nothing sent), `send` (new or reply/reply-all; max 50 recipients) |
+| `m365_mail` | `search` (text, `folder` = inbox/sent/drafts/trash/archive/junk/outbox or any folder id, since, unread), `folders`, `read` (text body ≤ 24k chars, attachment metadata), `attachment` (pdf/docx/xlsx/pptx/txt/csv → text) | `draft` (saved to Drafts, nothing sent), `send` (new or reply/reply-all; max 50 recipients), `forward` |
+| `m365_teams` (pack `teams`) | `chats`, `messages`, `teams`, `channels`, `channel_messages` | `send_chat`, `send_channel` (plain text ≤ 28k chars) |
 | `m365_calendar` | `list` (start/end, timezone), `get` | `create` (attendees get invitations), `update`, `delete` (attendees notified) |
 | `m365_sharepoint` | `search`, `list` (sites → libraries → items), `read` (pdf/docx/xlsx/pptx/md/txt/csv → text) | `upload` (text ≤ 4 MB; never overwrites unless `overwrite`) |
 
-Approval: every write except `draft` shows a Yes/No card built from the exact arguments that will be
-sent (Bcc included; for update/delete the current event). No approval channel (e.g. an unattended
+Approval: **every** write (drafts included) shows a Yes/No card built from the exact arguments that will be
+sent (Bcc included; for update/delete the current event, for forward the original mail, for Teams the chat members or team + channel). No approval channel (e.g. an unattended
 run), "No" or a timeout means **not executed**. The gateway additionally requires the admin's
 `allow_write` and that the user consented to the matching scope (`write_disabled` /
-`write_not_granted`, HTTP 403). Honest limit: the approval itself is enforced in the worker's tool
+`write_not_granted`, HTTP 403) and, for pack ops, that the admin enabled the pack (`pack_disabled`). Honest limit: the approval itself is enforced in the worker's tool
 code; the gateway cannot prove a human clicked.
 
 ### Workflow triggers
@@ -93,8 +98,7 @@ disconnect/disable so a reconnect also restarts from "now"); mail uses a timesta
 (never early, up to one interval late); at most 25 mails per user per pass (the rest next pass). Needs the connector
 on, the user connected, an active account and BOTH `can_m365` and `can_workflows`. Events carry metadata only
 (never bodies or previews); subject/sender/title are third-party text, so workflows must treat them as data and
-fetch the body with `m365_mail read`. Unattended runs cannot send mail or change events (approval fails closed);
-`draft` works. A user's worker is woken only when there is an event to deliver.
+fetch the body with `m365_mail read`. Unattended runs cannot send, draft, forward, post to Teams or change events (approval fails closed). A user's worker is woken only when there is an event to deliver.
 
 ## 5. Errors
 
@@ -114,6 +118,8 @@ fetch the body with `m365_mail read`. Unattended runs cannot send mail or change
 - [ ] `mail_search` / `mail_read` / `cal_list` / `sp_search` / `sp_read` return real data.
 - [ ] Revoke the app for the user in Microsoft → next call answers `not_connected`.
 - [ ] Enable writing, reconnect; `draft`, then `send` to yourself with the card; decline once.
+- [ ] Folders: `folders` lists the tree; `search` with `folder=trash` and a custom folder id; `attachment` reads a PDF; `forward` shows the original in the card.
+- [ ] Teams: grant admin consent, enable the pack, reconnect; `chats`/`messages`/`channel_messages` return data; `send_chat` to yourself (card shows members), decline once; `pack_disabled` before enabling.
 - [ ] `cal_create` with an attendee sends an invite; `cal_delete` shows the event first.
 - [ ] `sp_upload` refuses an existing name; succeeds with `overwrite`.
 - [ ] Disable the user → token row gone; the worker gets 403.

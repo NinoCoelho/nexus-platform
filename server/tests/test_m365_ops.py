@@ -24,6 +24,7 @@ class FakeGraph:
         self.file_size = 20
         self.writes: list[tuple[str, str, bytes]] = []  # (method, path+query, body)
         self.existing_files = {"taken.md"}
+        self.att_name, self.att_size = "contract.txt", 24
 
     def handle(self, request: httpx.Request) -> httpx.Response | None:
         url = str(request.url)
@@ -34,7 +35,7 @@ class FakeGraph:
         path = unquote(urlparse(url).path)
         if request.method != "GET" and not path.endswith("/search/query"):
             self.writes.append((request.method, unquote(url.removeprefix(GRAPH)), request.content))
-            if path.endswith("/sendMail") or path.endswith("/reply") or path.endswith("/replyAll"):
+            if path.endswith(("/sendMail", "/reply", "/replyAll", "/forward")):
                 return httpx.Response(202)
             if request.method == "DELETE":
                 return httpx.Response(204)
@@ -51,6 +52,45 @@ class FakeGraph:
         if self.throttle_once:
             self.throttle_once = False
             return httpx.Response(429, headers={"Retry-After": "0"}, json={})
+        if path == "/v1.0/me/mailFolders":
+            return httpx.Response(200, json={"value": [
+                {"id": "F-INBOX", "displayName": "Inbox", "totalItemCount": 5, "unreadItemCount": 2, "childFolderCount": 1},
+                {"id": "F-SENT", "displayName": "Sent Items", "totalItemCount": 9, "unreadItemCount": 0, "childFolderCount": 0}]})
+        if path == "/v1.0/me/mailFolders/F-INBOX/childFolders":
+            return httpx.Response(200, json={"value": [{"id": "F-KID", "displayName": "Clientes", "totalItemCount": 3}]})
+        if path.endswith("/attachments/att1/$value"):
+            return httpx.Response(200, content=b"contract text: 12 months")
+        if path.endswith("/attachments/att1"):
+            return httpx.Response(200, json={"@odata.type": "#microsoft.graph.fileAttachment", "id": "att1",
+                                             "name": self.att_name, "size": self.att_size})
+        if path.startswith("/v1.0/me/mailFolders/") and path.endswith("/messages") and "/inbox/" not in path:
+            return httpx.Response(200, json={"value": [{
+                "id": "AAA=", "subject": "Hello", "from": {"emailAddress": {"name": "Bob", "address": "b@x.com"}},
+                "receivedDateTime": "2026-01-01T00:00:00Z", "bodyPreview": "p", "isRead": True,
+                "hasAttachments": False, "webLink": "https://o/1"}]})
+        if path == "/v1.0/me/chats":
+            return httpx.Response(200, json={"value": [{
+                "id": "C1", "topic": None, "chatType": "oneOnOne", "lastUpdatedDateTime": "2026-01-01T00:00:00Z",
+                "members": [{"displayName": "Ana"}, {"displayName": "Bob"}]}]})
+        if path == "/v1.0/me/chats/C1":
+            return httpx.Response(200, json={"id": "C1", "chatType": "group", "topic": "Projeto",
+                                             "members": [{"displayName": "Ana"}, {"email": "z@x.com"}]})
+        if path.endswith("/messages") and ("/chats/" in path or "/channels/" in path):
+            return httpx.Response(200, json={"value": [
+                {"id": "m1", "messageType": "message", "createdDateTime": "2026-01-01T10:00:00Z",
+                 "from": {"user": {"displayName": "Bob"}}, "webUrl": "https://t/m1",
+                 "body": {"contentType": "html", "content": "<p>oi &amp; tchau<br>linha2</p>"}, "attachments": []},
+                {"id": "m2", "messageType": "systemEventMessage", "body": {"contentType": "html", "content": "x"}},
+                {"id": "m3", "messageType": "message", "deletedDateTime": "2026-01-01T11:00:00Z",
+                 "body": {"contentType": "text", "content": "gone"}}]})
+        if path == "/v1.0/me/joinedTeams":
+            return httpx.Response(200, json={"value": [{"id": "T1", "displayName": "Vendas", "description": "d"}]})
+        if path == "/v1.0/teams/T1/channels":
+            return httpx.Response(200, json={"value": [{"id": "H1", "displayName": "Geral", "membershipType": "standard"}]})
+        if path == "/v1.0/teams/T1":
+            return httpx.Response(200, json={"id": "T1", "displayName": "Vendas"})
+        if path == "/v1.0/teams/T1/channels/H1":
+            return httpx.Response(200, json={"id": "H1", "displayName": "Geral"})
         if path.endswith("/me/mailFolders/inbox/messages") or path.endswith("/me/messages"):
             return httpx.Response(200, json={"value": [{
                 "id": "AAA=", "subject": "Hello", "from": {"emailAddress": {"name": "Bob", "address": "b@x.com"}},
@@ -90,11 +130,14 @@ ALL_SCOPES = ("offline_access https://graph.microsoft.com/Mail.ReadWrite Mail.Se
               "Calendars.ReadWrite Files.ReadWrite.All Mail.Read")
 
 
-async def _env(tmp_path: Path, *, allow_write: bool = False, grant: str | None = None):
+async def _env(tmp_path: Path, *, allow_write: bool = False, grant: str | None = None, packs: list[str] | None = None):
     app, idp, master = await _setup(tmp_path)
     if allow_write:
         async with client(app, master) as m:
             await m.put("/admin/m365", json={"allow_write": True})
+    if packs:
+        async with client(app, master) as m:
+            await m.put("/admin/m365", json={"packs": packs})
     idp.grant_scope = grant
     graph = FakeGraph()
     from enterprise_fakes import install_transport
@@ -303,3 +346,121 @@ async def test_sharepoint_upload_never_overwrites_by_default(tmp_path: Path) -> 
         big = await c.post("/internal/m365/sp_upload", headers=_w(),
                            json={"drive_id": "D1", "name": "big.md", "content": "x" * (4 * 1_048_576 + 1)})
         assert big.status_code == 413 and len(graph.writes) == n
+
+
+TEAMS_GRANT = ALL_SCOPES + " Chat.Read ChatMessage.Send ChannelMessage.Send"
+
+
+async def test_mail_folders_any_folder_attachment_and_forward(tmp_path: Path) -> None:
+    import json as _j
+
+    app, graph, _, _ = await _env(tmp_path, allow_write=True, grant=ALL_SCOPES)
+    async with client(app) as c:
+        r = await c.post("/internal/m365/mail_folders", headers=_w(), json={})
+        folders = r.json()["folders"]
+        assert [f["name"] for f in folders] == ["Inbox", "Sent Items", "Clientes"]
+        assert folders[2]["parent"] == "Inbox" and folders[0]["unread"] == 2
+        for folder, expect in (("trash", "/me/mailFolders/deleteditems/messages"),
+                               ("Archive", "/me/mailFolders/archive/messages"),
+                               ("F-KID", "/me/mailFolders/F-KID/messages"), ("", "/me/messages")):
+            r = await c.post("/internal/m365/mail_search", headers=_w(), json={"folder": folder})
+            assert r.status_code == 200 and unquote(urlparse(str(graph.seen[-1].url)).path) == "/v1.0" + expect
+        r = await c.post("/internal/m365/mail_search", headers=_w(), json={"folder": "../../x?y"})
+        assert r.status_code == 400  # a folder can never add path segments
+        r = await c.post("/internal/m365/mail_attachment", headers=_w(), json={"id": "AAA=", "attachment_id": "att1"})
+        assert r.json()["content"].startswith("contract text") and r.json()["name"] == "contract.txt"
+        graph.att_size = 50 * 1_048_576
+        r = await c.post("/internal/m365/mail_attachment", headers=_w(), json={"id": "AAA=", "attachment_id": "att1"})
+        assert r.status_code == 413
+        graph.att_size, graph.att_name = 24, "tool.exe"
+        r = await c.post("/internal/m365/mail_attachment", headers=_w(), json={"id": "AAA=", "attachment_id": "att1"})
+        assert r.status_code == 400 and "unsupported" in r.json()["error"]
+        n = len(graph.writes)
+        for bad in ({"id": "AAA="}, {"id": "AAA=", "to": ["nope"]}):
+            assert (await c.post("/internal/m365/mail_forward", headers=_w(), json=bad)).status_code == 400
+        assert len(graph.writes) == n
+        r = await c.post("/internal/m365/mail_forward", headers=_w(), json={"id": "AAA=", "to": ["z@x.com"], "body": "fyi"})
+        assert r.status_code == 200 and r.json()["forwarded_to"] == ["z@x.com"]
+        method, path, body = graph.writes[-1]
+        assert (method, path) == ("POST", "/me/messages/AAA=/forward")
+        assert _j.loads(body) == {"toRecipients": [{"emailAddress": {"address": "z@x.com"}}], "comment": "fyi"}
+
+
+async def test_teams_ops_blocked_until_admin_enables_the_pack(tmp_path: Path) -> None:
+    app, graph, master, _ = await _env(tmp_path, allow_write=True, grant=TEAMS_GRANT)
+    async with client(app) as c:
+        for op, body in (("teams_chats", {}), ("teams_chat_send", {"chat_id": "C1", "body": "x"})):
+            r = await c.post(f"/internal/m365/{op}", headers=_w(), json=body)
+            assert r.status_code == 403 and r.json()["code"] == "pack_disabled"
+        assert graph.writes == [] and not any("/chats" in str(q.url) for q in graph.seen)
+    async with client(app, master) as m:
+        view = (await m.put("/admin/m365", json={"packs": ["teams", "bogus"]})).json()
+        assert view["packs"] == ["teams"] and "ChannelMessage.Read.All" in view["scopes"]
+        assert "ChatMessage.Send" in view["scopes"] and "teams" in view["available_packs"]
+        view = (await m.put("/admin/m365", json={"packs": []})).json()
+        assert view["packs"] == [] and "Chat.Read" not in view["scopes"]
+
+
+async def test_teams_reads(tmp_path: Path) -> None:
+    app, graph, _, _ = await _env(tmp_path, grant=TEAMS_GRANT, packs=["teams"])
+    async with client(app) as c:
+        chats = (await c.post("/internal/m365/teams_chats", headers=_w(), json={})).json()["chats"]
+        assert chats[0]["members"] == ["Ana", "Bob"] and chats[0]["type"] == "oneOnOne"
+        chat = (await c.post("/internal/m365/teams_chat_get", headers=_w(), json={"chat_id": "C1"})).json()["chat"]
+        assert chat["members"] == ["Ana", "z@x.com"] and chat["topic"] == "Projeto"
+        msgs = (await c.post("/internal/m365/teams_chat_messages", headers=_w(), json={"chat_id": "C1"})).json()["messages"]
+        assert [m["id"] for m in msgs] == ["m1"]  # system + deleted messages skipped
+        assert msgs[0]["text"] == "oi & tchau\nlinha2" and msgs[0]["from"] == "Bob"
+        assert (await c.post("/internal/m365/teams_list", headers=_w(), json={})).json()["teams"][0]["name"] == "Vendas"
+        r = await c.post("/internal/m365/teams_channels", headers=_w(), json={"team_id": "T1"})
+        assert r.json()["channels"][0]["channel_id"] == "H1"
+        r = await c.post("/internal/m365/teams_channel_get", headers=_w(), json={"team_id": "T1", "channel_id": "H1"})
+        assert r.json()["channel"] == {"team": "Vendas", "name": "Geral"}
+        r = await c.post("/internal/m365/teams_channel_messages", headers=_w(), json={"team_id": "T1", "channel_id": "H1"})
+        assert r.json()["messages"][0]["id"] == "m1"
+        r = await c.post("/internal/m365/teams_chat_messages", headers=_w(), json={"chat_id": "C1/../../me"})
+        assert r.status_code == 200  # quoted into ONE segment, never traverses
+        assert not any("/me/chats/C1/../" in str(q.url) for q in graph.seen)
+        assert (await c.post("/internal/m365/teams_chat_messages", headers=_w(), json={})).status_code == 400
+
+
+async def test_teams_sends(tmp_path: Path) -> None:
+    import json as _j
+
+    app, graph, _, _ = await _env(tmp_path, allow_write=True, grant=TEAMS_GRANT, packs=["teams"])
+    async with client(app) as c:
+        r = await c.post("/internal/m365/teams_chat_send", headers=_w(), json={"chat_id": "C1", "body": " oi "})
+        assert r.status_code == 200 and r.json()["sent"] is True
+        method, path, body = graph.writes[-1]
+        assert (method, path) == ("POST", "/chats/C1/messages")
+        assert _j.loads(body) == {"body": {"contentType": "text", "content": "oi"}}  # always plain text
+        r = await c.post("/internal/m365/teams_channel_send", headers=_w(),
+                         json={"team_id": "T1", "channel_id": "H1", "body": "aviso"})
+        assert r.status_code == 200 and graph.writes[-1][1] == "/teams/T1/channels/H1/messages"
+        n = len(graph.writes)
+        for op, bad in (("teams_chat_send", {"chat_id": "C1"}), ("teams_chat_send", {"chat_id": "C1", "body": "x" * 28_001}),
+                        ("teams_chat_send", {"body": "x"}), ("teams_channel_send", {"team_id": "T1", "body": "x"})):
+            assert (await c.post(f"/internal/m365/{op}", headers=_w(), json=bad)).status_code in (400, 413)
+        assert len(graph.writes) == n
+
+
+async def test_teams_write_needs_scope_and_allow_write(tmp_path: Path) -> None:
+    app, graph, master, _ = await _env(tmp_path, grant=ALL_SCOPES, packs=["teams"])  # allow_write off
+    async with client(app) as c:
+        r = await c.post("/internal/m365/teams_chat_send", headers=_w(), json={"chat_id": "C1", "body": "x"})
+        assert r.status_code == 403 and r.json()["code"] == "write_disabled"
+    async with client(app, master) as m:
+        await m.put("/admin/m365", json={"allow_write": True})
+    async with client(app) as c:  # the user never consented to ChatMessage.Send -> reconnect
+        r = await c.post("/internal/m365/teams_chat_send", headers=_w(), json={"chat_id": "C1", "body": "x"})
+        assert r.status_code == 403 and r.json()["code"] == "write_not_granted" and graph.writes == []
+
+
+def test_every_write_op_has_a_scope_and_the_gate_set_matches() -> None:
+    """Keep in sync with worker/tests (APPROVAL_OPS): a write op nobody gated would be a hole."""
+    from nexus_platform_server.m365_ops import OP_PACKS, READ_OPS, WRITE_OPS, WRITE_SCOPES
+
+    assert set(WRITE_OPS) == set(WRITE_SCOPES) == {
+        "mail_draft", "mail_send", "mail_forward", "cal_create", "cal_update", "cal_delete",
+        "sp_upload", "teams_chat_send", "teams_channel_send"}
+    assert not set(READ_OPS) & set(WRITE_OPS) and set(OP_PACKS) <= set(READ_OPS) | set(WRITE_OPS)
