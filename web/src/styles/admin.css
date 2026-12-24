@@ -440,3 +440,9 @@
 .wizard-check.warn { border-left-color: #b26a00; }
 .wizard-check.fail { border-left-color: #c0392b; }
 .entra-wizard .link-btn { all: unset; cursor: pointer; text-decoration: underline; font-size: var(--text-sm); align-self: flex-start; }
+
+/* M365 wizard: optional features as a plain checkbox list (natural-size boxes, no overlap) */
+.pack-list { display: flex; flex-direction: column; gap: var(--space-2); }
+.pack-list > label { display: flex; align-items: flex-start; gap: var(--space-2); cursor: pointer; font-size: var(--text-sm); color: var(--text); }
+.pack-list > label > input[type="checkbox"] { width: 16px; height: 16px; flex: none; margin: 2px 0 0; }
+.pack-list > small { margin-left: 24px; }

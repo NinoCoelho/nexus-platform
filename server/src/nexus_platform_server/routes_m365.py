@@ -28,7 +28,7 @@ from .errors import ApiProblem
 from .graph import GraphClient, GraphError
 from .m365 import M365Error
 from .m365_ops import OP_PACKS, READ_OPS, WRITE_OPS, WRITE_SCOPES, OpError, mail_attachment, sp_read
-from .routes_identity import _apply
+from .routes_identity import _apply, _suggested_redirect
 
 router = APIRouter()
 log = logging.getLogger(__name__)
@@ -150,6 +150,7 @@ def _view(request: Request) -> dict[str, Any]:
         "secret_configured": ent.secret_configured(cfg.client_secret_credential),
         "redirect_uri": cfg.redirect_uri,
         "redirect_uri_effective": ent.m365.redirect_uri(cfg, str(request.base_url)),
+        "redirect_uri_suggested": _suggested_redirect(request),
         "allow_write": cfg.allow_write,
         "packs": list(cfg.active_packs),
         "available_packs": sorted(cfg.PACKS),
@@ -192,7 +193,55 @@ async def check_m365(request: Request) -> dict[str, Any]:
             steps.append({"id": "token", "ok": True, "detail": ""})
         except GraphError as exc:
             steps.append({"id": "token", "ok": False, "detail": str(exc)})
-    return {"ok": all(s["ok"] for s in steps), "steps": steps}
+    return {
+        "ok": all(s["ok"] for s in steps),
+        "steps": steps,
+        **_wizard_checks(request, ent, cfg, steps),
+    }
+
+
+def _wizard_checks(request: Request, ent: Any, cfg: Any, steps: list[dict[str, Any]]) -> dict[str, Any]:
+    """Setup-wizard view of the checks: ``status`` + a hint code the UI translates.
+    Never carries a secret, token or Microsoft response body (only codes and scope names)."""
+    by = {s["id"]: s for s in steps}
+
+    def chk(cid: str, status: str, hint: str = "", detail: str = "") -> dict[str, str]:
+        return {"id": cid, "status": status, "hint": hint, "detail": detail}
+
+    checks: list[dict[str, str]] = []
+    if not (cfg.tenant and cfg.client_id):
+        checks.append(chk("config", "fail", "config_missing"))
+    else:
+        checks.append(chk("config", "ok"))
+    if not by["secret"]["ok"]:
+        checks.append(chk("secret", "fail", "no_secret"))
+    elif "token" not in by:
+        checks.append(chk("secret", "skip", "config_first"))
+    elif by["token"]["ok"]:
+        checks.append(chk("secret", "ok"))
+    else:
+        checks.append(chk("secret", "fail", "token_refused", by["token"]["detail"]))
+    base = str(request.base_url)
+    redirect = ent.m365.redirect_uri(cfg, base)
+    local = re.match(r"^http://(localhost|127\.0\.0\.1)(:\d+)?/", redirect)
+    if redirect.startswith("http://") and not local:
+        checks.append(chk("redirect", "fail", "redirect_http", redirect))
+    else:
+        checks.append(chk("redirect", "ok", detail=redirect))
+    # Consent: compare what the config asks for with what the ADMIN's own connection received.
+    uid = _principal(request).user_id
+    row = ent.estore.m365_get_token(uid)
+    if not row:
+        checks.append(chk("consent", "skip", "not_connected"))
+    else:
+        have = {x.rsplit("/", 1)[-1].lower() for x in str(row["scopes"]).split()}
+        missing = [x for x in cfg.scopes if x.lower() not in have and x.lower() != "offline_access"]
+        if missing:
+            checks.append(chk("consent", "fail", "missing_consent", " ".join(missing)))
+        else:
+            checks.append(chk("consent", "ok"))
+    can_enable = all(c["status"] == "ok" for c in checks if c["id"] in ("config", "secret", "redirect"))
+    return {"checks": checks, "can_enable": can_enable, "redirect_uri": redirect}
 
 
 # --- worker (ephemeral instance token) -------------------------------------------

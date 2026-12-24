@@ -120,6 +120,16 @@ fetch the body with `m365_mail read`. Unattended runs cannot send, draft, forwar
 | 413 / 409 on `sp_read` / `sp_upload` | file above the limit / name already exists |
 | 429 from Graph | retried once (reads); then "try again shortly" |
 
+## 5b. Admin setup wizard
+
+Admin > Company > Microsoft 365 is a 5-step wizard, like Identity (Entra ID): register the
+app (copy the Redirect URI), credentials (tenant, client ID, secret), features (writing and
+packs), permissions (exact list to grant, then "Connect my account"), activate. Each step has
+real checks (`POST /admin/m365/check` returns `checks`: config, secret, redirect, consent).
+`consent` compares the scopes Microsoft granted to the ADMIN's own connection with what the
+configuration requests, so a missing grant (or a pack enabled after connecting) is named
+before users hit it. Enabling is blocked until config, secret and redirect are OK.
+
 ## 6. First-real-tenant checklist
 
 - [ ] Check configuration shows tenant, secret and token OK.

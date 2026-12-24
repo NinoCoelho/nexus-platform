@@ -180,3 +180,24 @@ async def test_disconnect_and_admin_check_and_write_scopes(tmp_path: Path) -> No
     async with client(app, user) as c:
         url = (await c.post("/m365/connect")).json()["url"]
     assert "Mail.Send" in parse_qs(urlparse(url).query)["scope"][0]
+
+
+async def test_admin_check_wizard_checks_and_consent(tmp_path: Path) -> None:
+    app, idp, master = await _setup(tmp_path)
+    async with client(app, master) as m:
+        r = (await m.post("/admin/m365/check")).json()
+        by = {c["id"]: c for c in r["checks"]}
+        assert by["config"]["status"] == "ok" and by["secret"]["status"] == "ok"
+        assert by["consent"] == {"id": "consent", "status": "skip", "hint": "not_connected", "detail": ""}
+        assert r["redirect_uri"].endswith("/m365/callback")
+        assert "client_secret" not in str(r).lower()
+    idp.grant_scope = " ".join(app.state.platform.enterprise.m365_config().scopes)
+    await _connect(app, master)
+    async with client(app, master) as m:
+        by = {c["id"]: c for c in (await m.post("/admin/m365/check")).json()["checks"]}
+        assert by["consent"]["status"] == "ok", by["consent"]
+        # a pack turned on AFTER the admin connected needs a new consent -> named scopes
+        await m.put("/admin/m365", json={"packs": ["teams"]})
+        by = {c["id"]: c for c in (await m.post("/admin/m365/check")).json()["checks"]}
+        assert by["consent"]["status"] == "fail" and by["consent"]["hint"] == "missing_consent"
+        assert "ChannelMessage.Read.All" in by["consent"]["detail"]
