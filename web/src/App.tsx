@@ -43,6 +43,7 @@ import { ApprovalBanner } from "./components/satellite/ApprovalBanner";
 import { OPEN_DASHBOARD_EVENT } from "./components/dashboards/PublishWidgetDialog";
 import { featureAllowed, type EngineConfig } from "./components/settings/common";
 import Calendar from "./screens/Calendar";
+import { stashVaultLink, takeVaultLink } from "./vaultLink";
 // Apps (panel, charts, tables) is heavy: only downloaded when the user opens the screen.
 const Apps = lazy(() => import("./screens/Apps"));
 const Dashboards = lazy(() => import("./screens/Dashboards"));
@@ -261,7 +262,21 @@ function Shell() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // Vault permalink (#/vault/<path>): stashed until there is a session.
   useEffect(() => {
+    if (!signedIn) return;
+    const open = () => {
+      stashVaultLink();
+      const path = takeVaultLink();
+      if (path) { setPendingVaultPath(path); setView("vault"); }
+    };
+    open();
+    window.addEventListener("hashchange", open);
+    return () => window.removeEventListener("hashchange", open);
+  }, [signedIn]);
+
+  useEffect(() => {
+    stashVaultLink();
     const url = new URL(window.location.href);
     // Return from the "Sign in with Microsoft" login: one-time code → session.
     // (the JWT never travels in the URL; the code is erased from it before the exchange)
