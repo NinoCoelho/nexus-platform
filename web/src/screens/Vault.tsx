@@ -23,6 +23,7 @@ import { insertAfterTable, type MdTable } from "../components/markdown/chartSpec
 import { PathDialog } from "../components/vault/FolderDialogs";
 import { previewKind } from "../components/vault/highlight";
 import "../components/vault/vault.css";
+import { vaultLinkFor } from "../vaultLink";
 import { RichMarkdown } from "../components/markdown/RichMarkdown";
 import VaultAppView from "../components/vault/VaultAppView";
 import { APP_KINDS, detectVaultKind } from "../components/vault/kind";
@@ -224,6 +225,17 @@ export default function Vault({
       setBody(typeof data.body === "string" ? data.body : null);
     } catch (e) {
       setError(errorMessage(e));
+    }
+  }
+
+  async function copyLink(path: string) {
+    const url = vaultLinkFor(window.location.origin, path);
+    const shared = /^Shared\/([^/]+)\//.exec(path)?.[1];
+    try {
+      await navigator.clipboard.writeText(url);
+      toast(shared ? t("vault.link.copiedShared", { name: shared }) : t("vault.link.copiedPrivate"), "success");
+    } catch {
+      setError(t("vault.link.manual", { url })); // no clipboard on plain-http origins
     }
   }
 
@@ -608,6 +620,7 @@ export default function Vault({
           <button className="link" onClick={() => setFolderDlg("new")}>{t("vault.tree.newFolder")}</button>
           {folderSel && (
             <>
+              <button className="link" onClick={() => void copyLink(`${folderSel}/`)}>{t("vault.toolbar.copyLink")}</button>
               <button className="link" onClick={() => setFolderDlg("rename")}>{t("vault.tree.renameFolder")}</button>
               <button className="link" onClick={() => setFolderDel(true)}>{t("vault.tree.deleteFolder")}</button>
             </>
@@ -634,6 +647,7 @@ export default function Vault({
                 <span className="vault-name">{selected.split("/").pop()}</span>
               </div>
               {!binary && kind !== "binary" && !editing && <Button size="compact" onClick={() => void startEdit()}>{t("vault.toolbar.edit")}</Button>}
+              {!editing && <Button variant="ghost" size="compact" onClick={() => void copyLink(selected)}>{t("vault.toolbar.copyLink")}</Button>}
               {!editing && <Button variant="ghost" size="compact" onClick={() => { setMovePath(selected); setMoving(true); }}>{t("vault.toolbar.move")}</Button>}
               {!editing && isMd && <Button variant="ghost" size="compact" onClick={() => setDispatchOpen(true)}>{t("vault.toolbar.sendToBot")}</Button>}
               {!editing && isMd && kbWritable && <Button variant="ghost" size="compact" onClick={() => setPublishOpen(true)}>{t("vault.toolbar.publishKb")}</Button>}
