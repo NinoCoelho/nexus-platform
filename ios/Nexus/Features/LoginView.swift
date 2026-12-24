@@ -143,7 +143,7 @@ struct LoginView: View {
                     } label: {
                         HStack(spacing: 8) {
                             Image(systemName: "person.badge.key")
-                            Text(entra.label.isEmpty ? L10n.tr("Entrar com Microsoft") : L10n.tr("Entrar com \(entra.label)"))
+                            Text(entra.label.isEmpty ? L10n.tr("Entrar com Microsoft") : entra.label)
                         }
                         .font(.body.weight(.semibold))
                         .frame(maxWidth: .infinity, minHeight: 50)
