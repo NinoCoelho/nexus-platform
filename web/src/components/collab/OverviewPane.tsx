@@ -9,6 +9,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { ArrowRightLeft, Check, ExternalLink, Eye } from "lucide-react";
 import { useT } from "../../i18n";
+import { ApiError } from "../../api";
 import { Button } from "../Button";
 import { Dialog } from "../ui";
 import { CardDialog } from "../kanban/CardDialog";
@@ -34,6 +35,7 @@ export default function OverviewPane({ me, guard, onOpenInVault, version }: Prop
   const [cards, setCards] = useState<CardHit[]>([]);
   const [events, setEvents] = useState<cal.CalendarEvent[]>([]);
   const [loaded, setLoaded] = useState(false);
+  const [failed, setFailed] = useState(false);
   const [allPending, setAllPending] = useState(false);
   const [allBoards, setAllBoards] = useState(false);
   const [detail, setDetail] = useState<PendingItem | null>(null);
@@ -44,12 +46,18 @@ export default function OverviewPane({ me, guard, onOpenInVault, version }: Prop
   const load = useCallback(() => guard(async () => {
     const from = new Date(Date.now() - 14 * 86400_000).toISOString();
     const to = new Date(Date.now() + 30 * 86400_000).toISOString();
-    const [b, c, e] = await Promise.all([
-      kanban.listBoards().catch(() => [] as BoardSummary[]),
-      me ? kanban.queryCards({ assignee: me, completed: false, limit: 100 }).catch(() => [] as CardHit[]) : Promise.resolve([] as CardHit[]),
-      me ? cal.pendingEventsFor(me, from, to).catch(() => [] as cal.CalendarEvent[]) : Promise.resolve([] as cal.CalendarEvent[]),
+    const res = await Promise.allSettled([
+      kanban.listBoards(),
+      me ? kanban.queryCards({ assignee: me, completed: false, limit: 100 }) : Promise.resolve([] as CardHit[]),
+      me ? cal.pendingEventsFor(me, from, to) : Promise.resolve([] as cal.CalendarEvent[]),
     ]);
-    setBoards(b); setCards(c); setEvents(e); setLoaded(true);
+    const [b, c, e] = res;
+    setBoards(b.status === "fulfilled" ? b.value : []);
+    setCards(c.status === "fulfilled" ? c.value : []);
+    setEvents(e.status === "fulfilled" ? e.value : []);
+    // 403 means the feature is off for this user: nothing to show, not a failure.
+    setFailed(res.some((r) => r.status === "rejected" && !(r.reason instanceof ApiError && r.reason.status === 403)));
+    setLoaded(true);
   }), [guard, me]);
   useEffect(() => { void load(); }, [load, version]);
 
@@ -86,17 +94,24 @@ export default function OverviewPane({ me, guard, onOpenInVault, version }: Prop
 
   return (
     <div className="co-stack">
-      <section aria-label={t("collab.overview.indicators")}>
+      {failed && (
+        <p className="co-error" role="alert">
+          {t("collab.overview.loadFailed")}{" "}
+          <Button variant="ghost" size="compact" onClick={() => void load()}>{t("collab.overview.retry")}</Button>
+        </p>
+      )}
+
+      {!failed && <section aria-label={t("collab.overview.indicators")}>
         <ul className="co-kpis">
           <Kpi label={t("collab.overview.kpi.pending")} value={kpis.pending} />
           <Kpi label={t("collab.overview.kpi.overdue")} value={kpis.overdue} tone={kpis.overdue ? "warn" : undefined} />
           <Kpi label={t("collab.overview.kpi.completed")} value={`${kpis.completedCards}/${kpis.totalCards}`} />
         </ul>
-      </section>
+      </section>}
 
       <section aria-label={t("collab.overview.pending")}>
         <h3 className="co-h3">{t("collab.overview.pending")}</h3>
-        {loaded && !pending.length && <p className="co-sub">{t("collab.overview.pendingEmpty")}</p>}
+        {loaded && !failed && !pending.length && <p className="co-sub">{t("collab.overview.pendingEmpty")}</p>}
         <ul className="co-feed">
           {shownPending.shown.map((it) => (
             <li key={it.key} className="co-feed-row">

@@ -11,7 +11,7 @@ import { api } from "../api";
 import { errorMessage, useT } from "../i18n";
 import { Tabs } from "../components/Tabs";
 import { Badge } from "../components/ui";
-import { unreadCount, type InboxItem } from "../components/collab/model";
+import type { InboxItem } from "../components/collab/model";
 import FoldersPane from "../components/collab/FoldersPane";
 import InboxPane, { type TabId } from "../components/collab/InboxPane";
 import SkillsPane from "../components/collab/SkillsPane";
@@ -26,6 +26,7 @@ export default function Collab({ onOpenInVault, onUnread, me = "" }: {
   const { t } = useT();
   const [tab, setTab] = useState<TabId>("inbox");
   const [inbox, setInbox] = useState<InboxItem[]>([]);
+  const [unread, setUnread] = useState(0);
   const [error, setError] = useState("");
 
   const guard = useCallback(async (fn: () => Promise<void>) => {
@@ -36,11 +37,11 @@ export default function Collab({ onOpenInVault, onUnread, me = "" }: {
   const loadInbox = useCallback(() => guard(async () => {
     const r = await api<{ items: InboxItem[]; unread: number }>("GET", "/api/inbox?limit=100");
     setInbox(r.items);
+    setUnread(r.unread);
     onUnread?.(r.unread);
   }), [guard, onUnread]);
   useEffect(() => { void loadInbox(); }, [loadInbox]);
 
-  const unread = unreadCount(inbox);
   return (
     <div className="co">
       <header className="co-top">
@@ -59,7 +60,7 @@ export default function Collab({ onOpenInVault, onUnread, me = "" }: {
         ]}
       >
         {tab === "inbox" && (
-          <InboxPane items={inbox} guard={guard} reload={loadInbox} goTab={setTab} onOpenInVault={onOpenInVault} me={me} />
+          <InboxPane items={inbox} unread={unread} guard={guard} reload={loadInbox} goTab={setTab} onOpenInVault={onOpenInVault} me={me} />
         )}
         {tab === "folders" && <FoldersPane guard={guard} onOpenInVault={onOpenInVault} me={me} />}
         {tab === "skills" && <SkillsPane guard={guard} />}

@@ -3587,6 +3587,7 @@
   "inbox_add": "(self, user_id: 'str', kind: 'str', title: 'str', body: 'str' = '', ref: 'dict[str, Any] | None' = None, actor_id: 'str' = '') -> 'int'",
   "inbox_list": "(self, user_id: 'str', *, unread_only: 'bool' = False, limit: 'int' = 50) -> 'list[dict[str, Any]]'",
   "inbox_mark_read": "(self, user_id: 'str', ids: 'list[int] | None' = None) -> 'int'",
+  "inbox_mark_request_read": "(self, request_id: 'str') -> 'int'",
   "inbox_unread_count": "(self, user_id: 'str') -> 'int'",
   "insert_offboard_audit": "(self, *, actor: 'str', target_user: 'str', action: 'str', recipient: 'str' = '', reason: 'str' = '', detail: 'dict[str, Any] | None' = None, op_id: 'str' = '') -> 'None'",
   "insert_pending_op": "(self, op_id: 'str', user_id: 'str', device_id: 'str', call_json: 'str', tool: 'str', mutable: 'bool', parked_at: 'str') -> 'None'",

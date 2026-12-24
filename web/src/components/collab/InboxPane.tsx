@@ -24,8 +24,10 @@ export type TabId = "inbox" | "folders" | "skills";
 
 const ACTIVITY_LIMIT = 10;
 
-export default function InboxPane({ items, guard, reload, goTab, onOpenInVault, me = "" }: {
-  items: InboxItem[]; guard: Guard; reload: () => Promise<void>;
+export default function InboxPane({ items, unread, guard, reload, goTab, onOpenInVault, me = "" }: {
+  items: InboxItem[];
+  /** Server total, the same number the menu and the tab show. */
+  unread: number; guard: Guard; reload: () => Promise<void>;
   goTab: (t: TabId) => void; onOpenInVault: (p: string) => void; me?: string;
 }) {
   const { t } = useT();
@@ -34,10 +36,13 @@ export default function InboxPane({ items, guard, reload, goTab, onOpenInVault, 
   const [showAll, setShowAll] = useState(false);
   const [detail, setDetail] = useState<InboxItem | null>(null);
 
+  // Newest id, not the length: the list stays at the page size once it is full.
+  const newest = items[0]?.id ?? 0;
+
   const loadPending = useCallback(() => guard(async () => {
     setPending(await api<Req[]>("GET", "/api/shared-access-requests?scope=incoming&status=pending"));
   }), [guard]);
-  useEffect(() => { void loadPending(); }, [loadPending, items.length]);
+  useEffect(() => { void loadPending(); }, [loadPending, newest]);
 
   const decide = (r: Req, approve: boolean) => guard(async () => {
     await api("POST", `/api/shared-access-requests/${r.id}/decide`, { approve, role: roles[r.id] ?? r.role });
@@ -56,7 +61,6 @@ export default function InboxPane({ items, guard, reload, goTab, onOpenInVault, 
 
   // Pending requests are the cards above; answered ones are history, not news.
   const feedAll = activityFeed(items);
-  const unread = feedAll.filter((i) => !i.read_at).length;
   const { shown: feed, hidden } = limitRows(feedAll, showAll ? feedAll.length : ACTIVITY_LIMIT);
   const openDetail = (it: InboxItem) => {
     setDetail(it);
@@ -93,14 +97,14 @@ export default function InboxPane({ items, guard, reload, goTab, onOpenInVault, 
         </section>
       )}
 
-      <OverviewPane me={me} guard={guard} onOpenInVault={onOpenInVault} version={items.length} />
+      <OverviewPane me={me} guard={guard} onOpenInVault={onOpenInVault} version={newest} />
 
       {feedAll.length === 0 && pending.length === 0 && (
         <Empty title={t("collab.inbox.emptyTitle")} text={t("collab.inbox.emptyText")}
           action={<Button size="compact" variant="secondary" onClick={() => goTab("folders")}>{t("collab.inbox.goFolders")}</Button>} />
       )}
 
-      {feed.length > 0 && (
+      {(feed.length > 0 || unread > 0) && (
         <section aria-label={t("collab.inbox.activity")}>
           <PaneIntro
             title={t("collab.inbox.activity")}

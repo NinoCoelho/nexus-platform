@@ -67,3 +67,14 @@ class InboxMixin(StoreBase):
                 )
             self._conn.commit()
             return cur.rowcount
+
+    def inbox_mark_request_read(self, request_id: str) -> int:
+        """A decided access request is no longer news to any of the managers who were asked."""
+        with self.write_lock:
+            cur = self._conn.execute(
+                "UPDATE inbox SET read_at=? WHERE kind='shared_access_request' AND read_at IS NULL"
+                " AND json_extract(ref_json, '$.request_id')=?",
+                (_now_iso(), request_id),
+            )
+            self._conn.commit()
+            return cur.rowcount

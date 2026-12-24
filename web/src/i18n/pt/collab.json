@@ -136,5 +136,7 @@
   "collab.overview.boardSummary": "{done}/{total} concluídos ({pct}%)",
   "collab.overview.boardOverdue": "{n} atrasados",
   "collab.overview.close": "Fechar",
-  "collab.inbox.kind.completion": "Conclusão"
+  "collab.inbox.kind.completion": "Conclusão",
+  "collab.overview.loadFailed": "Não foi possível carregar todas as suas pendências e quadros. O que aparece pode estar incompleto.",
+  "collab.overview.retry": "Tentar de novo"
 }
