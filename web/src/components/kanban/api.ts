@@ -125,7 +125,7 @@ export const kanban = {
   completeCard: (path: string, id: string) => call<Card>("POST", `/vault/kanban/cards/${e(id)}/complete?${q(path)}`),
   reopenCard: (path: string, id: string) => call<Card>("POST", `/vault/kanban/cards/${e(id)}/reopen?${q(path)}`),
   /** Cross-board search; the overview uses it with `assignee` + `completed:false`. */
-  queryCards: (f: { assignee?: string; completed?: boolean; limit?: number }) =>
+  queryCards: (f: { assignee?: string; completed?: boolean; completed_after?: string; limit?: number }) =>
     call<{ hits: CardHit[] }>("POST", "/vault/kanban/query", f).then((r) => r.hits ?? []),
   addComment: (path: string, id: string, text: string) =>
     call<CardComment>("POST", `/vault/kanban/cards/${e(id)}/comments?${q(path)}`, { text }),

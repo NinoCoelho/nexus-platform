@@ -330,3 +330,38 @@ export function dueReminders(
   }
   return { all, fresh, seen: { day: today, at } };
 }
+
+// --- team view ---------------------------------------------------------------------
+
+export type TeamCard = { path: string; id: string; title: string; board: string; due: string | null; late: boolean };
+/** ``who`` is the assignee as written on the card; "" = nobody. */
+export type TeamRow = { who: string; open: TeamCard[]; done: TeamCard[]; overdue: number };
+
+type TeamHit = CardHitLike & { assignees?: string[]; completed_by?: string | null };
+
+/** Open cards count for every assignee; a finished one for whoever finished it. */
+export function teamRows(open: TeamHit[], done: TeamHit[], today: string): TeamRow[] {
+  const rows = new Map<string, TeamRow>();
+  const row = (who: string) => {
+    const k = who.toLowerCase();
+    let r = rows.get(k);
+    if (!r) rows.set(k, (r = { who, open: [], done: [], overdue: 0 }));
+    return r;
+  };
+  const card = (c: TeamHit, late: boolean): TeamCard =>
+    ({ path: c.path, id: c.card_id, title: c.title, board: c.board_title, due: dayOf(c.due), late });
+  for (const c of open) {
+    const late = isOverdue(dayOf(c.due), today);
+    for (const who of c.assignees?.length ? c.assignees : [""]) {
+      const r = row(who);
+      r.open.push(card(c, late));
+      if (late) r.overdue += 1;
+    }
+  }
+  for (const c of done) {
+    const by = c.completed_by ? [c.completed_by] : c.assignees?.length ? c.assignees : [""];
+    for (const who of by) row(who).done.push(card(c, false));
+  }
+  return [...rows.values()].sort((a, b) =>
+    Number(!a.who) - Number(!b.who) || b.overdue - a.overdue || b.open.length - a.open.length || a.who.localeCompare(b.who));
+}

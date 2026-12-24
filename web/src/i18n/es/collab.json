@@ -166,5 +166,19 @@
   "collab.news.many": "{n} avisos nuevos",
   "collab.news.due": "{n} elementos por vencer",
   "collab.news.overdue": "Atrasado",
-  "collab.news.dueToday": "Vence hoy"
+  "collab.news.dueToday": "Vence hoy",
+  "collab.tab.team": "Equipo",
+  "collab.team.title": "Trabajo del equipo",
+  "collab.team.hint": "Tarjetas de los tableros que ves. Terminadas = últimos 7 días.",
+  "collab.team.partial": "Solo se contaron las primeras {n} tarjetas; las cifras son parciales.",
+  "collab.team.emptyTitle": "Aún no hay tarjetas",
+  "collab.team.emptyText": "Las tarjetas abiertas o recién terminadas aparecen aquí.",
+  "collab.team.unassigned": "Sin responsable",
+  "collab.team.open": "{n} abiertas",
+  "collab.team.overdue": "{n} atrasadas",
+  "collab.team.done": "{n} terminadas",
+  "collab.team.openTitle": "Abiertas",
+  "collab.team.doneTitle": "Terminadas",
+  "collab.team.runs": "Ejecuciones automáticas",
+  "collab.team.runsHint": "Lo que tus bots ejecutaron solos."
 }

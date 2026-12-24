@@ -14,6 +14,7 @@ import { Badge } from "../components/ui";
 import type { InboxItem } from "../components/collab/model";
 import FoldersPane from "../components/collab/FoldersPane";
 import InboxPane, { type TabId } from "../components/collab/InboxPane";
+import TeamPane from "../components/collab/TeamPane";
 import SkillsPane from "../components/collab/SkillsPane";
 import "../styles/collab.css";
 
@@ -58,6 +59,7 @@ export default function Collab({ onOpenInVault, onUnread, me = "", tick = 0 }: {
         label={t("collab.title")}
         tabs={[
           { id: "inbox", label: t("collab.tab.inbox"), badge: unread > 0 ? <Badge tone="accent">{unread}</Badge> : undefined },
+          { id: "team", label: t("collab.tab.team") },
           { id: "folders", label: t("collab.tab.folders") },
           { id: "skills", label: t("collab.tab.skills") },
         ]}
@@ -67,6 +69,7 @@ export default function Collab({ onOpenInVault, onUnread, me = "", tick = 0 }: {
             openFolder={(id) => { setFolderId(id); setTab("folders"); }} onOpenInVault={onOpenInVault} me={me} />
         )}
         {tab === "folders" && <FoldersPane initialId={folderId} guard={guard} onOpenInVault={onOpenInVault} me={me} />}
+        {tab === "team" && <TeamPane guard={guard} />}
         {tab === "skills" && <SkillsPane guard={guard} />}
       </Tabs>
     </div>

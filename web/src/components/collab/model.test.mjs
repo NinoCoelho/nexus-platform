@@ -9,7 +9,7 @@ import {
   roleRank, canWrite, canManage, inboxKindKey, inboxTarget, unreadCount, pendingAccess,
   subjectLabel, validFolderName, sharedPath, granteeName, initials, relativeTime, shareableSkills,
   sharedWithSummary, pendingFirst,
-  pendingItems, isOverdue, limitRows, boardRows, overviewKpis, dayOf, groupByDay, activityQuery, auditKey, freshItems, dueReminders,
+  pendingItems, isOverdue, limitRows, boardRows, overviewKpis, dayOf, groupByDay, activityQuery, auditKey, freshItems, dueReminders, teamRows,
 } from "./model.ts";
 
 test("role ranks and capabilities", () => {
@@ -201,4 +201,13 @@ test("a due item is announced once a day", () => {
   assert.equal(again.fresh.length, 0);
   assert.equal(again.all[0].at, 100);
   assert.equal(dueReminders(rows, "2026-12-25", first.seen, 300).fresh.length, 2);
+});
+
+test("team rows: load per assignee, done by who finished, unassigned last", () => {
+  const c = (card_id, extra) => ({ path: "p", board_title: "B", lane_id: "l", card_id, title: card_id, ...extra });
+  const rows = teamRows(
+    [c("1", { assignees: ["ana@x.com", "bia@x.com"], due: "2026-12-01" }), c("2", { assignees: [] }), c("3", { assignees: ["Ana@x.com"] })],
+    [c("4", { assignees: ["ana@x.com"], completed_by: "bia@x.com" })], "2026-12-24");
+  assert.deepEqual(rows.map((r) => [r.who, r.open.length, r.overdue, r.done.length]),
+    [["ana@x.com", 2, 1, 0], ["bia@x.com", 1, 1, 1], ["", 1, 0, 0]]);
 });
