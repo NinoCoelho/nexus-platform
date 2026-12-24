@@ -9,8 +9,6 @@ import XCTest
 final class StoreTests: XCTestCase {
     override func setUp() {
         Keychain.service = "br.com.opex.nexus-platform.tests"
-        Keychain.delete(account: "session-token")
-        Keychain.delete(account: "session-password")
     }
 
     private func isolatedDefaults() -> UserDefaults {
@@ -48,8 +46,9 @@ final class StoreTests: XCTestCase {
         try await store.signIn(server: "https://nexus.test/qualquer", email: " a@b.c ", password: "pw", remember: false)
 
         XCTAssertEqual(store.currentToken, "jwt-123")
-        XCTAssertEqual(Keychain.getString(account: "session-token"), "jwt-123")
-        XCTAssertNil(Keychain.getString(account: "session-password"))
+        let id = try XCTUnwrap(store.profile?.id)
+        XCTAssertEqual(Keychain.getString(account: ServerStore.account(.token, id)), "jwt-123")
+        XCTAssertNil(Keychain.getString(account: ServerStore.account(.password, id)))
         XCTAssertEqual(store.profile?.serverURL.absoluteString, "https://nexus.test")
         XCTAssertNotNil(store.client)
         // The token does not go to UserDefaults.
@@ -63,7 +62,7 @@ final class StoreTests: XCTestCase {
 
         await store.signOut()
         XCTAssertNil(store.currentToken)
-        XCTAssertNil(Keychain.getString(account: "session-token"))
+        XCTAssertNil(Keychain.getString(account: ServerStore.account(.token, id)))
         XCTAssertNil(store.client)
         XCTAssertNil(store.profile)
         let logout = StubProtocol.requests.last
@@ -80,8 +79,7 @@ final class StoreTests: XCTestCase {
             XCTFail("deveria falhar")
         } catch { XCTAssertEqual(error as? AuthError, .invalidCredentials) }
         XCTAssertNil(store.currentToken)
-        XCTAssertNil(Keychain.getString(account: "session-token"))
-        XCTAssertNil(Keychain.getString(account: "session-password"))
+        XCTAssertTrue(store.profiles.isEmpty)
     }
 
     @MainActor
@@ -93,7 +91,7 @@ final class StoreTests: XCTestCase {
         }
         let store = ServerStore(defaults: isolatedDefaults(), auth: authClient(), urlProtocols: [StubProtocol.self])
         try await store.signIn(server: "https://nexus.test", email: "a@b.c", password: "pw", remember: true)
-        XCTAssertEqual(Keychain.getString(account: "session-password"), "pw")
+        XCTAssertEqual(Keychain.getString(account: ServerStore.account(.password, try XCTUnwrap(store.profile?.id))), "pw")
         let bots = try await store.client!.bots()   // 401 -> relogin -> repete
         XCTAssertTrue(bots.isEmpty)
         XCTAssertEqual(store.currentToken, "jwt-2")

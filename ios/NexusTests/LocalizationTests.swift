@@ -156,7 +156,7 @@ final class LocalizationTests: XCTestCase {
     func testRefreshLanguageReadsAccountLanguage() async throws {
         let name = "nexus.tests.lang.\(UUID().uuidString)"
         let d = UserDefaults(suiteName: name)!
-        addTeardownBlock { d.removePersistentDomain(forName: name); Keychain.delete(account: "session-token") }
+        addTeardownBlock { d.removePersistentDomain(forName: name) }
         Keychain.service = "br.com.opex.nexus-platform.tests"
         StubProtocol.reset { req in
             switch req.url?.path {

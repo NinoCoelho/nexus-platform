@@ -13,6 +13,8 @@ import os
 import re
 import secrets
 import time
+from dataclasses import dataclass
+from urllib.parse import parse_qs, urlparse
 from collections import defaultdict, deque
 from pathlib import Path
 from typing import Any
@@ -192,15 +194,109 @@ def ext_reauth(payload: ReauthPayload, request: Request) -> dict[str, Any]:
     platform = request.app.state.platform
     principal = _principal(request)
     platform.auth.reauthenticate(principal.user_id, payload.password)
+    return _issue_ticket(principal.user_id, principal.session_id)
+
+
+def _issue_ticket(user_id: str, session_id: str | None) -> dict[str, Any]:
     now = time.monotonic()
     for k in [k for k, v in _reauth.items() if v[2] <= now]:  # higiene
         _reauth.pop(k, None)
     ticket = gen_token(24)
-    _reauth[sha256_hex(ticket)] = (principal.user_id, principal.session_id, now + REAUTH_TTL_S)
+    _reauth[sha256_hex(ticket)] = (user_id, session_id, now + REAUTH_TTL_S)
     expires_at = (
         _dt.datetime.now(_dt.UTC) + _dt.timedelta(seconds=REAUTH_TTL_S)
     ).isoformat()
     return {"ticket": ticket, "expires_at": expires_at}
+
+
+# Same step-up for Entra ID accounts (no usable password): a popup signs in again at Entra,
+# the OIDC callback marks the flow, and the dialog that started it polls for the ticket.
+REAUTH_FLOW_TTL_S = 300.0
+
+
+@dataclass
+class ReauthFlow:
+    user_id: str
+    session_id: str | None
+    started: float  # wall clock, compared with the token's auth_time
+    deadline: float  # monotonic
+    state: str  # "" until the URL is built
+    done: bool = False
+    error: str = ""
+
+
+reauth_flows: dict[str, ReauthFlow] = {}  # flow id -> flow
+
+
+def flow_by_state(state: str) -> ReauthFlow | None:
+    now = time.monotonic()
+    return next(
+        (f for f in reauth_flows.values() if state and f.state == state and f.deadline > now), None
+    )
+
+
+def _can_reauth_with_entra(request: Request, user_id: str) -> bool:
+    ent = request.app.state.platform.enterprise
+    return bool(ent.oidc_config().ready and ent.estore.get_identity(user_id))
+
+
+@router.get("/ext/reauth/methods")
+def ext_reauth_methods(request: Request) -> dict[str, Any]:
+    principal = _principal(request)
+    cfg = request.app.state.platform.enterprise.oidc_config()
+    return {"oidc": _can_reauth_with_entra(request, principal.user_id), "label": cfg.label}
+
+
+@router.post("/ext/reauth/oidc")
+async def ext_reauth_oidc_begin(request: Request) -> dict[str, Any]:
+    from .oidc import OidcError
+
+    platform = request.app.state.platform
+    principal = _principal(request)
+    if not _can_reauth_with_entra(request, principal.user_id):
+        raise ApiProblem(400, "no Entra identity on this account", code="reauth_no_identity")
+    identity = platform.enterprise.estore.get_identity(principal.user_id)
+    try:
+        url = await platform.enterprise.oidc.begin(
+            str(request.base_url),
+            "reauth",
+            {"prompt": "login", "login_hint": str(identity["upn"])},
+        )
+    except OidcError as exc:
+        raise ApiProblem(exc.status, f"oidc failed: {exc.code}", code="oidc_exchange_failed") from exc
+    now = time.monotonic()
+    for k, f in list(reauth_flows.items()):  # one pending flow per session; drop expired
+        if f.deadline <= now or (f.user_id, f.session_id) == (principal.user_id, principal.session_id):
+            reauth_flows.pop(k, None)
+    flow_id = gen_token(24)
+    reauth_flows[flow_id] = ReauthFlow(
+        user_id=principal.user_id,
+        session_id=principal.session_id,
+        started=time.time(),
+        deadline=now + REAUTH_FLOW_TTL_S,
+        state=parse_qs(urlparse(url).query)["state"][0],
+    )
+    return {"flow_id": flow_id, "url": url}
+
+
+@router.post("/ext/reauth/oidc/{flow_id}")
+def ext_reauth_oidc_poll(flow_id: str, request: Request) -> dict[str, Any]:
+    """``pending`` until the popup returns; then the ticket, once."""
+    principal = _principal(request)
+    flow = reauth_flows.get(flow_id)
+    if (
+        flow is None
+        or flow.deadline <= time.monotonic()
+        or (flow.user_id, flow.session_id) != (principal.user_id, principal.session_id)
+    ):
+        raise ApiProblem(403, "reauthentication expired", code="reauth_required")
+    if flow.error:
+        reauth_flows.pop(flow_id, None)
+        raise ApiProblem(403, f"reauthentication failed: {flow.error}", code=flow.error)
+    if not flow.done:
+        return {"status": "pending"}
+    reauth_flows.pop(flow_id, None)
+    return {"status": "done", **_issue_ticket(flow.user_id, flow.session_id)}
 
 
 def _require_reauth(principal: Principal, ticket: str) -> None:

@@ -22,6 +22,10 @@ enum AuthError: LocalizedError, Equatable {
     /// The server revoked this device (or the QR was already used / expired).
     case deviceRevoked
     case pairingInvalid
+    /// Entra ID login: the user closed the browser sheet.
+    case oidcCancelled
+    /// Entra ID login refused/failed (stable code from the gateway: `idp_denied`, `disabled`, …).
+    case oidcFailed(String)
 
     var errorDescription: String? {
         switch self {
@@ -32,6 +36,14 @@ enum AuthError: LocalizedError, Equatable {
         case .malformed: return L10n.tr("Resposta inesperada do servidor. O endereço aponta para um Nexus Platform?")
         case .deviceRevoked: return L10n.tr("Este aparelho foi desconectado. Leia um novo QR para continuar.")
         case .pairingInvalid: return L10n.tr("QR inválido ou expirado. Gere outro no computador e leia de novo.")
+        case .oidcCancelled: return L10n.tr("Login cancelado.")
+        case .oidcFailed(let code):
+            switch code {
+            case "idp_denied": return L10n.tr("A Microsoft recusou o login.")
+            case "disabled": return L10n.tr("Esta conta está desativada.")
+            case "not_enabled": return L10n.tr("Este servidor não tem login Microsoft ativo.")
+            default: return L10n.tr("Não foi possível entrar com a Microsoft (\(code)). Tente de novo.")
+            }
         }
     }
 }
@@ -157,6 +169,48 @@ struct AuthClient {
     /// Best effort: "Sign out" revokes this device on the server.
     func unpair(server: URL, deviceToken: String) async {
         _ = try? await postJSON(server, "mobile/unpair", DeviceBody(device_token: deviceToken, client_version: ""))
+    }
+
+    // MARK: Entra ID (OIDC)
+
+    struct OidcStatus: Equatable { var enabled: Bool; var label: String }
+    private struct OidcStatusReply: Decodable { var enabled: Bool; var label: String? }
+    private struct OidcExchangeBody: Encodable { var code: String; var name: String; var client_version: String }
+
+    /// `GET /auth/oidc/status`: whether the server offers "Sign in with Microsoft".
+    func oidcStatus(server: URL) async throws -> OidcStatus {
+        var req = URLRequest(url: server.appendingPathComponent("auth/oidc/status"))
+        req.setValue("ios", forHTTPHeaderField: "X-Nexus-Client")
+        req.setValue("application/json", forHTTPHeaderField: "Accept")
+        let (data, response): (Data, URLResponse)
+        do { (data, response) = try await session.data(for: req) } catch let e as URLError {
+            throw AuthError.unreachable("\(e.code.rawValue)")
+        }
+        guard let http = response as? HTTPURLResponse else { throw AuthError.malformed }
+        // A gateway older than this feature answers 404: "not available", not an error.
+        if http.statusCode == 404 { return OidcStatus(enabled: false, label: "") }
+        guard (200...299).contains(http.statusCode) else { throw AuthError.server(http.statusCode) }
+        guard let r = try? JSONDecoder().decode(OidcStatusReply.self, from: data) else { throw AuthError.malformed }
+        return OidcStatus(enabled: r.enabled, label: r.label ?? "")
+    }
+
+    /// `POST /auth/oidc/mobile-exchange`: handoff code → device token + short-lived JWT.
+    func oidcExchange(server: URL, code: String, name: String, version: String) async throws -> PairResult {
+        let (data, status) = try await postJSON(server, "auth/oidc/mobile-exchange",
+                                                OidcExchangeBody(code: code, name: name, client_version: version))
+        switch status {
+        case 200...299: break
+        case 401: throw AuthError.oidcFailed("handoff")
+        case 403: throw AuthError.oidcFailed("disabled")
+        case 429: throw AuthError.rateLimited
+        default: throw AuthError.server(status)
+        }
+        guard let r = try? JSONDecoder().decode(PairReply.self, from: data), !r.device_token.isEmpty, !r.token.isEmpty else {
+            throw AuthError.malformed
+        }
+        return PairResult(deviceToken: r.device_token, token: r.token,
+                          expiresAt: r.expires_at.flatMap(Self.parseDate),
+                          email: r.user?.email ?? "", role: r.user?.role)
     }
 
     private struct MeReply: Decodable { var language: String? }

@@ -39,13 +39,32 @@ Keychain**: the session lives only in memory and is lost when the app closes.
    for `*.ts.net` and IPs in 100.64.0.0/10 (WireGuard already encrypts), with the matching ATS exception in the
    `Info.plist` files; any other address requires HTTPS. The gateway listens on `0.0.0.0` by default in
    `scripts/nexus.sh` (`--host 127.0.0.1` restricts it).
-2. In the **app**: "Connect the device" screen → **Scan QR**. There is no password login on the iPhone.
+2. In the **app**: "Connect the device" screen → **Scan QR** (or **Sign in with Microsoft** when the server has Entra ID on). There is no password login on the iPhone.
 3. The app exchanges the code for a **device token** (`POST /mobile/pair`, `kind="ios"`, hash in the database, revocable in
    Settings → Devices) + a short-lived JWT. The device token is the only persistent secret (Keychain); it only
    serves to renew the JWT (`POST /mobile/device-token`) and does **not** authenticate the general API.
 4. All routes now go to `<server>/api/...` (the gateway forwards to the user's worker).
 5. Settings -> "Sign out of this account": `POST /mobile/unpair` (revokes this device), removes the push registration and erases the
    device token. Revoking from the web sends the app back to the QR screen on the next 401.
+
+### Multiple servers and switching
+The app stores a list of accounts (`ServerStore.profiles`: server address + e-mail in UserDefaults
+`nexus.platform.profiles.v2`; token, device token and optional password per account in the Keychain, account name
+`<kind>.<profile id>`). The single profile of older versions is migrated on first launch.
+- **Switch**: header menu in Conversas ("Connected to <host> ⌄") or Settings › Servers (tap = switch, swipe = remove,
+  "Add server…"). Every tab is rebuilt on a switch (`RootView` `.id(activeID)`); the JWT of the target account renews
+  itself from its device token. Push stays registered on every server (not unregistered on a switch).
+- **Sign out / remove** only revokes and erases that account; another saved one becomes active.
+- Adding the same server + e-mail again updates the entry instead of duplicating it.
+
+### Sign in with Entra ID (Microsoft)
+"Add server" › type the address › the app asks `GET /auth/oidc/status`; the button only appears when `enabled`
+(an older gateway answers 404 = not available). The browser sheet (`ASWebAuthenticationSession`, shares Safari's SSO session)
+opens `<server>/auth/oidc/login?client=ios`; the gateway runs Authorization Code + PKCE and finishes with a redirect to
+`nexusplatform-mobile://oidc?code=<handoff>` (or `?error=<code>`); the app trades the code at
+`POST /auth/oidc/mobile-exchange` for a device token + JWT (same reply as `/mobile/pair`, kind `ios`). The JWT never goes
+in a URL; the handoff is single use and expires in 60 s. The Entra app registration only needs the gateway's existing
+redirect URI (`/auth/oidc/callback`).
 
 ### Language (pt-BR · en · es)
 Rule: **account** language (`GET /auth/me` -> `language`; `null` = follow the device) >
@@ -101,7 +120,7 @@ Dev: `ios/tools/fake_server.py` has fixtures for all these screens; in Debug,
   (Release) has no exception at all, `Info-Debug.plist` opens `NSExceptionDomains` only
   for those hosts. Verified: the Release .app's Info.plist does not contain
   `NSAppTransportSecurity`.
-- Token and optional password: Keychain, `AfterFirstUnlockThisDeviceOnly` (does not sync
+- Token, device token and optional password: Keychain, one set per saved account, `AfterFirstUnlockThisDeviceOnly` (does not sync
   and is not backed up). UserDefaults stores only the address and email.
 - Credentials only go to the given server; no external service is used.
 - Test hooks (`NEXUS_DEBUG_SERVER/EMAIL/PASSWORD`, `NEXUS_DEBUG_TAB`,

@@ -90,6 +90,11 @@ export const fetchChromeDevices = async (): Promise<ChromeDevice[]> => {
 export const revokeChromeDevice = (id: string) =>
   api<{ ok: boolean }>("DELETE", `/ext/devices/${encodeURIComponent(id)}`);
 /** Step-up: checks the password of the already logged-in user and returns a short ticket (does not open a session). */
+export const fetchReauthMethods = () => api<{ oidc: boolean; label: string }>("GET", "/ext/reauth/methods");
+export const beginEntraReauth = () => api<{ flow_id: string; url: string }>("POST", "/ext/reauth/oidc");
+export const pollEntraReauth = (flowId: string) =>
+  api<{ status: "pending" | "done"; ticket: string; expires_at: string }>("POST", `/ext/reauth/oidc/${flowId}`);
+
 export const reauthForPairing = (password: string) =>
   api<{ ticket: string; expires_at: string }>("POST", "/ext/reauth", { password });
 export const createChromePairCode = (ticket: string) =>

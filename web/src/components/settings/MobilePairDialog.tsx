@@ -10,6 +10,7 @@ import { useEffect, useState } from "react";
 
 import { useT } from "../../i18n";
 import { Button } from "../Button";
+import { EntraReauth } from "./EntraReauth";
 import { Input } from "../Input";
 import { Dialog } from "../ui";
 import { createMobilePairQr } from "./satelliteApi";
@@ -64,6 +65,7 @@ export function MobilePairDialog({ open, onClose }: { open: boolean; onClose: ()
       {p.stage === "password" ? (
         <form className="ext-reauth" onSubmit={(e) => void p.confirmPassword(e)}>
           <p className="settings-help">{t("settings.ios.reauthHelp")}</p>
+          <EntraReauth label={p.entra} waiting={p.waiting} onClick={p.confirmEntra} />
           <Input label={t("settings.ext.reauthEmail")} value={p.email} readOnly autoComplete="username" />
           <Input
             label={t("settings.ext.reauthPassword")}
@@ -71,10 +73,10 @@ export function MobilePairDialog({ open, onClose }: { open: boolean; onClose: ()
             value={p.password}
             onChange={(e) => p.setPassword(e.target.value)}
             autoComplete="current-password"
-            autoFocus
+            autoFocus={p.entra === null}
           />
           {p.error && <div className="banner">{p.error}</div>}
-          <Button variant="primary" type="submit" disabled={!p.password || p.busy}>
+          <Button variant={p.entra === null ? "primary" : "secondary"} type="submit" disabled={!p.password || p.busy}>
             {t("settings.ios.reauthSubmit")}
           </Button>
         </form>

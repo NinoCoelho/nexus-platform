@@ -53,6 +53,7 @@ another for SharePoint. A single one also works (just use the same client ID/sec
 4. *Token configuration* → *Add groups claim* → **Security groups** → in the ID token, emit
    **Group ID**. (More than 200 groups causes "overage": the gateway resolves it via Graph, see below.)
    Optional: *optional claims* `email`, `upn` in the ID token.
+   Required to confirm identity when connecting devices: optional ID-token claim `auth_time`.
 5. *API permissions* (Microsoft Graph):
    - **Delegated**: `openid`, `profile`, `email` (login).
    - **Application** (only if you use the directory job and/or group overage):
@@ -70,6 +71,18 @@ another for SharePoint. A single one also works (just use the same client ID/sec
      (`POST /sites/{id}/permissions` with role `read`). Validate in a test environment that
      listing `/permissions` per item is still authorized in this mode — not verified.
 4. No write permission is requested: the connector is read-only.
+
+**Setup wizard** (Admin > SharePoint): app (reuse the Microsoft login app or a dedicated one) >
+permissions > test (`POST /admin/sharepoint/check`: config, secret, consent, selected sites) > pick.
+- `GET /admin/sharepoint/sites?q=` lists team/communication sites (`/sites/getAllSites`, or
+  `/sites?search=` with `q`; OneDrive sites left out, 500 max). `GET /admin/sharepoint/libraries?site=`
+  lists a site's document libraries. All master only.
+- `Sites.Selected` cannot list sites: add each one by hand.
+- With the shared app, the backend refuses a new secret on save (`sharepoint_shared_secret`).
+- The choice is saved as `sites` plus `site_libraries` (`{site: [drive_id]}`; no entry = all
+  libraries, still filtered by the legacy `libraries` names). The wizard clears `libraries`.
+- **Deselecting removes content**: documents of a library that left the selection are deleted from
+  the index on save and again at the end of each sync (never because a Graph listing failed).
 
 ### 2.3 Where each value goes
 
@@ -180,7 +193,7 @@ Error codes shown at login (`?oidc_error=`): `domain`, `not_provisioned`, `not_l
 ## 6. SharePoint as RAG
 
 ### 6.1 Pipeline
-`sites` → `/sites/{host:/path}` → `/sites/{id}/drives` (filters `libraries`) →
+`sites` → `/sites/{host:/path}` → `/sites/{id}/drives` (filters `site_libraries` / `libraries`) →
 `/drives/{id}/root/delta` (the `@odata.deltaLink` is kept in `sp_drives`; `410 resyncRequired`
 restarts from scratch) → per supported file (`pdf docx xlsx pptx md txt csv`, ≤ `max_file_mb`):
 item ACL → download (302 followed **without** the Authorization header — the app token does not go to the
