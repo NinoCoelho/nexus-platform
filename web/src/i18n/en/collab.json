@@ -160,5 +160,11 @@
   "collab.history.onAssign": "{actor} gave {subject} access when assigning a task",
   "collab.history.onSkill": "{actor} gave {subject} access when sharing a skill",
   "collab.history.delete": "{actor} deleted the folder",
-  "collab.history.other": "{actor} changed the folder"
+  "collab.history.other": "{actor} changed the folder",
+  "collab.inbox.kind.access": "Folder access",
+  "collab.inbox.kind.comment": "Comment",
+  "collab.news.many": "{n} new notices",
+  "collab.news.due": "{n} items due",
+  "collab.news.overdue": "Overdue",
+  "collab.news.dueToday": "Due today"
 }

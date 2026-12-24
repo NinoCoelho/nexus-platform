@@ -15,6 +15,7 @@ import { useRunningJobs } from "../../hooks/useRunningJobs";
 import { useCalendarAlarms } from "../../hooks/useCalendarAlarms";
 import { useMissedTasks } from "../../hooks/useMissedTasks";
 import { notify } from "./notify";
+import type { News } from "../collab/model";
 import { t } from "../../i18n";
 import { AlarmPopups } from "./AlarmPopups";
 import { MissedTasksDialog } from "./MissedTasksDialog";
@@ -30,6 +31,9 @@ interface NotificationsValue {
   openSession: (sessionId: string) => void;
   /** Popup for a session: its pending HITL (answerable) + read-only conversation. Works for bot-less (automatic) sessions. */
   peekSession: (sessionId: string, requestId?: string) => void;
+  /** Collaboration lines for the bell, and where clicking one leads. */
+  news: News[];
+  openNews: () => void;
 }
 
 const Ctx = createContext<NotificationsValue | null>(null);
@@ -40,7 +44,14 @@ export function useNotifications(): NotificationsValue {
   return v;
 }
 
-function Inner({ openSession, children }: { openSession: (id: string) => void; children: ReactNode }) {
+type Props = {
+  openSession: (sessionId: string) => void;
+  news?: News[];
+  openNews?: () => void;
+  children: ReactNode;
+};
+
+function Inner({ openSession, news = [], openNews = () => undefined, children }: Props) {
   const center = useNotificationCenter();
   const jobs = useRunningJobs();
   const alarms = useCalendarAlarms();
@@ -58,7 +69,7 @@ function Inner({ openSession, children }: { openSession: (id: string) => void; c
     else if (e.kind === "job_done") notify(t("notifications.desktop.jobDone"), String(d.title ?? d.type ?? ""), open);
   });
   return (
-    <Ctx.Provider value={{ center, jobs, alarms, missed, openSession, peekSession }}>
+    <Ctx.Provider value={{ center, jobs, alarms, missed, openSession, peekSession, news, openNews }}>
       {children}
       <AlarmPopups />
       <MissedTasksDialog onOpenSession={openSession} />
@@ -67,16 +78,10 @@ function Inner({ openSession, children }: { openSession: (id: string) => void; c
   );
 }
 
-export function NotificationsProvider({
-  openSession,
-  children,
-}: {
-  openSession: (sessionId: string) => void;
-  children: ReactNode;
-}) {
+export function NotificationsProvider(props: Props) {
   return (
     <GlobalEventsProvider>
-      <Inner openSession={openSession}>{children}</Inner>
+      <Inner {...props} />
     </GlobalEventsProvider>
   );
 }

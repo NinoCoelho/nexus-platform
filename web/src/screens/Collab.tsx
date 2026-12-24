@@ -17,11 +17,13 @@ import InboxPane, { type TabId } from "../components/collab/InboxPane";
 import SkillsPane from "../components/collab/SkillsPane";
 import "../styles/collab.css";
 
-export default function Collab({ onOpenInVault, onUnread, me = "" }: {
+export default function Collab({ onOpenInVault, onUnread, me = "", tick = 0 }: {
   onOpenInVault: (path: string) => void;
   onUnread?: (n: number) => void;
   /** E-mail of the signed-in user (to say "you" / "owned by me"). */
   me?: string;
+  /** Id of the newest inbox item seen by the shell; a change reloads the screen. */
+  tick?: number;
 }) {
   const { t } = useT();
   const [tab, setTab] = useState<TabId>("inbox");
@@ -41,7 +43,7 @@ export default function Collab({ onOpenInVault, onUnread, me = "" }: {
     setUnread(r.unread);
     onUnread?.(r.unread);
   }), [guard, onUnread]);
-  useEffect(() => { void loadInbox(); }, [loadInbox]);
+  useEffect(() => { void loadInbox(); }, [loadInbox, tick]);
 
   return (
     <div className="co">

@@ -19,13 +19,17 @@ export type InboxItem = {
 };
 
 /** i18n key suffix for an inbox kind; unknown kinds fall back to a generic label. */
-export function inboxKindKey(kind: string): "request" | "decision" | "assignment" | "completion" | "skill" | "other" {
+export function inboxKindKey(
+  kind: string,
+): "request" | "decision" | "assignment" | "completion" | "skill" | "access" | "comment" | "other" {
   switch (kind) {
     case "completion": return "completion";
     case "shared_access_request": return "request";
     case "shared_access_decision": return "decision";
     case "assignment": return "assignment";
     case "skill_shared": return "skill";
+    case "shared_access_change": return "access";
+    case "comment": return "comment";
     default: return "other";
   }
 }
@@ -46,8 +50,12 @@ export function inboxTarget(item: InboxItem): InboxTarget {
     const folderId = item.ref.status === "denied" ? "" : str(item.ref.folder_id);
     return folderId ? { tab: "folders", folderId } : { tab: "folders" };
   }
+  if (k === "access") {
+    const folderId = item.ref.change === "removed" ? "" : str(item.ref.folder_id);
+    return folderId ? { tab: "folders", folderId } : { tab: "folders" };
+  }
   const path = str(item.ref.path);
-  if ((k === "assignment" || k === "completion") && path) {
+  if ((k === "assignment" || k === "completion" || k === "comment") && path) {
     const id = str(item.ref.item_id);
     if (item.ref.item_kind === "kanban_card" && id) return { tab: "none", card: { path, id } };
     return { tab: "none", vaultPath: path };
@@ -55,11 +63,12 @@ export function inboxTarget(item: InboxItem): InboxTarget {
   return { tab: "none" };
 }
 
-export const FEED_FILTERS = ["all", "assignment", "completion", "decision", "skill"] as const;
+export const FEED_FILTERS = ["all", "assignment", "comment", "completion", "decision", "access", "skill"] as const;
 export type FeedFilter = (typeof FEED_FILTERS)[number];
 
 const FILTER_KINDS: Record<Exclude<FeedFilter, "all">, string> = {
-  assignment: "assignment", completion: "completion", decision: "shared_access_decision", skill: "skill_shared",
+  assignment: "assignment", comment: "comment", completion: "completion", decision: "shared_access_decision",
+  access: "shared_access_change", skill: "skill_shared",
 };
 // Access requests are decided in their own block, so "all" leaves them out of the pages.
 const ALL_KINDS = Object.values(FILTER_KINDS).join(",");
@@ -290,3 +299,34 @@ const AUDIT_KEYS: Record<string, "create" | "grant" | "revoke" | "asked" | "appr
 
 /** i18n key suffix for an audit action. */
 export const auditKey = (action: string) => AUDIT_KEYS[action] ?? "other";
+
+// --- news (bell and desktop notices) -------------------------------------------------
+
+/** One bell line coming from Collaboration. */
+export type News = { key: string; at: number; title: string; label: string };
+
+/** Unread items newer than the last one already announced. */
+export const freshItems = (items: InboxItem[], lastId: number): InboxItem[] =>
+  items.filter((i) => i.id > lastId && !i.read_at);
+
+export type DueSeen = { day: string; at: Record<string, number> };
+export type Reminder = { key: string; title: string; late: boolean; at: number };
+
+/** Due today or overdue; ``fresh`` holds what was not yet announced today. */
+export function dueReminders(
+  pending: PendingItem[], today: string, seen: DueSeen, now: number,
+): { all: Reminder[]; fresh: Reminder[]; seen: DueSeen } {
+  const before = seen.day === today ? seen.at : {};
+  const at: Record<string, number> = {};
+  const all: Reminder[] = [];
+  const fresh: Reminder[] = [];
+  for (const p of pending) {
+    if (!p.due || p.due > today) continue;
+    const key = `${p.kind}:${p.path}:${p.id}`;
+    at[key] = before[key] ?? now;
+    const r = { key: `d:${key}`, title: p.title, late: isOverdue(p.due, today), at: at[key] };
+    all.push(r);
+    if (before[key] === undefined) fresh.push(r);
+  }
+  return { all, fresh, seen: { day: today, at } };
+}

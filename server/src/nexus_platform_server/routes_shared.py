@@ -24,6 +24,7 @@ from pydantic import BaseModel, Field
 from . import shared_folders as SF
 from .auth import Principal
 from .errors import ApiProblem
+from .notify import notify
 
 router = APIRouter(prefix="/api/shared-folders")
 
@@ -84,6 +85,45 @@ def label_grants(platform: Any, grants: list[dict[str, Any]]) -> list[dict[str, 
         label = "" if t == "*" else (users.get(sid) if t == "user" else plans.get(sid)) or sid
         out.append({**g, "label": label})
     return out
+
+
+def _members(platform: Any, subject_type: str, subject_id: str) -> list[dict[str, Any]]:
+    """Active users a grant subject stands for."""
+    users = [u for u in platform.store.list_users() if u.get("status") == "active"]
+    if subject_type == "user":
+        return [u for u in users if str(u["id"]) == subject_id]
+    if subject_type == "group":
+        return [u for u in users if str(u.get("plan_id") or "") == subject_id]
+    return users
+
+
+def _roles(platform: Any, folder: dict[str, Any], subject_type: str, subject_id: str) -> dict[str, str | None]:
+    """Effective role of each member of a subject. Empty for "Everyone", which is never notified."""
+    if subject_type == "*":
+        return {}
+    return {str(u["id"]): platform.store.shared_role_for_user(folder, u)
+            for u in _members(platform, subject_type, subject_id)}
+
+
+async def _notify_role_changes(
+    platform: Any, folder: dict[str, Any], actor: dict[str, Any],
+    subject_type: str, subject_id: str, before: dict[str, str | None],
+) -> None:
+    """Tell the people whose effective access really changed (another grant may cover them)."""
+    name = folder["name"]
+    for uid, role in _roles(platform, folder, subject_type, subject_id).items():
+        old = before.get(uid)
+        if uid == str(actor["id"]) or role == old:
+            continue
+        if role is None:
+            change, title = "removed", f"{actor['email']} removed your access to \"{name}\""
+        elif old is None:
+            change, title = "granted", f"{actor['email']} gave you access to \"{name}\" as {role}"
+        else:
+            change, title = "changed", f"Your access to \"{name}\" is now {role}"
+        await notify(platform, uid, kind="shared_access_change", title=title,
+                     ref={"folder_id": folder["id"], "change": change, "role": role or ""},
+                     actor_id=str(actor["id"]))
 
 
 def _label_audit(platform: Any, rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -164,6 +204,7 @@ async def put_grant(folder_id: str, payload: GrantPayload, request: Request) -> 
         raise ApiProblem(422, "unknown subject", code="invalid_subject")
     if payload.subject_type == "user" and payload.subject_id == str(folder["owner_user_id"]):
         raise ApiProblem(422, "the owner is always manager", code="owner_grant")
+    before = _roles(platform, folder, payload.subject_type, payload.subject_id)
     platform.store.put_shared_grant(
         folder_id, payload.subject_type, payload.subject_id, payload.role, str(user["id"]),
     )
@@ -171,6 +212,7 @@ async def put_grant(folder_id: str, payload: GrantPayload, request: Request) -> 
         actor=str(user["id"]), folder_id=folder_id, action="grant",
         detail={"subject_type": payload.subject_type, "subject_id": payload.subject_id, "role": payload.role},
     )
+    await _notify_role_changes(platform, folder, user, payload.subject_type, payload.subject_id, before)
     await _push(platform)
     return {"ok": True}
 
@@ -178,13 +220,15 @@ async def put_grant(folder_id: str, payload: GrantPayload, request: Request) -> 
 @router.delete("/{folder_id}/grants/{subject_type}/{subject_id}")
 async def delete_grant(folder_id: str, subject_type: str, subject_id: str, request: Request) -> dict[str, Any]:
     platform, user = _ctx(request)
-    _managed(platform, user, folder_id)
+    folder = _managed(platform, user, folder_id)
+    before = _roles(platform, folder, subject_type, subject_id)
     if not platform.store.delete_shared_grant(folder_id, subject_type, subject_id):
         raise ApiProblem(404, "not found", code="not_found")
     platform.store.insert_shared_audit(
         actor=str(user["id"]), folder_id=folder_id, action="revoke",
         detail={"subject_type": subject_type, "subject_id": subject_id},
     )
+    await _notify_role_changes(platform, folder, user, subject_type, subject_id, before)
     await _push(platform)
     return {"ok": True}
 

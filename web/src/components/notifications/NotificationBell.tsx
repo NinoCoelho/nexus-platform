@@ -10,25 +10,28 @@ import type { JobFeedItem } from "../../hooks/useRunningJobs";
 import { useNotifications } from "./NotificationsProvider";
 import { relativeTime, usePopover } from "./usePopover";
 import { useT, type I18nKey } from "../../i18n";
+import type { News } from "../collab/model";
 
 const STATUS_KEYS = new Set(["pending", "answered", "cancelled", "timed_out", "expired"]);
 
 type Entry =
   | { type: "hitl"; at: number; row: HitlRow }
-  | { type: "job"; at: number; item: JobFeedItem };
+  | { type: "job"; at: number; item: JobFeedItem }
+  | { type: "news"; at: number; item: News };
 
 export function NotificationBell() {
   const { t } = useT();
-  const { center, jobs, openSession, peekSession } = useNotifications();
+  const { center, jobs, openSession, peekSession, news, openNews } = useNotifications();
   const { open, setOpen, ref } = usePopover();
 
   const entries = useMemo<Entry[]>(() => {
     const all: Entry[] = [
       ...center.history.map((row): Entry => ({ type: "hitl", at: parseDbTime(row.created_at), row })),
       ...jobs.feed.map((item): Entry => ({ type: "job", at: item.at, item })),
+      ...news.map((item): Entry => ({ type: "news", at: item.at, item })),
     ];
     return all.sort((a, b) => b.at - a.at);
-  }, [center.history, jobs.feed]);
+  }, [center.history, jobs.feed, news]);
 
   const toggle = () => {
     if (!open) {
@@ -53,7 +56,7 @@ export function NotificationBell() {
     const oldest = rows[rows.length - 1];
     if (oldest) peek(oldest.session_id, oldest.request_id);
   };
-  const unread = center.unreadCount;
+  const unread = center.unreadCount + news.filter((n) => n.at > center.seenAt).length;
 
   return (
     <div className="nt-bell" ref={ref}>
@@ -95,6 +98,16 @@ export function NotificationBell() {
                       {e.row.session_title && <span className="nt-where">↳ {e.row.session_title}</span>}
                       <span className="nt-text">{e.row.prompt}</span>
                       {e.row.answer && <span className="nt-answer">→ {e.row.answer}</span>}
+                    </button>
+                  </li>
+                ) : e.type === "news" ? (
+                  <li key={e.item.key}>
+                    <button className="nt-item" onClick={() => { openNews(); setOpen(false); }}>
+                      <span className="nt-item-top">
+                        <span className="nt-status">{e.item.label}</span>
+                        <span className="nt-time">{relativeTime(e.at)}</span>
+                      </span>
+                      <span className="nt-text">{e.item.title}</span>
                     </button>
                   </li>
                 ) : (

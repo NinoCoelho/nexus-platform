@@ -9,7 +9,7 @@ import {
   roleRank, canWrite, canManage, inboxKindKey, inboxTarget, unreadCount, pendingAccess,
   subjectLabel, validFolderName, sharedPath, granteeName, initials, relativeTime, shareableSkills,
   sharedWithSummary, pendingFirst,
-  pendingItems, isOverdue, limitRows, boardRows, overviewKpis, dayOf, groupByDay, activityQuery, auditKey,
+  pendingItems, isOverdue, limitRows, boardRows, overviewKpis, dayOf, groupByDay, activityQuery, auditKey, freshItems, dueReminders,
 } from "./model.ts";
 
 test("role ranks and capabilities", () => {
@@ -176,4 +176,29 @@ test("every recorded folder action has a sentence", () => {
   for (const a of ["create", "grant", "revoke", "access_requested", "access_approved", "access_denied",
     "grant_on_assign", "grant_on_skill_share", "delete", "delete_started"]) assert.notEqual(auditKey(a), "other");
   assert.equal(auditKey("new_thing"), "other");
+});
+
+test("access and comment notices have their own targets", () => {
+  const base = { id: 1, title: "", body: "", created_at: "", read_at: null };
+  assert.equal(inboxKindKey("comment"), "comment");
+  assert.deepEqual(inboxTarget({ ...base, kind: "shared_access_change", ref: { folder_id: "f", change: "granted" } }), { tab: "folders", folderId: "f" });
+  assert.deepEqual(inboxTarget({ ...base, kind: "shared_access_change", ref: { folder_id: "f", change: "removed" } }), { tab: "folders" });
+  assert.deepEqual(inboxTarget({ ...base, kind: "comment", ref: { path: "p", item_id: "c", item_kind: "kanban_card" } }),
+    { tab: "none", card: { path: "p", id: "c" } });
+});
+
+test("only newer unread items are announced", () => {
+  const mk = (id, read_at = null) => ({ id, kind: "x", title: "", body: "", created_at: "", read_at, ref: {} });
+  assert.deepEqual(freshItems([mk(5), mk(4, "r"), mk(3)], 3).map((i) => i.id), [5]);
+});
+
+test("a due item is announced once a day", () => {
+  const item = (id, due) => ({ key: id, kind: "card", title: id, origin: "", due, path: "p", id });
+  const rows = [item("late", "2026-12-20"), item("now", "2026-12-24"), item("later", "2026-12-30"), item("none", null)];
+  const first = dueReminders(rows, "2026-12-24", { day: "", at: {} }, 100);
+  assert.deepEqual(first.fresh.map((r) => [r.title, r.late]), [["late", true], ["now", false]]);
+  const again = dueReminders(rows, "2026-12-24", first.seen, 200);
+  assert.equal(again.fresh.length, 0);
+  assert.equal(again.all[0].at, 100);
+  assert.equal(dueReminders(rows, "2026-12-25", first.seen, 300).fresh.length, 2);
 });
