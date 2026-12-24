@@ -14,7 +14,7 @@ export function EntraReauth({ label, waiting, onClick }: { label: string | null;
   return (
     <>
       <Button variant="primary" type="button" onClick={onClick}>
-        {t("settings.ext.reauthEntra", { provider: label || "Entra ID" })}
+        {label || t("settings.ext.reauthEntra", { provider: "Entra ID" })}
       </Button>
       {waiting && <p className="muted settings-help" role="status">{t("settings.ext.reauthWaiting")}</p>}
       <p className="muted settings-help">{t("settings.ext.reauthOr")}</p>
