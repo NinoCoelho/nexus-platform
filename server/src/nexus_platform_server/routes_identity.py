@@ -12,6 +12,8 @@ is stored as an encrypted ORG credential and NEVER comes back in a response (§7
 from __future__ import annotations
 
 import asyncio
+import base64
+import json
 import re
 import uuid
 from typing import Any
@@ -334,13 +336,36 @@ async def _check_secret(ent: Any, cfg: OidcConfig, http: Any) -> dict[str, str]:
     return _check("secret", "fail", _AADSTS.get(code, "token_rejected"), f"HTTP {resp.status_code}" + (f" AADSTS{code}" if code else ""))
 
 
+def _token_roles(token: str) -> set[str] | None:
+    """App roles in the (unverified, our own) app-only token: the exact answer to "did the
+    admin consent?". ``None`` if the token is not a readable JWT (then we only probe)."""
+    try:
+        seg = token.split(".")[1]
+        data = json.loads(base64.urlsafe_b64decode(seg + "=" * (-len(seg) % 4)))
+        return {str(r) for r in data.get("roles") or []}
+    except Exception:
+        return None
+
+
+# Any of these application roles lets the sync read users / group memberships.
+_NEED = (
+    ("User.Read.All", {"User.Read.All", "Directory.Read.All"}),
+    ("GroupMember.Read.All", {"GroupMember.Read.All", "Group.Read.All", "Directory.Read.All"}),
+)
+
+
 async def _check_graph(ent: Any, http: Any) -> dict[str, str]:
     graph: GraphClient | None = ent.directory_graph(http)
     if graph is None:
         return _check("graph", "skip", "no_secret")
-    missing: list[str] = []
     try:
-        for path, perm in (("/users?$top=1", "User.Read.All"), ("/groups?$top=1", "GroupMember.Read.All")):
+        roles = _token_roles(await graph._ensure_token())
+        if roles is not None:
+            gone = [name for name, ok in _NEED if not (roles & ok)]
+            if gone:
+                return _check("graph", "warn", "missing_consent", ", ".join(gone))
+        missing: list[str] = []
+        for path, (perm, _ok) in (("/users?$top=1", _NEED[0]), ("/groups?$top=1", _NEED[1])):
             resp = await graph.request("GET", path)
             if resp.status_code in (401, 403):
                 missing.append(perm)
@@ -349,6 +374,8 @@ async def _check_graph(ent: Any, http: Any) -> dict[str, str]:
     except GraphError as exc:
         return _check("graph", "skip", "secret_failed", str(exc))
     if missing:
+        if roles is not None:  # consent IS in the token, but Graph still refuses
+            return _check("graph", "warn", "graph_error", "HTTP 403 " + ", ".join(missing))
         return _check("graph", "warn", "missing_consent", ", ".join(missing))
     return _check("graph", "ok")
 
