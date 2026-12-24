@@ -168,6 +168,12 @@ class M365Config:
         ),
         # SharePoint Lists: reading needs no new scope (Sites.Read.All is already requested)
         "lists": ((), ("Sites.ReadWrite.All",)),
+        "tasks": (("Tasks.Read",), ("Tasks.ReadWrite",)),  # To Do + Planner
+        # find meeting times / free-busy of colleagues, name -> e-mail lookup
+        "people": (("People.Read", "User.ReadBasic.All", "Calendars.Read.Shared"), ()),
+        # * OnlineMeetingTranscript.Read.All needs admin consent
+        "meetings": (("OnlineMeetings.Read", "OnlineMeetingTranscript.Read.All"), ()),
+        "mailbox": (("MailboxSettings.Read",), ("MailboxSettings.ReadWrite",)),  # auto-reply
     }
 
     @property
