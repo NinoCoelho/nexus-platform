@@ -32,6 +32,7 @@ from nexus_platform_server.terminal_sandbox import (
     SandboxUnavailable,
     TerminalPolicy,
     TerminalSandbox,
+    _container_uid_gid,
     terminal_policy,
 )
 
@@ -281,3 +282,19 @@ async def test_filtered_without_egress_dir_fails_closed(tmp_path: Path):
     with pytest.raises(SandboxUnavailable):
         await sb.exec(user_id="u1", op_id="o", command="x", cwd=None, timeout_s=5,
                       workspace=tmp_path, policy=FILTERED)
+
+
+@pytest.mark.parametrize(
+    "security, user",
+    [(b"[name=seccomp,profile=builtin name=rootless]", "0:0"), (b"[name=seccomp]", None)],
+)
+async def test_proxy_user_can_read_rules_on_rootless(tmp_path, security, user):
+    calls: list[tuple] = []
+
+    async def docker(*args, timeout=None):
+        calls.append(args)
+        return 0, security if args[0] == "info" else b"", b""
+
+    await TerminalSandbox(docker=docker, egress_dir=tmp_path)._ensure_egress_infra()
+    run = next(a for a in calls if a[0] == "run")
+    assert run[run.index("--user") + 1] == (user or _container_uid_gid())

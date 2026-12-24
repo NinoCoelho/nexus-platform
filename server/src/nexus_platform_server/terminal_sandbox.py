@@ -475,9 +475,14 @@ class TerminalSandbox:
             if rc != 0:
                 raise SandboxUnavailable("failed to create the internal network: " + err.decode()[:200])
         await self._docker("rm", "-f", EGRESS_NAME, timeout=30)
+        # The proxy reads the gateway's 0600 rules.json. Under rootless docker the
+        # gateway user is the container's 0:0; any other uid is a subuid that cannot
+        # read it, and every request is denied with 407.
+        rc, out, _ = await self._docker("info", "--format", "{{.SecurityOptions}}", timeout=10)
+        proxy_user = "0:0" if rc == 0 and b"name=rootless" in out else _container_uid_gid()
         rc, _, err = await self._docker(
             "run", "-d", "--init", "--name", EGRESS_NAME, "--network", EGRESS_NET,
-            "--user", _container_uid_gid(),
+            "--user", proxy_user,
             "--cap-drop", "ALL", "--security-opt", "no-new-privileges", "--read-only",
             "--tmpfs", "/tmp:rw,size=16m", "--pids-limit", "256", "--memory", "256m",
             "--log-opt", "max-size=10m", "--log-opt", "max-file=3",
