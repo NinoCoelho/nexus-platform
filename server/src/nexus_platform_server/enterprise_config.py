@@ -181,8 +181,10 @@ class M365Config:
     PACKS = {
         # * ChannelMessage.Read.All needs admin consent
         "teams": (
-            ("Chat.Read", "ChannelMessage.Read.All", "Team.ReadBasic.All", "Channel.ReadBasic.All"),
-            ("ChatMessage.Send", "ChannelMessage.Send"),
+            # User.ReadBasic.All + Chat.Create: write to a person by e-mail (teams_user_*)
+            ("Chat.Read", "ChannelMessage.Read.All", "Team.ReadBasic.All", "Channel.ReadBasic.All",
+             "User.ReadBasic.All"),
+            ("ChatMessage.Send", "ChannelMessage.Send", "Chat.Create"),
         ),
         # SharePoint Lists: reading needs no new scope (Sites.Read.All is already requested)
         "lists": ((), ("Sites.ReadWrite.All",)),
