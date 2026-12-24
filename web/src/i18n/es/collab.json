@@ -149,5 +149,16 @@
   "collab.inbox.loadMore": "Cargar más",
   "collab.inbox.by": "Por {who}",
   "collab.inbox.today": "Hoy",
-  "collab.inbox.yesterday": "Ayer"
+  "collab.inbox.yesterday": "Ayer",
+  "collab.history.title": "Historial",
+  "collab.history.create": "{actor} creó la carpeta",
+  "collab.history.grant": "{actor} dio acceso a {subject} como {role}",
+  "collab.history.revoke": "{actor} quitó el acceso a {subject}",
+  "collab.history.asked": "{actor} pidió acceso como {role}",
+  "collab.history.approved": "{actor} aprobó el acceso de {subject} como {role}",
+  "collab.history.denied": "{actor} denegó el acceso a {subject}",
+  "collab.history.onAssign": "{actor} dio acceso a {subject} al asignar una tarea",
+  "collab.history.onSkill": "{actor} dio acceso a {subject} al compartir una skill",
+  "collab.history.delete": "{actor} eliminó la carpeta",
+  "collab.history.other": "{actor} modificó la carpeta"
 }

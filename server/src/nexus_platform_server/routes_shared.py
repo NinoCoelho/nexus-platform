@@ -13,6 +13,7 @@ live workers.
 
 from __future__ import annotations
 
+import json
 import shutil
 import uuid
 from typing import Any
@@ -82,6 +83,27 @@ def label_grants(platform: Any, grants: list[dict[str, Any]]) -> list[dict[str, 
         t, sid = g["subject_type"], str(g["subject_id"])
         label = "" if t == "*" else (users.get(sid) if t == "user" else plans.get(sid)) or sid
         out.append({**g, "label": label})
+    return out
+
+
+def _label_audit(platform: Any, rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Audit rows with e-mails and group names in place of ids (who did what to whom)."""
+    users = {str(u["id"]): str(u["email"]) for u in platform.store.list_users()}
+    out = []
+    for r in rows:
+        detail = json.loads(r.get("detail_json") or "{}")
+        subject_type = str(detail.get("subject_type") or "")
+        subject_id = str(detail.get("subject_id") or detail.get("user_id") or detail.get("requester") or "")
+        if not subject_type and subject_id:
+            subject_type = "user"
+        subject = ""
+        if subject_id and subject_type != "*":
+            subject = label_grants(platform, [{"subject_type": subject_type, "subject_id": subject_id}])[0]["label"]
+        out.append({
+            "id": r["id"], "ts": r["ts"], "action": r["action"],
+            "actor": users.get(str(r["actor"]), str(r["actor"])),
+            "subject_type": subject_type, "subject": subject, "role": str(detail.get("role") or ""),
+        })
     return out
 
 
@@ -192,4 +214,4 @@ async def delete_folder(folder_id: str, request: Request, confirm: str = "") -> 
 def folder_audit(folder_id: str, request: Request) -> list[dict[str, Any]]:
     platform, user = _ctx(request)
     _managed(platform, user, folder_id)
-    return platform.store.list_shared_audit(folder_id)
+    return _label_audit(platform, platform.store.list_shared_audit(folder_id))

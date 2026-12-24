@@ -149,5 +149,16 @@
   "collab.inbox.loadMore": "Carregar mais",
   "collab.inbox.by": "Por {who}",
   "collab.inbox.today": "Hoje",
-  "collab.inbox.yesterday": "Ontem"
+  "collab.inbox.yesterday": "Ontem",
+  "collab.history.title": "Histórico",
+  "collab.history.create": "{actor} criou a pasta",
+  "collab.history.grant": "{actor} deu acesso a {subject} como {role}",
+  "collab.history.revoke": "{actor} removeu o acesso de {subject}",
+  "collab.history.asked": "{actor} pediu acesso como {role}",
+  "collab.history.approved": "{actor} aprovou o acesso de {subject} como {role}",
+  "collab.history.denied": "{actor} negou o acesso de {subject}",
+  "collab.history.onAssign": "{actor} deu acesso a {subject} ao atribuir uma tarefa",
+  "collab.history.onSkill": "{actor} deu acesso a {subject} ao compartilhar uma skill",
+  "collab.history.delete": "{actor} excluiu a pasta",
+  "collab.history.other": "{actor} alterou a pasta"
 }

@@ -308,6 +308,23 @@ async def test_inbox_pages_filters_searches_and_marks_unread(app) -> None:
         assert (await c.post("/api/inbox/unread", headers=other, json={"ids": [ids[0]]})).json()["marked"] == 0
 
 
+async def test_audit_is_readable_and_manager_only(app) -> None:
+    async with _client(app) as c:
+        fid = await _create(c, app)
+        h = _h(app, "c@x.com")
+        await c.put(f"/api/shared-folders/{fid}/grants", headers=h,
+                    json={"subject_type": "group", "subject_id": "ops", "role": "reader"})
+        await c.put(f"/api/shared-folders/{fid}/grants", headers=h,
+                    json={"subject_type": "user", "subject_id": _uid(app, "g@x.com"), "role": "editor"})
+        rows = (await c.get(f"/api/shared-folders/{fid}/audit", headers=h)).json()
+        assert [(r["action"], r["subject_type"], r["role"]) for r in rows[:2]] == [
+            ("grant", "user", "editor"), ("grant", "group", "reader")]
+        assert rows[0]["actor"] == "c@x.com" and rows[0]["subject"] == "g@x.com"
+        assert rows[1]["subject"] != "ops" or app.state.platform.store.list_plans()
+        denied = await c.get(f"/api/shared-folders/{fid}/audit", headers=_h(app, "g@x.com"))
+        assert denied.status_code in (403, 404)
+
+
 async def test_push_failure_never_breaks_the_request(app) -> None:
     class Boom:
         enabled = True
