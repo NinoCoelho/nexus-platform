@@ -15,6 +15,7 @@ import { VoiceCall } from "./voice-call.ts";
 import { MeetingCall } from "./meeting-call.ts";
 import { classifyMeetingError, elapsedLabel, meetingContext, type Artifact } from "./meeting.ts";
 import { classifyVoiceError } from "./voice.ts";
+import { keepScroll } from "./scroll.ts";
 import { cmdMatches, parseCommand, applyPick, botLabel, botMatches, fileInsert, pickTrigger, route, type Bot } from "./route.ts";
 import { call, on, mockMode, type Activity, type AppInfo, type Confirm, type AwayStatus, type DesktopPerms, type Identity, type PolicyStatus, type ScriptsData, type Settings, type SttStatus, type Status } from "./api";
 import { Channel } from "@tauri-apps/api/core";
@@ -190,7 +191,7 @@ function sttBlock(st: Settings): string {
   const dl = state.sttDl;
   const mb = Math.round(s.model.size / 1e6);
   let right: string;
-  if (dl && "pct" in dl) right = `<span class="muted">${esc(t("settings.stt.downloading", { pct: String(dl.pct) }))}</span>`;
+  if (dl && "pct" in dl) right = `<span class="muted" id="stt-pct">${esc(t("settings.stt.downloading", { pct: String(dl.pct) }))}</span>`;
   else if (s.model.installed) right = `<span class="muted">${esc(t("settings.stt.installed"))}</span> <button class="link danger" data-act="stt-remove">${esc(t("settings.stt.remove"))}</button>`;
   else right = `<span class="muted">${esc(t("settings.stt.missing"))}</span> <button class="link" data-act="stt-download">${esc(t("settings.stt.download"))}</button>`;
   const err = dl && "err" in dl ? `<p class="hint">${esc(t("settings.stt.err", { detail: dl.err }))}</p>` : "";
@@ -305,7 +306,7 @@ function render(): void {
   const caret = focus?.selectionStart ?? null;
   const msgsEl = document.getElementById("chat-msgs");
   const atBottom = !msgsEl || msgsEl.scrollHeight - msgsEl.scrollTop - msgsEl.clientHeight < 40;
-  const keepScroll = msgsEl?.scrollTop ?? 0;
+  const msgsTop = msgsEl?.scrollTop ?? 0;
   const unpaired = s.state === "unpaired";
   const n = s.awaiting_confirmation;
   const dot = STATE_DOT[s.state];
@@ -331,12 +332,16 @@ function render(): void {
     <span class="sp"></span>
     <button class="link" data-act="panel-logs">${esc(t("panel.logs"))}</button>
     <button class="link" data-act="panel-quit">${esc(t("panel.quit"))}</button></footer>`;
+  const restoreScroll = keepScroll(app);
   app.innerHTML = `<div class="page"><header class="masthead"><span class="wordmark"><span class="dot ${dot}"></span>${esc(t("brand"))}</span>${nav}</header>${body}${foot}</div>`;
   document.body.classList.toggle("win", state.expanded);
   pushDock();
-  if (same) app.querySelector("main")?.setAttribute("style", "animation:none");
+  if (same) {
+    app.querySelector("main")?.setAttribute("style", "animation:none");
+    restoreScroll();
+  }
   const m2 = document.getElementById("chat-msgs");
-  if (m2) m2.scrollTop = atBottom ? m2.scrollHeight : keepScroll;
+  if (m2) m2.scrollTop = atBottom ? m2.scrollHeight : msgsTop;
   if (focusName) {
     const el = app.querySelector<HTMLInputElement>(`input[name="${focusName}"], textarea[name="${focusName}"]`);
     if (el) { el.focus(); if (caret != null) el.setSelectionRange(caret, caret); }
@@ -932,8 +937,17 @@ async function act(name: string, el: HTMLElement): Promise<void> {
       render();
       const ch = new Channel<{ type: string; done?: number; total?: number; text?: string }>();
       ch.onmessage = (m) => {
-        if (m.type === "progress" && m.total) state.sttDl = { pct: Math.floor(((m.done ?? 0) * 100) / m.total) };
-        else if (m.type === "error") state.sttDl = { err: m.text ?? "" };
+        if (m.type === "progress") {
+          // many per second: only the number changes, the screen is not redrawn
+          if (!m.total) return;
+          const pct = Math.floor(((m.done ?? 0) * 100) / m.total);
+          state.sttDl = { pct };
+          const el = document.getElementById("stt-pct");
+          const text = t("settings.stt.downloading", { pct: String(pct) });
+          if (el && el.textContent !== text) el.textContent = text;
+          return;
+        }
+        if (m.type === "error") state.sttDl = { err: m.text ?? "" };
         else if (m.type === "done") state.sttDl = null;
         if (state.view === "settings") render();
       };
