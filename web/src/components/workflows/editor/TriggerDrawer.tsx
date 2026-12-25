@@ -15,6 +15,7 @@ import { fetchSatelliteDevices, type SatelliteDevice } from "../../settings/sate
 import { workflows as wfApi, type TriggerDef, type WorkflowSummary } from "../api";
 import type { WfDoc } from "../canvasModel.ts";
 import { CronPicker } from "./CronPicker";
+import { M365LibraryField } from "./M365LibraryField";
 import { SchemaForm, type Widgets } from "./SchemaForm";
 import { setTrigger, triggersOf } from "./editorModel.ts";
 import "../../../styles/editor.css";
@@ -89,7 +90,7 @@ export function TriggerDrawer({ doc, index, workflowId, triggerCatalog, all, web
     "calendar.upcoming": ["event", "minutes_before"],
     "mail.sent": ["event", "to", "subject", "has_attachments"],
     "teams.message": ["event", "chat_id", "team_id", "channel_id", "from", "mentions_me", "include_own"],
-    "file.changed": ["event", "drive_id", "name", "include_own"],
+    "file.changed": ["event", "drive_id", "folder", "kind", "name", "include_own"],
   };
   const m365Keys = type === "m365" ? (M365_KEYS[String(config.event)] ?? ["event", "from", "subject", "importance", "has_attachments"]) : null;
   const schemaProps = def.config_schema.properties ?? {};
@@ -99,6 +100,10 @@ export function TriggerDrawer({ doc, index, workflowId, triggerCatalog, all, web
   const sensorOptions = sensorChoices(devices, trig.device ? String(trig.device) : "");
 
   const widgets: Widgets = {
+    "m365-drive": ({ value, onChange: oc, label }) => (
+      <M365LibraryField label={label} value={String(value ?? "")} onChange={oc}
+        onPick={({ drive_id, folder }) => { const { folder: _old, ...rest } = config; setForm({ ...rest, drive_id, ...(folder ? { folder } : {}) }); }} />
+    ),
     cron: ({ value, onChange: oc }) => <CronPicker value={String(value ?? "")} onChange={oc} />,
     board: ({ value, onChange: oc, label }) => (
       <Combobox aria-label={label} value={String(value ?? "")} allowCustom onChange={(v) => { oc(v || undefined); }}

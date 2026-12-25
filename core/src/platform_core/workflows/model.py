@@ -29,6 +29,7 @@ TRIGGER_TYPES = {"manual", "api", "cron", "webhook", "kanban", "vault", "flow", 
 PLANNED_TRIGGER_TYPES = {"calendar", "channel", "mcp"}
 SENSOR_HOOK_PREFIX = "sensor-"  # reserved for satellite sensors; plain `hook` triggers cannot use it
 KANBAN_EVENTS = {"created", "moved", "failed", "done"}
+M365_FILE_KINDS = ("created", "modified", "deleted")
 M365_EVENTS = {"mail.received", "mail.sent", "calendar.upcoming", "teams.message", "file.changed"}
 M365_MAX_MINUTES_BEFORE = 1440
 _ID_RE = re.compile(r"^[a-z][a-z0-9_-]{0,63}$")
@@ -186,7 +187,7 @@ def _ancestors(wf: Workflow, sid: str) -> set[str]:
 
 def m365_config_error(cfg: dict[str, Any]) -> str | None:
     """Shape check of an ``m365`` trigger's filters (events are matched in ``triggers.py``)."""
-    for key in ("from", "subject", "importance", "to", "name", "chat_id", "team_id", "channel_id", "drive_id"):
+    for key in ("from", "subject", "importance", "to", "name", "chat_id", "team_id", "channel_id", "drive_id", "folder"):
         if key in cfg and (not isinstance(cfg[key], str) or not cfg[key].strip() or len(cfg[key]) > 512):
             return f"m365 trigger '{key}' must be a non-empty string"
     for key in ("has_attachments", "mentions_me", "include_own"):
@@ -198,6 +199,10 @@ def m365_config_error(cfg: dict[str, Any]) -> str | None:
         return "m365 trigger teams.message needs 'chat_id', or 'team_id' and 'channel_id'"
     if cfg["event"] == "file.changed" and not cfg.get("drive_id"):
         return "m365 trigger file.changed needs 'drive_id' (a document library id, or 'me' for OneDrive)"
+    if "kind" in cfg and cfg["kind"] not in M365_FILE_KINDS:
+        return f"m365 trigger 'kind' must be one of {', '.join(M365_FILE_KINDS)}"
+    if "folder" in cfg and not cfg["folder"].strip("/ "):
+        return "m365 trigger 'folder' must be a folder path like 'Contracts/2026' (omit it for the whole library)"
     if cfg.get("importance") not in (None, "low", "normal", "high"):
         return "m365 trigger 'importance' must be low, normal or high"
     if cfg["event"] == "calendar.upcoming":

@@ -89,6 +89,12 @@ def matches(trigger: Trigger, kind: str, payload: dict[str, Any]) -> bool:
                 return False
             if payload.get("by_me") and not cfg.get("include_own"):
                 return False  # changes made by the user (or their agent) never start a workflow
+            if cfg.get("kind") and payload.get("kind") != cfg["kind"]:
+                return False
+            if cfg.get("folder"):  # the folder itself and everything below it
+                want = str(cfg["folder"]).strip("/ ").casefold()
+                if not f"{payload.get('folder') or ''}/".casefold().startswith(f"{want}/"):
+                    return False
             return not (cfg.get("name") and not fnmatchcase(str(payload.get("name", "")).casefold(),
                                                             str(cfg["name"]).casefold()))
         if payload["event"] == "mail.sent":

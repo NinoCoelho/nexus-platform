@@ -38,6 +38,9 @@ class FakeGraph:
         self.delta: list[dict[str, Any]] = []  # pending drive changes, consumed by the next delta call
         self.delta_calls = 0
         self.fail_delta = False
+        self.folders: dict[str, dict[str, Any]] = {}  # folder id -> driveItem
+        self.fail_folders = False
+        self.children: dict[str, list[dict[str, Any]]] = {}  # "root" / folder id -> children (paged by 2)
 
     def handle(self, request: httpx.Request) -> httpx.Response | None:
         url = str(request.url)
@@ -69,6 +72,22 @@ class FakeGraph:
             if token == "P2":
                 return httpx.Response(200, json={"value": self.delta[2:], "@odata.deltaLink": f"{GRAPH}/drives/D1/root/delta?token=T1"})
             return httpx.Response(200, json={"value": [], "@odata.deltaLink": f"{GRAPH}/drives/D1/root/delta?token={token}"})
+        if path.endswith("/children"):
+            rows = self.children.get(path.split("/")[-2], [])
+            skip = int(request.url.params.get("skip") or 0)
+            more = {"@odata.nextLink": f"{GRAPH}{path[5:]}?skip={skip + 2}"} if skip + 2 < len(rows) else {}
+            return httpx.Response(200, json={"value": rows[skip:skip + 2], **more})
+        if "/items/" in path:
+            if self.fail_folders:
+                return httpx.Response(500, json={})
+            f = self.folders.get(path.split("/items/")[1])
+            return httpx.Response(200, json=f) if f else httpx.Response(404, json={})
+        if path == "/v1.0/sites":
+            return httpx.Response(200, json={"value": [{"id": "S1", "displayName": "Legal", "webUrl": "https://sp/legal"}]})
+        if path == "/v1.0/sites/S1/drives":
+            return httpx.Response(200, json={"value": [{"id": "D1", "name": "Documents"}]})
+        if path == "/v1.0/drives/DENIED":
+            return httpx.Response(401, json={"error": "SECRET"})
         if path.endswith("/me/calendarView"):
             return httpx.Response(200, json={"value": self.events})
         return httpx.Response(404, json={})
@@ -378,7 +397,7 @@ async def test_file_changed_uses_the_delta_feed(tmp_path: Path) -> None:
     await poller.poll_all()  # follows nextLink, folders are skipped, link advances
     pay = {d[1]["payload"]["id"]: d[1]["payload"] for d in delivered}
     assert set(pay) == {"F1", "F2", "F3"}
-    assert pay["F1"]["change"] == "changed" and pay["F1"]["by_me"] is False and pay["F1"]["modified_by"] == "Bob"
+    assert pay["F1"]["change"] == "changed" and pay["F1"]["kind"] == "modified" and pay["F1"]["by_me"] is False and pay["F1"]["modified_by"] == "Bob"
     assert pay["F2"]["change"] == "deleted" and pay["F3"]["by_me"] is True
     assert "T1" in estore.m365_get_cursor(uid, "files:D1")["link"]
     n = len(delivered)
@@ -397,3 +416,104 @@ async def test_file_delta_error_keeps_the_cursor(tmp_path: Path) -> None:
     graph.fail_delta = True
     await poller.poll_all()  # a Graph failure must not lose or reset the position
     assert estore.m365_get_cursor(uid, "files:D1") == before and delivered == []
+
+
+def _in(it: dict[str, Any], parent: str, created: str = "") -> dict[str, Any]:
+    return {**it, "parentReference": {"id": parent}, **({"createdDateTime": created} if created else {})}
+
+
+async def _file_env(tmp_path: Path):
+    app, graph, uid, poller, delivered, clock, result = await _env(tmp_path)
+    estore = app.state.platform.enterprise.estore
+    estore.m365_set_wants(uid, [{"event": "file.changed", "drive_id": "D1"}])
+    await poller.poll_all()  # T0: start from now
+
+    async def step(*changes: dict[str, Any]) -> list[dict[str, Any]]:
+        """One poll 5 minutes later with these pending changes -> the payloads it delivered."""
+        cur = estore.m365_get_cursor(uid, "files:D1")
+        estore.m365_put_cursor(uid, "files:D1", {**cur, "link": f"{GRAPH}/drives/D1/root/delta?token=T0"})
+        graph.delta, n = list(changes), len(delivered)
+        clock.now += dt.timedelta(minutes=5)
+        await poller.poll_all()
+        return [d[1]["payload"] for d in delivered[n:]]
+
+    return estore, graph, uid, step, result
+
+
+async def test_file_kind_created_modified_deleted(tmp_path: Path) -> None:
+    estore, _, uid, step, result = await _file_env(tmp_path)
+    new = _in(_file("N", "new.docx"), "", "2026-01-01T12:02:00Z")
+    old = _in(_file("O", "old.docx"), "", "2025-06-01T00:00:00Z")
+    gone = _in(_file("G", "", deleted=True), "", "2026-01-01T12:02:00Z")
+    result["status"] = 503
+    assert await step(new) == []
+    result["status"] = 202  # a refused pass must not turn "created" into "modified" on the retry
+    got = {p["id"]: (p["kind"], p["change"]) for p in await step(new, old, gone)}
+    assert got == {"N": ("created", "changed"), "O": ("modified", "changed"), "G": ("deleted", "deleted")}
+    edited = {**new, "lastModifiedDateTime": "2026-01-01T12:12:00Z"}
+    assert [p["kind"] for p in await step(edited)] == ["modified"]  # created only once
+    late = _in(_file("L", "late.docx"), "", "2026-01-01T12:13:00Z")  # before the last pass, shown late
+    assert [p["kind"] for p in await step(late)] == ["created"]
+    for _ in range(3):
+        await step()
+    assert estore.m365_get_cursor(uid, "files:D1")["created"] == {}  # the memory is bounded
+
+
+async def test_file_created_before_the_trigger_existed_is_modified(tmp_path: Path) -> None:
+    estore, _, uid, step, _ = await _file_env(tmp_path)
+    assert [p["kind"] for p in await step(_in(_file("B", "b"), "", "2026-01-01T11:58:00Z"))] == ["modified"]
+    # a cursor saved by an older version (link only) keeps working
+    estore.m365_put_cursor(uid, "files:D1", {"link": "x"})
+    assert [p["kind"] for p in await step(_in(_file("C", "c"), "", "2026-01-01T12:07:00Z"))] == ["modified"]
+    assert [p["kind"] for p in await step(_in(_file("E", "e"), "", "2026-01-01T12:12:00Z"))] == ["created"]
+
+
+async def test_file_folder_is_resolved_from_the_parent(tmp_path: Path) -> None:
+    estore, graph, uid, step, _ = await _file_env(tmp_path)
+    graph.folders = {
+        "R": {"id": "R", "name": "root", "root": {}},
+        "A": {"id": "A", "name": "2026", "parentReference": {"path": "/drives/D1/root:/Contratos%20%26%20Atas"}},
+        "T": {"id": "T", "name": "Top", "parentReference": {"path": "/drives/D1/root:"}},
+    }
+    graph.seen.clear()
+    got = {p["id"]: p.get("folder") for p in await step(
+        _in(_file("1", "a"), "A"), _in(_file("2", "b"), "A"), _in(_file("3", "c"), "R"),
+        _in(_file("4", "d"), "T"), _in(_file("5", "e", deleted=True), "GONE"))}
+    assert got == {"1": "Contratos & Atas/2026", "2": "Contratos & Atas/2026", "3": "", "4": "Top", "5": None}
+    assert sum("/items/A" in u for u in graph.seen) == 1  # one lookup per folder
+    graph.fail_folders = True
+    assert await step(_in(_file("6", "f"), "A")) == []  # Graph failure: nothing is lost, retried later
+    graph.fail_folders = False
+    assert [p["id"] for p in await step(_in(_file("6", "f"), "A"))] == ["6"]
+
+
+async def test_browse_sites_libraries_and_folders(tmp_path: Path) -> None:
+    app, idp, master = await _setup(tmp_path)
+    graph = FakeGraph()
+    graph.children = {"root": [{"id": "A", "name": "Contracts", "folder": {}}, {"id": "x", "name": "SECRET.docx"},
+                               {"id": "B", "name": "HR", "folder": {}}], "A": []}
+    install_transport(app, graph.handle, idp.handle)
+    store = app.state.platform.store
+    store.create_plan("m365on", "on", None, 25, 0, 20, "pool", json.dumps({"can_m365": True}))
+    store.create_plan("m365off", "off", None, 25, 0, 20, "pool", json.dumps({"can_m365": False}))
+    ana = await make_user(app, master, "ana@corp.com", "m365on")
+    bob = await make_user(app, master, "bob@corp.com", "m365off")
+    async with client(app) as c:
+        assert (await c.get("/m365/browse/sites?q=x")).status_code == 401
+    async with client(app, bob) as c:
+        assert (await c.get("/m365/browse/sites?q=x")).status_code == 403
+    async with client(app, ana) as c:
+        r = await c.get("/m365/browse/sites?q=x")
+        assert r.status_code == 409 and "m365_not_connected" in r.text
+    await _connect(app, ana)
+    async with client(app, ana) as c:
+        assert (await c.get("/m365/browse/sites?q=legal")).json()["sites"][0]["site_id"] == "S1"
+        assert (await c.get("/m365/browse/drives?site_id=S1")).json()["drives"][0]["drive_id"] == "D1"
+        r = (await c.get("/m365/browse/folders?drive_id=D1")).json()
+        assert r == {"folders": [{"item_id": "A", "name": "Contracts"}, {"item_id": "B", "name": "HR"}], "truncated": False}
+        assert (await c.get("/m365/browse/folders?drive_id=me&item_id=A")).json()["folders"] == []
+        for bad in ("sites", "drives", "folders", "folders?drive_id=a%0Ab"):
+            assert (await c.get(f"/m365/browse/{bad}")).status_code == 400, bad
+        assert (await c.get("/m365/browse/mail")).status_code == 422
+        r = await c.get("/m365/browse/drive?drive_id=DENIED")  # Graph's 401 must not sign the user out
+        assert r.status_code == 409 and "SECRET" not in r.text

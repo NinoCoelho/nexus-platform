@@ -50,6 +50,11 @@ def board(path: str): return {"path": path, "title": "Main board", "lanes": [{"i
 def tree(): return [{"path": f"inbox/n{i}.md", "type": "file", "size": 1, "mtime": 1} for i in range(3)] + [{"path": "other/x.md", "type": "file", "size": 1, "mtime": 1}]
 @app.get("/api/satellite/devices")
 def devices(): return []
+@app.get("/m365/browse/{what}")
+def m365_browse(what: str, item_id: str = ""):
+    return {"sites": {"sites": [{"site_id": "S1", "name": "Legal", "link": "https://corp.sharepoint.com/sites/legal"}]},
+            "drives": {"drives": [{"drive_id": "b!D1", "name": "Documents"}]}, "drive": {"name": "Documents"},
+            "folders": {"folders": [] if item_id == "F2" else [{"item_id": "F2", "name": "2026"}] if item_id else [{"item_id": "F1", "name": "Contracts"}], "truncated": False}}[what]
 @app.get("/__calls")
 def calls(): return CALLS
 @app.put("/__seed/{name}")

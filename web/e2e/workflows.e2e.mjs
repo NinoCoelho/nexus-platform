@@ -87,6 +87,28 @@ await step("paused gate: Approve on the node resumes the run", async () => {
   await page.locator('.wfx-node[data-stage="after"].st-COMPLETED').waitFor({ timeout: 10000 });
 });
 
+await step("SharePoint trigger: the picker fills library and folder", async () => {
+  await seed("spfiles", `id: spfiles\ntriggers: [{type: m365, event: file.changed, drive_id: me, folder: Old}]\nstages:\n  - {id: a, type: tool, tool: http_call, args: {url: "http://x"}}\n`);
+  await open("spfiles");
+  await page.locator(".wfx-node", { hasText: "file.changed" }).first().click();
+  const drawer = page.locator("aside.drawer");
+  await drawer.getByRole("button", { name: "Choose…" }).click();
+  const dlg = page.getByRole("dialog", { name: "Choose a library or folder" });
+  await dlg.getByRole("textbox").fill("legal");
+  await dlg.getByRole("button", { name: "Search", exact: true }).click();
+  await dlg.getByRole("button", { name: /Legal/ }).click();
+  await dlg.getByRole("button", { name: "Documents" }).click();
+  await dlg.getByRole("button", { name: "Contracts" }).click();
+  await dlg.getByRole("button", { name: "2026" }).click();
+  await dlg.getByText("No folders in here.").waitFor();
+  await page.screenshot({ path: `${OUT}/t5-picker.png` });
+  await dlg.getByRole("button", { name: "Watch this folder" }).click();
+  await drawer.getByText("Documents", { exact: true }).waitFor();
+  const vals = await drawer.locator("input").evaluateAll((els) => els.map((e) => e.value));
+  if (!vals.includes("b!D1") || !vals.includes("Contracts/2026")) throw new Error("fields: " + vals.join("|"));
+  await page.screenshot({ path: `${OUT}/t5-drawer.png` });
+});
+
 console.log("page errors:", errs.length ? "\n" + errs.slice(0, 8).join("\n") : "none");
 console.log(fails ? `${fails} step(s) FAILED` : "ALL STEPS OK");
 await browser.close();
