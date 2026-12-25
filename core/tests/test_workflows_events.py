@@ -429,6 +429,22 @@ def test_m365_own_messages_and_changes_never_trigger_unless_opted_in():
     assert not matches(Trigger("m365", {**f, "name": "*.docx"}), M365_EVENT, ev)
 
 
+def test_m365_file_kind_and_folder_filters():
+    from platform_core.workflows.triggers import M365_EVENT
+
+    def hit(cfg, **ev):
+        return matches(Trigger("m365", {"event": "file.changed", "drive_id": "D1", **cfg}), M365_EVENT,
+                       {"event": "file.changed", "drive_id": "D1", "name": "a.pdf", **ev})
+
+    assert hit({"kind": "created"}, kind="created") and not hit({"kind": "created"}, kind="modified")
+    assert not hit({"kind": "created"})  # an event without the field never passes the filter
+    assert hit({}, kind="deleted")
+    f = {"folder": "/Contratos/2026/"}
+    assert hit(f, folder="contratos/2026") and hit(f, folder="Contratos/2026/Jan")
+    assert not hit(f, folder="Contratos/2026-old") and not hit(f, folder="Contratos")
+    assert not hit(f, folder="") and not hit(f)  # library root / unknown folder
+
+
 def test_m365_mail_sent_matching():
     from platform_core.workflows.triggers import M365_EVENT
 
@@ -448,6 +464,9 @@ def test_m365_mail_sent_matching():
     ("{type: m365, event: teams.message, chat_id: C, mentions_me: maybe}", "true or false"),
     ("{type: m365, event: file.changed}", "drive_id"),
     ("{type: m365, event: file.changed, drive_id: D, include_own: 1}", "true or false"),
+    ("{type: m365, event: file.changed, drive_id: D, kind: moved}", "created, modified, deleted"),
+    ("{type: m365, event: file.changed, drive_id: D, kind: [created]}", "created, modified, deleted"),
+    ("{type: m365, event: file.changed, drive_id: D, folder: '/'}", "folder path"),
     ("{type: m365, event: mail.sent, to: 5}", "non-empty string"),
 ])
 def test_m365_new_trigger_validation(trigger, err, env):

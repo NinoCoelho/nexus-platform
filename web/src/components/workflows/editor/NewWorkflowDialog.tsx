@@ -4,7 +4,7 @@
 // Commercial use requires a separate license.
 
 import { useState } from "react";
-import { useT } from "../../../i18n";
+import { hasKey, useT, type I18nKey } from "../../../i18n";
 import { Button } from "../../Button";
 import { Input } from "../../Input";
 import { Dialog } from "../../ui";
@@ -27,19 +27,24 @@ export function NewWorkflowDialog({ open, triggerCatalog, taken, onCreate, onClo
   const [id, setId] = useState("");
   const [trigger, setTrigger] = useState("manual");
   const bad = id !== "" && (!ID_RE.test(id) || taken.includes(id));
+  // Short translated text; a trigger type this build does not know falls back to the server's description.
+  const describe = (k: string) => {
+    const key = `workflows.ed.new.desc.${k}`;
+    return hasKey(key) ? t(key as I18nKey) : triggerCatalog[k].description;
+  };
   return (
     <Dialog open={open} title={t("workflows.new")} onClose={onClose} wide
       actions={<><Button onClick={onClose}>{t("workflows.ed.code.cancel")}</Button><Button variant="primary" disabled={!id || bad} onClick={() => onCreate(id, trigger)}>{t("workflows.create")}</Button></>}>
       <Input label={t("workflows.ed.new.name")} value={id} placeholder={t("workflows.newPlaceholder")} onChange={(e) => setId(e.target.value.trim())}
         error={bad ? (taken.includes(id) ? t("workflows.ed.new.taken") : t("workflows.ed.new.badId")) : undefined} autoFocus />
-      <div className="field"><span className="label">{t("workflows.ed.new.trigger")}</span>
+      <div className="field trig-field"><span className="label">{t("workflows.ed.new.trigger")}</span>
         <div className="trig-cards" role="radiogroup" aria-label={t("workflows.ed.new.trigger")}>
           {ORDER.filter((k) => triggerCatalog[k]).map((k) => {
             const I = ICONS[k] ?? Play;
             return (
               <button key={k} type="button" role="radio" aria-checked={trigger === k} className={`trig-card ${trigger === k ? "active" : ""}`} onClick={() => setTrigger(k)}>
                 <span className="trig-card-head"><I size={15} aria-hidden /><strong>{triggerCatalog[k].label}</strong></span>
-                <small>{triggerCatalog[k].description}</small>
+                <small>{describe(k)}</small>
               </button>
             );
           })}

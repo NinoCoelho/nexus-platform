@@ -251,6 +251,30 @@ async def sp_list(graph: GraphClient, a: dict[str, Any]) -> dict[str, Any]:
                       for s in data.get("value", [])]}
 
 
+BROWSE_MAX_PAGES = 10
+
+
+async def sp_browse(graph: GraphClient, what: str, a: dict[str, Any]) -> dict[str, Any]:
+    """Library/folder picker of the web UI: names and ids only, never file names or content."""
+    if what == "sites":
+        return await sp_list(graph, {"site_search": a.get("q"), "limit": 25})
+    if what == "drives":
+        return await sp_list(graph, {"site_id": _id(a.get("site_id"), "site_id")})
+    drive = _drive_path(a)
+    if what == "drive":
+        d = await _get(graph, f"{drive}?$select=id,name,webUrl")
+        return {"name": d.get("name"), "link": d.get("webUrl")}
+    where = f"/items/{_id(a['item_id'], 'item_id')}" if a.get("item_id") else "/root"
+    url, folders = f"{drive}{where}/children?$select=id,name,folder&$top=200", []
+    for _ in range(BROWSE_MAX_PAGES):  # Graph has no folder-only filter here
+        data = await _get(graph, url)
+        folders += [{"item_id": i.get("id"), "name": i.get("name")} for i in data.get("value", []) if "folder" in i]
+        url = str(data.get("@odata.nextLink") or "")
+        if not url:
+            break
+    return {"folders": folders, "truncated": bool(url)}
+
+
 async def sp_read(graph: GraphClient, a: dict[str, Any], max_bytes: int) -> dict[str, Any]:
     drive, item = _drive_path(a), _id(a.get("item_id"), "item_id")
     meta = await _get(graph, f"{drive}/items/{item}?$select=id,name,size,webUrl,file,folder")

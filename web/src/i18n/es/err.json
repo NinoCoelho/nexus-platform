@@ -117,6 +117,8 @@
   "err.invalid_session_id": "ID de sesión no válido.",
   "err.account_offboarded": "La cuenta está dada de baja y no se puede reactivar.",
   "err.feature_disabled": "Esta función no está habilitada para tu grupo.",
+  "err.m365_browse_failed": "No se pudo leer de Microsoft 365. Comprueba tu acceso a ese sitio o inténtalo de nuevo en breve.",
+  "err.m365_not_connected": "Microsoft 365 no está conectado. Conéctalo en Ajustes.",
   "err.m365_not_enabled": "El conector de Microsoft 365 está apagado.",
   "err.m365_no_secret": "El secreto de cliente de Microsoft 365 no está configurado.",
   "err.sharepoint_listing_denied": "La aplicación no puede listar los sitios. Agréguelos manualmente.",

@@ -55,7 +55,9 @@ function Field({ name, schema, required, value, onChange, variables, widgets }: 
     case "enum":
       control = (
         <Combobox aria-label={label} value={value === undefined ? "" : String(value)}
-          options={(schema.enum ?? []).map((o) => ({ value: String(o), label: String(o) }))}
+          options={[ // an optional choice can be cleared again
+            ...(!required && value !== undefined ? [{ value: "", label: "—" }] : []),
+            ...(schema.enum ?? []).map((o) => ({ value: String(o), label: String(o) }))]}
           onChange={(x) => onChange(x === "" ? undefined : (schema.enum ?? []).find((o) => String(o) === x) ?? x)} />
       );
       break;

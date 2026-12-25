@@ -117,6 +117,8 @@
   "err.invalid_session_id": "ID de sessão inválido.",
   "err.account_offboarded": "A conta foi desligada e não pode ser reativada.",
   "err.feature_disabled": "Este recurso não está habilitado para o seu grupo.",
+  "err.m365_browse_failed": "Não foi possível ler do Microsoft 365. Verifique seu acesso a esse site ou tente de novo em instantes.",
+  "err.m365_not_connected": "O Microsoft 365 não está conectado. Conecte em Configurações.",
   "err.m365_not_enabled": "O conector do Microsoft 365 está desligado.",
   "err.m365_no_secret": "O segredo do cliente do Microsoft 365 não está configurado.",
   "err.sharepoint_listing_denied": "O app não tem permissão para listar os sites. Adicione-os manualmente.",

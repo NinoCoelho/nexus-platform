@@ -19,6 +19,7 @@ export default defineConfig({
       "/auth": gateway,
       "/admin": gateway,
       "/directory": gateway,
+      "/m365": gateway,
       "/quota": gateway,
       "/healthz": gateway,
     },
