@@ -24,5 +24,15 @@
   "shell.update.button": "Actualizar",
   "shell.update.running": "Actualizando…",
   "shell.update.done": "Actualización completada",
-  "shell.update.failed": "Error en la actualización"
+  "shell.update.failed": "Error en la actualización",
+  "shell.release.button": "Notas de la versión",
+  "shell.release.version": "Versión {version}",
+  "shell.release.title": "Notas de la versión",
+  "shell.release.current": "Versión actual",
+  "shell.release.new": "Nueva versión",
+  "shell.release.features": "Novedades",
+  "shell.release.fixes": "Correcciones",
+  "shell.release.other": "Otros cambios",
+  "shell.release.empty": "No hay notas disponibles para esta versión.",
+  "shell.release.close": "Cerrar"
 }

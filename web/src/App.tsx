@@ -27,6 +27,7 @@ import {
   Settings,
   LogOut,
   RefreshCw,
+  FileText,
 } from "lucide-react";
 import { ApiError, api, getToken, setToken } from "./api";
 import type { Me } from "./types";
@@ -60,7 +61,8 @@ import { m365ErrorKey } from "./components/settings/sections/M365Section";
 const Mente = lazy(() => import("./screens/Mente"));
 const SuggestionsInbox = lazy(() => import("./components/suggestions/SuggestionsInbox"));
 import { useSuggestionCount } from "./components/suggestions/SuggestionsInbox";
-import { usePlatformVersion, type PlatformVersionInfo } from "./hooks/usePlatformVersion";
+import { usePlatformVersion, versionLabel, type PlatformVersionInfo } from "./hooks/usePlatformVersion";
+import { ReleaseNotesDialog } from "./components/admin/ReleaseNotesDialog";
 import { useCollabNews } from "./hooks/useCollabNews";
 import { NotificationsProvider } from "./components/notifications/NotificationsProvider";
 import { NotificationsHeader } from "./components/notifications/NotificationsHeader";
@@ -184,6 +186,7 @@ function Shell() {
   // nav item. Polling — including the restart window — lives in usePlatformVersion.
   const { info: versionInfo, requestUpdate } = usePlatformVersion();
   const [updateState, setUpdateState] = useState<"idle" | "running" | "done" | "failed">("idle");
+  const [notesOpen, setNotesOpen] = useState(false);
   const versionAtStart = useRef<string | null>(null);
   const seenUpdating = useRef(false);
   const startUpdate = useCallback(async () => {
@@ -410,6 +413,7 @@ function Shell() {
                 state={updateState}
                 collapsed={collapsed}
                 onStart={startUpdate}
+                onNotes={() => setNotesOpen(true)}
               />
             </>
           )}
@@ -419,6 +423,10 @@ function Shell() {
           collapsed={collapsed}
           quotaPct={showQuota ? usedPct : null}
           onSettings={() => setSettingsOpen(true)}
+          version={meSafe.role === "master" && versionInfo?.current
+            ? versionLabel(versionInfo.current, versionInfo.current_commit)
+            : null}
+          onVersion={() => setNotesOpen(true)}
           onLogout={() => { setToken(null); setMe(null); setView("auth"); }}
         />
         {!collapsed && (
@@ -449,6 +457,14 @@ function Shell() {
       </header>
 
       <SettingsDialog open={settingsOpen} onClose={() => setSettingsOpen(false)} />
+      {meSafe.role === "master" && (
+        <ReleaseNotesDialog
+          open={notesOpen}
+          info={versionInfo}
+          onClose={() => setNotesOpen(false)}
+          onUpdate={updateState === "running" ? undefined : startUpdate}
+        />
+      )}
 
       <main className="main-area">
         <ApprovalBanner enabled={satelliteAllowed} />
@@ -563,11 +579,13 @@ function UpdateNotice({
   state,
   collapsed,
   onStart,
+  onNotes,
 }: {
   info: PlatformVersionInfo | null;
   state: "idle" | "running" | "done" | "failed";
   collapsed: boolean;
   onStart: () => void;
+  onNotes: () => void;
 }) {
   const { t } = useT();
   if (state === "idle" && !info?.update_available) return null;
@@ -580,8 +598,20 @@ function UpdateNotice({
   return (
     <div title={collapsed ? status : undefined} style={{ display: "flex", flexDirection: "column", gap: 2, padding: "0 10px 6px" }}>
       {!collapsed && <span style={{ fontSize: 11, opacity: 0.75, paddingLeft: 4 }}>{status}</span>}
+      {!collapsed && info?.update_available && (
+        <span style={{ fontSize: 11, paddingLeft: 4 }}>
+          {versionLabel(info.current, info.current_commit)} → {versionLabel(info.latest, info.latest_commit)}
+        </span>
+      )}
+      {!collapsed && (
+        <button className="nav-item" onClick={onNotes}>
+          <FileText size={16} />
+          <span>{t("shell.release.button")}</span>
+        </button>
+      )}
       {state === "idle" && (
-        <button className="nav-item" onClick={onStart} title={collapsed ? status : undefined}>
+        // collapsed rail has no room for the versions: open the dialog first
+        <button className="nav-item" onClick={collapsed ? onNotes : onStart} title={collapsed ? status : undefined}>
           <RefreshCw size={16} />
           <span>{t("shell.update.button")}</span>
         </button>
@@ -598,12 +628,17 @@ function UserMenu({
   quotaPct,
   onSettings,
   onLogout,
+  version,
+  onVersion,
 }: {
   me: Me;
   collapsed: boolean;
   quotaPct: number | null;
   onSettings: () => void;
   onLogout: () => void;
+  /** Running platform version (master only). */
+  version: string | null;
+  onVersion: () => void;
 }) {
   const { t } = useT();
   const [open, setOpen] = useState(false);
@@ -664,6 +699,11 @@ function UserMenu({
           <button className="user-pop-item" role="menuitem" aria-label={t("shell.user.settings")} onClick={() => { setOpen(false); onSettings(); }}>
             <Settings size={15} /> {t("shell.user.settings")}
           </button>
+          {version && (
+            <button className="user-pop-item" role="menuitem" onClick={() => { setOpen(false); onVersion(); }}>
+              <FileText size={15} /> {t("shell.release.version", { version })}
+            </button>
+          )}
           <button className="user-pop-item" role="menuitem" onClick={onLogout}>
             <LogOut size={15} /> {t("shell.user.logout")}
           </button>
