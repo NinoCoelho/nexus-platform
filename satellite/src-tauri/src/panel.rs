@@ -139,7 +139,7 @@ fn create(app: &AppHandle, view: Option<&str>) -> Option<WebviewWindow> {
 /// Tray click: opens the panel under the icon, or hides it if it is open.
 pub fn toggle(app: &AppHandle) {
     if let Some(w) = app.get_webview_window(LABEL) {
-        if w.is_visible().unwrap_or(false) {
+        if w.is_visible().unwrap_or(false) && !dialog_open() {
             let _ = w.hide();
             return;
         }
@@ -199,15 +199,42 @@ pub fn panel_hide(app: AppHandle) {
 }
 
 pub fn hide(app: &AppHandle) {
+    if dialog_open() {
+        return;
+    }
     if let Some(w) = app.get_webview_window(LABEL) {
         let _ = w.hide();
+    }
+}
+
+/// A system dialog attached to the panel is open. The dialog takes the focus, and hiding the panel
+/// would take the dialog away with it.
+static DIALOG: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub struct DialogGuard(());
+
+/// Keeps the panel on screen until dropped. `None` = a dialog is already open.
+pub fn hold_for_dialog() -> Option<DialogGuard> {
+    // `then`, not `then_some`: a guard built and dropped on refusal would release the open dialog
+    (!DIALOG.swap(true, std::sync::atomic::Ordering::SeqCst)).then(|| DialogGuard(()))
+}
+
+fn dialog_open() -> bool {
+    DIALOG.load(std::sync::atomic::Ordering::SeqCst)
+}
+
+impl Drop for DialogGuard {
+    fn drop(&mut self) {
+        // the focus is still travelling back from the dialog to the panel
+        *GRACE_UNTIL.lock().unwrap_or_else(|e| e.into_inner()) = Some(Instant::now() + Duration::from_millis(500));
+        DIALOG.store(false, std::sync::atomic::Ordering::SeqCst);
     }
 }
 
 /// Called for `Focused(false)` on the panel window: acts like a menu and goes away.
 pub fn on_blur(app: &AppHandle) {
     // A maximized chat is a normal window: it keeps its place when another app takes focus.
-    if PINNED.load(std::sync::atomic::Ordering::SeqCst) || expanded() {
+    if PINNED.load(std::sync::atomic::Ordering::SeqCst) || expanded() || dialog_open() {
         return;
     }
     if GRACE_UNTIL.lock().unwrap_or_else(|e| e.into_inner()).is_some_and(|t| Instant::now() < t) {
@@ -302,6 +329,16 @@ mod tests {
         assert_eq!(parse_size("10x10"), None);
         assert_eq!(parse_size("99999x800"), None);
         assert_eq!(parse_size("abc"), None);
+    }
+
+    #[test]
+    fn one_dialog_at_a_time() {
+        let first = hold_for_dialog();
+        assert!(first.is_some() && dialog_open());
+        assert!(hold_for_dialog().is_none());
+        assert!(dialog_open(), "a refused request must not release the first");
+        drop(first);
+        assert!(!dialog_open());
     }
 
     const A: fn(f64, f64) -> Anchor = |x, y| Anchor { x, y, w: 30.0, h: 24.0 };

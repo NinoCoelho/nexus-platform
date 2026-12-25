@@ -393,7 +393,13 @@ fn set_paused(core: Cx, paused: bool) {
 
 #[tauri::command]
 async fn add_allowed_dir(app: AppHandle, core: Cx<'_>) -> Result<Option<String>, String> {
-    let picked = app.dialog().file().set_title(tr(core.lang(), "dialog.pickFolder")).blocking_pick_folder();
+    let Some(_open) = crate::panel::hold_for_dialog() else { return Ok(None) };
+    let mut dialog = app.dialog().file().set_title(tr(core.lang(), "dialog.pickFolder"));
+    // Without a parent the dialog attaches to whichever window comes first, possibly a hidden one.
+    if let Some(w) = app.get_webview_window(crate::panel::LABEL) {
+        dialog = dialog.set_parent(&w);
+    }
+    let picked = dialog.blocking_pick_folder();
     let Some(p) = picked else { return Ok(None) };
     let path = p.into_path().map_err(|e| e.to_string())?;
     let canon = std::fs::canonicalize(&path).map_err(|e| e.to_string())?;
