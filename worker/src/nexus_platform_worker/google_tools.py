@@ -3,7 +3,7 @@
 # See LICENSE for details.
 # Commercial use requires a separate license.
 
-"""gmail / gcalendar / gdrive / gsheets — the user's own Google accounts.
+"""gmail / gcalendar / gdrive / gsheets / gtasks / gpeople / gchat — the user's own Google accounts.
 
 The worker holds NO Google token: each call goes to the gateway (``/internal/google/<op>``,
 ephemeral instance token), which acts as one of the user's connected accounts. Every action
@@ -47,6 +47,15 @@ ACTIONS: dict[str, dict[str, str]] = {
         "accounts": "accounts", "sheets": "gsheets_sheets", "read": "gsheets_read",
         "write": "gsheets_write", "add_rows": "gsheets_add_rows",
     },
+    # the next three belong to feature packs the admin turns on (otherwise: pack_disabled)
+    "gtasks": {
+        "accounts": "accounts", "lists": "gtasks_lists", "list": "gtasks_list", "create": "gtasks_create",
+        "update": "gtasks_update", "complete": "gtasks_complete",
+    },
+    "gpeople": {"accounts": "accounts", "find": "gpeople_find"},
+    "gchat": {
+        "accounts": "accounts", "spaces": "gchat_spaces", "messages": "gchat_messages", "send": "gchat_send",
+    },
 }
 # Gateway ops that only READ. EVERYTHING ELSE needs the human's approval (fail closed: a new
 # op that is not listed here asks first, even a draft).
@@ -54,7 +63,7 @@ READ_ONLY_OPS = frozenset({
     "accounts", "gmail_search", "gmail_read", "gmail_labels", "gmail_attachment",
     "gcal_calendars", "gcal_list", "gcal_get", "gcal_free_busy",
     "gdrive_search", "gdrive_list", "gdrive_drives", "gdrive_read", "gdrive_info", "gdrive_permissions",
-    "gsheets_sheets", "gsheets_read",
+    "gsheets_sheets", "gsheets_read", "gtasks_lists", "gtasks_list", "gpeople_find", "gchat_spaces", "gchat_messages",
 })
 APPROVAL_OPS = frozenset(op for acts in ACTIONS.values() for op in acts.values()) - READ_ONLY_OPS
 
@@ -99,6 +108,22 @@ DESCRIPTIONS = {
         "antes→depois): write (`sheet`, `range`, `values` matriz de linhas; sem fórmulas), add_rows (`sheet`, "
         "`values`) acrescenta linhas no fim. " + _ACCOUNT + _NOTE
     ),
+    "gtasks": (
+        "Google Tarefas DO USUÁRIO. action=lists: listas. action=list: `list_id` (vazio = lista padrão), "
+        "`show_completed`, `due_before` (data), `limit`. Escrita (o usuário aprova cada uma num card): create "
+        "(`title`, `notes`, `due` = data, sem hora), update (`id` + campos a mudar), complete (`id`). Fora da lista "
+        "padrão, repita o `list_id`. " + _ACCOUNT + _NOTE
+    ),
+    "gpeople": (
+        "Contatos Google DO USUÁRIO (salvos, pessoas com quem trocou e-mail e, em conta Workspace, o diretório da "
+        "empresa). action=find: `query` (nome ou e-mail) → e-mails e telefones. Use para descobrir o e-mail de alguém "
+        "antes de escrever; com mais de um resultado plausível, pergunte qual. " + _ACCOUNT + _NOTE
+    ),
+    "gchat": (
+        "Google Chat DO USUÁRIO (somente contas Google Workspace). action=spaces: espaços e conversas com o id em "
+        "`space`. action=messages: `space`, `since` (ISO), `limit` (1-50), mais recentes primeiro. Escrita (o usuário "
+        "aprova num card): send (`space`, `text`) envia como o usuário. " + _ACCOUNT + _NOTE
+    ),
 }
 
 _S, _I, _B = {"type": "string"}, {"type": "integer"}, {"type": "boolean"}
@@ -122,6 +147,12 @@ PROPS: dict[str, dict[str, Any]] = {
         "file_id": _S, "sheet": _S, "range": _S,
         "values": {"type": "array", "items": {"type": "array", "items": {}}},
     },
+    "gtasks": {
+        "list_id": _S, "id": _S, "title": _S, "notes": _S, "due": _S, "due_before": _S, "show_completed": _B,
+        "limit": _I,
+    },
+    "gpeople": {"query": _S, "limit": _I},
+    "gchat": {"space": _S, "since": _S, "limit": _I, "text": _S},
 }
 
 _BATCH = frozenset({"gmail_mark_read", "gmail_label", "gmail_archive", "gmail_trash"})
@@ -141,6 +172,10 @@ def lookup_for(op: str, a: dict[str, Any]) -> tuple[str, dict[str, Any]] | None:
         return "gdrive_info", {"file_id": a.get("file_id"), "folder_id": a.get("folder_id")}
     if op in ("gdrive_upload", "gdrive_mkdir") and a.get("folder_id"):
         return "gdrive_info", {"folder_id": a["folder_id"]}
+    if op in ("gtasks_update", "gtasks_complete"):
+        return "gtasks_get", {"id": a.get("id"), "list_id": a.get("list_id")}
+    if op == "gchat_send":
+        return "gchat_space", {"space": a.get("space")}
     if op == "gsheets_write":
         return "gsheets_read", {k: a.get(k) for k in ("file_id", "sheet", "range")}
     return None
@@ -233,6 +268,24 @@ def _drive_card(op: str, a: dict[str, Any], cur: dict[str, Any]) -> str:
             f"{_fmt_rows(a.get('values'))}")
 
 
+def _work_card(op: str, a: dict[str, Any], cur: dict[str, Any]) -> str:
+    if op == "gchat_send":
+        t = cur.get("target") or {}
+        members = [m for m in t.get("members") or [] if m]
+        return (f"ENVIAR mensagem no Google Chat, como você\nPara: {_clip(t.get('name') or 'conversa', 120)} "
+                f"({_clip(a.get('space'), 80)})\nParticipantes: {_list(members)}\n\n{_clip(a.get('text'), 1500)}")
+    task = cur.get("task") or {}
+    name = _clip(task.get("title") or a.get("id"), 200)
+    if op == "gtasks_complete":
+        return f"CONCLUIR tarefa no Google Tarefas: {name}"
+    fields = "\n".join(f"  {label}: {_clip(a[k], 500)}" for k, label in (
+        ("title", "Título"), ("notes", "Notas"), ("due", "Prazo")) if a.get(k) is not None)
+    if op == "gtasks_create":
+        where = f" (lista {_clip(a['list_id'], 80)})" if a.get("list_id") else ""
+        return f"CRIAR tarefa no Google Tarefas{where}\n{fields}"
+    return f"ALTERAR tarefa no Google Tarefas: {name}\nMudanças:\n{fields}"
+
+
 def approval_prompt(op: str, a: dict[str, Any], account: str, current: dict[str, Any] | None = None) -> str:
     """The text of the approval card: derived ONLY from the arguments that will be sent plus,
     for context, what the gateway says the target currently is. Always names the account."""
@@ -243,6 +296,8 @@ def approval_prompt(op: str, a: dict[str, Any], account: str, current: dict[str,
         text = _calendar_card(op, a, cur)
     elif op.startswith(("gdrive_", "gsheets_")):
         text = _drive_card(op, a, cur)
+    elif op.startswith(("gtasks_", "gchat_")):
+        text = _work_card(op, a, cur)
     else:
         text = f"{op}: {json.dumps(a, ensure_ascii=False)[:600]}"
     return f"Conta Google: {account}\n{text}"
@@ -252,6 +307,7 @@ _HINTS = {
     "not_connected": "Conta Google não conectada ou expirada: o usuário precisa conectar em Configurações → Google.",
     "scope_not_granted": "O usuário não concedeu esta permissão: reconecte a conta em Configurações → Google.",
     "pack_disabled": "O administrador ainda não habilitou esta função do Google (Admin > Google).",
+    "workspace_required": "O Google Chat só funciona com contas Google Workspace (não com @gmail.com).",
     "write_disabled": "O administrador não permite escrita no Google (Admin > Google).",
 }
 

@@ -22,6 +22,12 @@ from google_fakes import ANA, WORK, act_as, b64, connect, mail, setup_apis, setu
 ME = "ana@gmail.com"
 
 
+async def _login_master(app) -> str:
+    async with client(app) as c:
+        r = await c.post("/auth/login", json={"email": "root@corp.com", "password": "pw-root-123"})
+        return r.json()["token"]
+
+
 def sent(call) -> email.message.EmailMessage:
     body = json.loads(call[3])
     return email.message_from_bytes(base64.urlsafe_b64decode(body.get("raw") or body["message"]["raw"]), policy=default)
@@ -34,7 +40,7 @@ def test_worker_and_gateway_agree_on_every_operation() -> None:
     ops = {op for acts in gt.ACTIONS.values() for op in acts.values()}
     assert {op for op in ops - {"accounts"} if OPS[op].write} == gt.APPROVAL_OPS
     assert set(OPS) - ops == {
-        "gmail_brief", "gmail_reply_info", "gdrive_folders"}  # approval cards and the editor's picker
+        "gmail_brief", "gmail_reply_info", "gdrive_folders", "gtasks_get", "gchat_space"}  # approval cards and the editor's picker
     assert not any(OPS[op].write for op in set(OPS) - ops)
     assert set(gt.ACTIONS) == set(gt.PROPS) == set(gt.DESCRIPTIONS)
 
@@ -391,3 +397,106 @@ async def test_sheets(tmp_path: Path, monkeypatch) -> None:
     assert "Vendas" in cards[-1] and apis.writes[-1][1].endswith("'Aba 1':append")
     apis.cells = [["x"] * 2001]
     assert "too large" in (await run("read", file_id="s1", sheet="Aba 1", range="A1:B1"))["error"]
+
+
+# --- optional packs: tasks, people, chat ----------------------------------------------
+
+
+async def test_packs_off_are_refused_before_google_and_before_any_card(tmp_path: Path, monkeypatch) -> None:
+    app, _fake, apis = await setup_apis(tmp_path, WORK, allow_write=True)
+    for name, action, args in (("gtasks", "list", {}), ("gpeople", "find", {"query": "b"}),
+                               ("gchat", "spaces", {}), ("gchat", "send", {"space": "spaces/S1", "text": "oi"})):
+        run, cards = tool(app, monkeypatch, name)
+        assert (await run(action, **args))["code"] == "pack_disabled" and cards == []
+    assert apis.calls == []
+
+
+async def test_turning_a_pack_off_stops_it_for_accounts_that_granted_it(tmp_path: Path, monkeypatch) -> None:
+    app, _fake, apis = await setup_apis(tmp_path, packs=["tasks"])
+    run, _ = tool(app, monkeypatch, "gtasks")
+    assert (await run("list"))["ok"]
+    master = await _login_master(app)
+    async with client(app, master) as c:
+        assert (await c.put("/admin/google", json={"packs": []})).status_code == 200
+    apis.calls.clear()
+    assert (await run("list"))["code"] == "pack_disabled" and apis.calls == []
+
+
+async def test_a_pack_turned_on_later_needs_a_reconnect(tmp_path: Path, monkeypatch) -> None:
+    app, _fake, _apis = await setup_apis(tmp_path)
+    async with client(app, await _login_master(app)) as c:
+        assert (await c.put("/admin/google", json={"packs": ["tasks"]})).status_code == 200
+    run, _ = tool(app, monkeypatch, "gtasks")
+    assert (await run("list"))["code"] == "scope_not_granted"
+
+
+async def test_tasks_read_create_update_and_complete(tmp_path: Path, monkeypatch) -> None:
+    app, _fake, apis = await setup_apis(tmp_path, packs=["tasks"], allow_write=True)
+    run, cards = tool(app, monkeypatch, "gtasks")
+    assert (await run("lists"))["lists"] == [{"id": "L1", "name": "Minhas tarefas"}]
+    got = await run("list", due_before="2026-02-10")
+    assert got["tasks"][0]["due"] == "2026-02-01" and got["tasks"][0]["completed"] is False
+    assert apis.calls[-1][1] == "/tasks/v1/lists/@default/tasks"
+    assert apis.calls[-1][2]["dueMax"].startswith("2026-02-10T00:00") and cards == []
+    assert (await run("create", title="Pagar", due="2026-02-01T23:30:00-03:00"))["created"]
+    assert json.loads(apis.writes[0][3])["due"].startswith("2026-02-01")  # the day the user meant, not UTC's
+    assert (await run("complete", id="K1", list_id="L1"))["completed"]
+    assert apis.writes[1][:2] == ("PATCH", "/tasks/v1/lists/L1/tasks/K1")
+    assert "CONCLUIR" in cards[1] and "Pagar conta" in cards[1]
+    assert (await run("update", id="K1", notes="n"))["updated"] and "Notas: n" in cards[2]
+    assert not (await run("update", id="K1"))["ok"]
+    assert not (await run("create", title="x" * 1025))["ok"]
+    assert len(apis.writes) == 3
+
+
+async def test_people_searches_every_source_and_survives_one_failing(tmp_path: Path, monkeypatch) -> None:
+    app, _fake, apis = await setup_apis(tmp_path, WORK, packs=["people"])
+    run, _ = tool(app, monkeypatch, "gpeople")
+    out = await run("find", query="b")
+    assert [p["emails"] for p in out["people"]] == [["bob@x.com"], ["bia@corp.com"]]  # duplicates merged
+    first = next(c for c in apis.calls if c[1].endswith("searchContacts"))
+    assert "query" not in first[2] or first[2]["query"] == ""  # warm-up comes first
+    denied = httpx.Response(403, json={"error": {"status": "PERMISSION_DENIED"}})
+    apis.fail = {"searchDirectoryPeople": denied}
+    out = await run("find", query="b")
+    assert out["ok"] and out["sources_unavailable"] == ["directory"]
+    apis.fail = {k: denied for k in ("searchDirectoryPeople", "people:searchContacts", "otherContacts:search")}
+    assert (await run("find", query="b"))["ok"] is False
+
+
+async def test_people_on_a_consumer_account_has_no_directory(tmp_path: Path, monkeypatch) -> None:
+    app, _fake, apis = await setup_apis(tmp_path, ANA, packs=["people"])
+    run, _ = tool(app, monkeypatch, "gpeople")
+    assert (await run("find", query="b"))["people"][0]["name"] == "Bob"
+    assert not any("Directory" in c[1] for c in apis.calls)
+
+
+async def test_chat_reads_and_sends_with_the_participants_on_the_card(tmp_path: Path, monkeypatch) -> None:
+    app, _fake, apis = await setup_apis(tmp_path, WORK, packs=["chat"], allow_write=True)
+    run, cards = tool(app, monkeypatch, "gchat")
+    spaces = (await run("spaces"))["spaces"]
+    assert spaces[0]["members"] == ["Bia", "users/2"] and spaces[1]["name"] == "Vendas"
+    assert (await run("messages", space="spaces/S1", since="2026-01-01T00:00:00Z"))["messages"][0]["text"] == "oi"
+    assert apis.calls[-1][2]["filter"] == 'createTime > "2026-01-01T00:00:00+00:00"'
+    assert (await run("send", space="spaces/S1", text="Olá"))["sent"]
+    assert "Bia" in cards[0] and "Olá" in cards[0] and WORK["email"] in cards[0]
+    assert apis.writes[0][1] == "/v1/spaces/S1/messages" and json.loads(apis.writes[0][3]) == {"text": "Olá"}
+    assert not (await run("send", space="spaces/S1/messages/../x", text="a"))["ok"]
+    assert not (await run("send", space="spaces/S1", text="é" * 16_000))["ok"]
+    assert len(apis.writes) == 1
+
+
+async def test_chat_on_a_consumer_account_is_workspace_required(tmp_path: Path, monkeypatch) -> None:
+    app, _fake, apis = await setup_apis(tmp_path, ANA, packs=["chat"], allow_write=True)
+    run, cards = tool(app, monkeypatch, "gchat")
+    assert (await run("spaces"))["code"] == "workspace_required"
+    assert (await run("send", space="S1", text="a"))["code"] == "workspace_required"
+    assert cards == [] and apis.calls == []
+
+
+async def test_an_id_can_never_climb_the_url(tmp_path: Path, monkeypatch) -> None:
+    app, _fake, apis = await setup_apis(tmp_path, allow_write=True)
+    run, cards = tool(app, monkeypatch, "gcalendar")
+    assert not (await run("get", id=".."))["ok"]
+    assert not (await run("delete", id=".."))["ok"]
+    assert cards == [] and apis.calls == []

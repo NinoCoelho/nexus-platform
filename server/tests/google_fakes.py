@@ -132,7 +132,9 @@ class FakeApis:
 
     def handle(self, request: httpx.Request) -> httpx.Response | None:
         url = request.url
-        if url.host not in ("gmail.googleapis.com", "www.googleapis.com", "sheets.googleapis.com"):
+        if url.host not in (
+                "gmail.googleapis.com", "www.googleapis.com", "sheets.googleapis.com", "tasks.googleapis.com",
+                "people.googleapis.com", "chat.googleapis.com"):
             return None
         self.accounts.append(request.headers["authorization"].split("|")[1])
         path = unquote(url.raw_path.decode().split("?")[0])
@@ -141,7 +143,8 @@ class FakeApis:
         for suffix, forced in self.fail.items():
             if path.endswith(suffix) and forced:
                 return forced.pop(0) if isinstance(forced, list) else forced
-        out = self._route(request.method, path, q, request.content)
+        work = {"tasks": self._tasks, "people": self._people, "chat": self._chat}.get(url.host.split(".")[0])
+        out = work(request.method, path, q) if work else self._route(request.method, path, q, request.content)
         if out is None:
             return httpx.Response(404, json={"error": {"code": 404, "message": "LEAK-ME", "errors": [{"reason": "notFound"}]}})
         return httpx.Response(200, content=out) if isinstance(out, bytes) else httpx.Response(200, json=out)
@@ -156,6 +159,28 @@ class FakeApis:
                 return {"properties": {"title": "Plan"}, "sheets": [{"properties": {"title": "Aba 1"}}]}
             return {"range": path.rsplit("/", 1)[1], "values": self.cells, "updatedCells": 2}
         return self._drive(method, path.removeprefix("/upload").removeprefix("/drive/v3/").split("/"), q, body)
+
+    def _tasks(self, method: str, path: str, _q: dict) -> dict:
+        task = {"id": "K1", "title": "Pagar conta", "due": "2026-02-01T00:00:00.000Z", "status": "needsAction"}
+        if path.endswith("/@me/lists"):
+            return {"items": [{"id": "L1", "title": "Minhas tarefas"}]}
+        return {"items": [task]} if path.endswith("/tasks") and method == "GET" else task
+
+    def _people(self, _m: str, path: str, q: dict) -> dict:
+        bob = {"names": [{"displayName": "Bob"}], "emailAddresses": [{"value": "bob@x.com"}]}
+        if path.endswith("searchDirectoryPeople"):
+            return {"people": [{"names": [{"displayName": "Bia"}], "emailAddresses": [{"value": "bia@corp.com"}]}]}
+        return {"results": [{"person": bob}]} if q.get("query") else {}
+
+    def _chat(self, method: str, path: str, _q: dict) -> dict:
+        if path.endswith("/members"):
+            return {"memberships": [{"member": {"name": "users/1", "displayName": "Bia"}}, {"member": {"name": "users/2"}}]}
+        if path.endswith("/messages"):
+            return {"name": "spaces/S1/messages/M9"} if method == "POST" else {"messages": [
+                {"name": "spaces/S1/messages/M1", "text": "oi", "sender": {"name": "users/2"}, "createTime": "T"}]}
+        dm = {"name": "spaces/S1", "spaceType": "DIRECT_MESSAGE"}
+        return {"spaces": [dm, {"name": "spaces/S2", "displayName": "Vendas", "spaceType": "SPACE"}]} \
+            if path.endswith("/spaces") else dm
 
     def _gmail(self, method: str, p: list[str], q: dict) -> dict | None:
         if p == ["labels"]:

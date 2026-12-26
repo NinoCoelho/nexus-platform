@@ -23,7 +23,7 @@ from fastapi import APIRouter, Request, Response
 from fastapi.responses import JSONResponse, RedirectResponse
 from pydantic import BaseModel, Field
 
-from . import google_ops, google_ops_files
+from . import google_ops, google_ops_files, google_ops_work
 from .auth import Principal
 from .capabilities import flag_allowed
 from .enterprise_config import GoogleConfig
@@ -36,7 +36,7 @@ from .routes_m365 import _ent, _master, _platform, _principal
 router = APIRouter()
 log = logging.getLogger(__name__)
 
-OPS = {**google_ops.OPS, **google_ops_files.OPS}
+OPS = {**google_ops.OPS, **google_ops_files.OPS, **google_ops_work.OPS}
 NONCE_COOKIE = "nexus_google_connect"
 _LOCAL_RE = re.compile(r"^http://(localhost|127\.0\.0\.1)(:\d+)?/")
 

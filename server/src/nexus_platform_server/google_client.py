@@ -94,7 +94,7 @@ class GoogleClient:
         self, method: str, service: str, path: str, *, params: Any, json: Any, content: bytes | None,
         headers: dict[str, str] | None, cap: int,
     ) -> tuple[int, bytes, str]:
-        if not path.startswith("/"):
+        if not path.startswith("/") or {".", ".."} & set(path.split("/")):  # quoting keeps dots
             raise GoogleOpError("invalid path")
         hdrs = {**(headers or {}), "Authorization": f"Bearer {await self._token()}"}
         try:
