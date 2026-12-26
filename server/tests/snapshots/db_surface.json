@@ -1480,6 +1480,22 @@
     "0",
     "None",
     "0"
+   ],
+   [
+    "8",
+    "kind",
+    "TEXT",
+    "1",
+    "'openai_compat'",
+    "0"
+   ],
+   [
+    "9",
+    "owner_user_id",
+    "TEXT",
+    "0",
+    "None",
+    "0"
    ]
   ],
   "published_dashboards": [
@@ -3336,7 +3352,7 @@
    "table",
    "providers",
    "providers",
-   "CREATE TABLE providers(\n  id TEXT PRIMARY KEY, name TEXT UNIQUE NOT NULL, base_url TEXT,\n  api_key_env TEXT, local INTEGER NOT NULL DEFAULT 0,\n  enabled INTEGER NOT NULL DEFAULT 1, updated_at TEXT,\n  api_key_enc TEXT\n)"
+   "CREATE TABLE providers(\n  id TEXT PRIMARY KEY, name TEXT UNIQUE NOT NULL, base_url TEXT,\n  api_key_env TEXT, local INTEGER NOT NULL DEFAULT 0,\n  enabled INTEGER NOT NULL DEFAULT 1, updated_at TEXT,\n  api_key_enc TEXT\n, kind TEXT NOT NULL DEFAULT 'openai_compat', owner_user_id TEXT)"
   ],
   [
    "table",
@@ -3531,7 +3547,7 @@
   "create_pairing_code": "(self, code_hash: 'str', user_id: 'str', kind: 'str', expires_at: 'str', *, alias: 'str | None' = None, tags: 'list[str] | None' = None, make_default: 'bool' = False, invite_id: 'str | None' = None) -> 'None'",
   "create_password_reset": "(self, token_hash: 'str', user_id: 'str', expires_at: 'str', created_by: 'str') -> 'None'",
   "create_plan": "(self, plan_id: 'str', name: 'str', quota_monthly_usd: 'float | None', gate_weekly_pct: 'float', resets_per_month: 'int', reset_release_pct: 'float', reset_source: 'str', flags_json: 'str' = '{}') -> 'None'",
-  "create_provider": "(self, provider_id: 'str', name: 'str', base_url: 'str | None', api_key_env: 'str | None', local: 'bool', enabled: 'bool', api_key_enc: 'str | None' = None) -> 'None'",
+  "create_provider": "(self, provider_id: 'str', name: 'str', base_url: 'str | None', api_key_env: 'str | None', local: 'bool', enabled: 'bool', api_key_enc: 'str | None' = None, kind: 'str' = 'openai_compat', owner_user_id: 'str | None' = None) -> 'None'",
   "create_session": "(self, session_id: 'str', user_id: 'str', token_hash: 'str', expires_at: 'str', user_agent: 'str' = '') -> 'None'",
   "create_shared_folder": "(self, folder_id: 'str', name: 'str', owner_user_id: 'str') -> 'None'",
   "create_shared_skill": "(self, skill_id: 'str', owner_user_id: 'str', name: 'str') -> 'bool'",

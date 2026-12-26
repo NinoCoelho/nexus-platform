@@ -310,5 +310,17 @@
   "admin.suggest.unavailableLater": "catálogo no disponible — inténtalo de nuevo más tarde",
   "admin.suggest.unavailableStale": "catálogo no disponible (sin datos recientes en caché)",
   "admin.suggest.unsupported": "Este gateway aún no ofrece sugerencias de valores.",
-  "admin.suggest.vision": "visión"
+  "admin.suggest.vision": "visión",
+  "admin.claudeCode.checking": "Comprobando…",
+  "admin.claudeCode.hint": "Usa la sesión y los límites de uso de la cuenta Claude del host del gateway. Nexus nunca lee ni guarda esa sesión. Los prompts se envían a Anthropic.",
+  "admin.claudeCode.intro": "Usa como modelo el Claude Code instalado en el host del gateway. Solo tú puedes usar sus modelos, y solo eligiéndolos: el enrutamiento automático y el fallback nunca los usan.",
+  "admin.claudeCode.kind": "Tipo",
+  "admin.claudeCode.kindApi": "API (compatible con OpenAI)",
+  "admin.claudeCode.notInstalled": "Claude Code no está instalado en el host del gateway.",
+  "admin.claudeCode.notSignedIn": "Sin sesión. En el host del gateway, ejecuta: claude auth login",
+  "admin.claudeCode.ready": "Conectado ✓ (versión {version})",
+  "admin.claudeCode.recheck": "Comprobar de nuevo",
+  "admin.claudeCode.state": "Claude Code en el host",
+  "admin.claudeCode.statusError": "No se pudo comprobar Claude Code.",
+  "admin.claudeCode.where": "en el host del gateway"
 }
