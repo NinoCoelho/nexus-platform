@@ -764,3 +764,24 @@ async def test_expired_session_and_refused_declaration_are_reported(tmp_path: Pa
     assert st["connected"] is False and st["expired_at"]
     ent.m365.disconnect(uid)  # the user's own choice: nothing to warn about
     assert ent.m365.status(uid)["expired_at"] == ""
+
+
+async def test_a_worker_that_times_out_counts_as_refusing(tmp_path: Path) -> None:
+    app, graph, uid, poller, delivered, clock, _ = await _env(tmp_path)
+    estore = app.state.platform.enterprise.estore
+    estore.m365_set_wants(uid, [{"event": "mail.received"}])
+    await poller.poll_all()
+    graph.mail = [_mail("M1", T0 + dt.timedelta(minutes=1))]
+    clock.now += dt.timedelta(minutes=5)
+    deliver = poller._deliver
+
+    async def slow(_uid: str, _body: dict[str, Any]) -> int:
+        raise httpx.ReadTimeout("slow")
+
+    poller._deliver = slow
+    await poller.poll_all()
+    assert estore.m365_health(uid)["mail"]["error"] == "worker"
+    poller._deliver = deliver
+    await poller.poll_all()
+    assert [d[1]["payload"]["id"] for d in delivered] == ["M1"]
+    assert estore.m365_health(uid)["mail"]["error"] == ""

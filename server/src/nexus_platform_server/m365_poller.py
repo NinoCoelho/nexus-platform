@@ -220,9 +220,13 @@ class M365Poller:
         return str((await _get(graph, "/me?$select=id")).get("id") or "")
 
     async def _send(self, user_id: str, event: str, key: str, payload: dict[str, Any]) -> bool:
-        status = await self._deliver(
-            user_id, {"event": event, "idempotency_key": key, "payload": payload}
-        )
+        try:
+            status = await self._deliver(
+                user_id, {"event": event, "idempotency_key": key, "payload": payload}
+            )
+        except httpx.HTTPError as exc:  # timed out or unreachable: the same as refusing (the key dedupes)
+            log.info("m365 poll: worker of user %s did not take the event: %s", user_id, type(exc).__name__)
+            return False
         return status in (200, 202)
 
     # message streams (mail, sent mail, Teams) --------------------------------------------
