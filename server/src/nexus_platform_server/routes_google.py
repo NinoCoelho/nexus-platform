@@ -15,7 +15,7 @@ from __future__ import annotations
 
 import logging
 import re
-from typing import Any
+from typing import Any, Literal
 from urllib.parse import quote
 
 import httpx
@@ -130,6 +130,30 @@ async def google_callback(
         log.info("google: connect refused (%s)", exc.code)  # never the code/token/Google body
         return _back(exc.code)
     return _back()
+
+
+@router.get("/google/browse/{what}")
+async def google_browse(
+    request: Request, what: Literal["drives", "folders"], account: str, drive_id: str = "me", folder_id: str = "",
+) -> dict[str, Any]:
+    """Drive > folder picker of the workflow editor, read as one of the user's accounts."""
+    principal = _principal(request)
+    _require_flag(request, principal)
+    ent = _ent(request)
+    try:
+        if not ent.google_config().ready:
+            raise GoogleError("not_enabled", "Google connector is off", 404)
+        op = "gdrive_drives" if what == "drives" else "gdrive_folders"
+        row = _gate(request, principal.user_id, op, account)
+        async with ent.http_factory() as http:
+            return await OPS[op].run(ent.google.client(http, principal.user_id, row),
+                                     {"folder_id": folder_id or (drive_id if drive_id != "me" else "root")})
+    except GoogleError as exc:
+        raise _problem(exc) from exc
+    except OpError as exc:
+        log.info("google: browse %s failed: status=%s reason=%s", what, exc.status, exc.graph_code or "-")
+        # Google's 401 is not the platform session's: the web client would sign the user out
+        raise ApiProblem(409 if exc.status == 401 else exc.status, str(exc), code="google_browse_failed") from exc
 
 
 @router.put("/google/default")
@@ -266,6 +290,59 @@ def _gate(request: Request, user_id: str, op: str, account: str) -> dict[str, An
     if spec.pack == "chat" and not row["hd"]:
         raise GoogleError("workspace_required", "Google Chat needs a Google Workspace account", 409)
     return row
+
+
+_WANT_EVENTS = {"mail.received", "mail.sent", "calendar.upcoming", "file.changed"}
+_MAX_WANTS = 32
+_DRIVE_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,128}$")
+
+
+def _want(raw: Any) -> dict[str, Any]:
+    """One declared need, validated and reduced to the known keys. Raises ValueError."""
+    if not isinstance(raw, dict) or raw.get("event") not in _WANT_EVENTS:
+        raise ValueError("unknown event")
+    out: dict[str, Any] = {"event": raw["event"]}
+    account = raw.get("account")
+    if account is not None:
+        if not isinstance(account, str) or not 0 < len(account) <= 320:
+            raise ValueError("account must be an e-mail")
+        out["account"] = account
+    if out["event"] == "calendar.upcoming":
+        mb = raw.get("minutes_before", 10)
+        if isinstance(mb, bool) or not isinstance(mb, int) or not 1 <= mb <= 1440:
+            raise ValueError("minutes_before must be 1..1440")
+        out["minutes_before"] = mb
+    if out["event"] == "file.changed":
+        drive = raw.get("drive_id")
+        if not isinstance(drive, str) or not _DRIVE_ID_RE.match(drive) or not account:
+            raise ValueError("file.changed needs account and a valid drive_id")
+        out["drive_id"] = drive
+    return out
+
+
+@router.put("/internal/google/triggers")
+async def internal_google_triggers(request: Request) -> JSONResponse:
+    """The worker declares which Google events its enabled workflows need, so the poller only
+    watches those users. Declaration only: the real checks are the poller's, on every pass."""
+    from .llm_proxy import _instance_handle
+
+    handle, error = _instance_handle(request)
+    if error is not None:
+        return error
+    if not _allowed(request, handle.user_id, "can_google", "can_workflows"):
+        return JSONResponse({"ok": False, "error": "feature_disabled"}, status_code=403)
+    try:
+        body = await request.json()
+        raw = body["wants"]
+        if not isinstance(raw, list) or len(raw) > _MAX_WANTS:
+            raise ValueError(f"wants must be a list (max {_MAX_WANTS})")
+        wants = [_want(w) for w in raw]
+    except (KeyError, TypeError):
+        return JSONResponse({"ok": False, "error": "wants must be a list"}, status_code=422)
+    except ValueError as exc:
+        return JSONResponse({"ok": False, "error": str(exc)}, status_code=422)
+    _ent(request).estore.google_set_wants(handle.user_id, wants)
+    return JSONResponse({"ok": True, "wants": len(wants)})
 
 
 @router.post("/internal/google/{op}")

@@ -345,6 +345,36 @@ class EnterpriseStore:
             "SELECT 1 AS x FROM google_accounts WHERE sub=? AND refresh_token_enc<>'' LIMIT 1", (sub,)
         ) is not None
 
+    def google_set_wants(self, user_id: str, wants: list[dict[str, Any]]) -> None:
+        if not wants:  # forget the cursors too: a later re-enable starts from "now"
+            self._exec("DELETE FROM google_wants WHERE user_id=?", (user_id,))
+            self._exec("DELETE FROM google_poll WHERE user_id=?", (user_id,))
+            return
+        self._exec(
+            "INSERT INTO google_wants(user_id,wants_json,updated_at) VALUES(?,?,?)"
+            " ON CONFLICT(user_id) DO UPDATE SET wants_json=excluded.wants_json, updated_at=excluded.updated_at",
+            (user_id, json.dumps(wants), _iso()),
+        )
+
+    def google_list_wants(self) -> list[tuple[str, list[dict[str, Any]]]]:
+        rows = self._all("SELECT user_id, wants_json FROM google_wants ORDER BY user_id")
+        return [(str(r["user_id"]), json.loads(r["wants_json"])) for r in rows]
+
+    def google_get_cursor(self, user_id: str, sub: str, resource: str) -> dict[str, Any] | None:
+        r = self._one("SELECT cursor_json FROM google_poll WHERE user_id=? AND sub=? AND resource=?",
+                      (user_id, sub, resource))
+        return json.loads(r["cursor_json"]) if r else None
+
+    def google_put_cursor(self, user_id: str, sub: str, resource: str, cursor: dict[str, Any]) -> None:
+        # only while the account exists: a pass that ends after a disconnect must not leave a row
+        self._exec(
+            "INSERT INTO google_poll(user_id,sub,resource,cursor_json,updated_at)"
+            " SELECT user_id,sub,?,?,? FROM google_accounts WHERE user_id=? AND sub=?"
+            " ON CONFLICT(user_id,sub,resource) DO UPDATE SET cursor_json=excluded.cursor_json,"
+            " updated_at=excluded.updated_at",
+            (resource, json.dumps(cursor), _iso(), user_id, sub),
+        )
+
     def google_clear_user(self, user_id: str) -> None:
         for table in ("google_accounts", "google_states", "google_wants", "google_poll"):
             self._exec(f"DELETE FROM {table} WHERE user_id=?", (user_id,))

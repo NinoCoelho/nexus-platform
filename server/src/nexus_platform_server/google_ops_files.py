@@ -71,6 +71,13 @@ async def gdrive_list(g: GoogleClient, a: Args) -> dict[str, Any]:
                        orderBy="folder,name")
 
 
+async def gdrive_folders(g: GoogleClient, a: Args) -> dict[str, Any]:
+    """Subfolders only, for the workflow editor's picker (internal, not a tool action)."""
+    out = await _find(g, f"{_q(a.get('folder_id') or 'root')} in parents and mimeType = {_q(FOLDER)}"
+                         " and trashed = false", 200, orderBy="name")
+    return {"folders": [{"id": f["id"], "name": f["name"]} for f in out["files"]], "truncated": out["more"]}
+
+
 async def gdrive_drives(g: GoogleClient, _a: Args) -> dict[str, Any]:
     rows = (await g.get("drive", "/drives", pageSize=100, fields="drives(id,name)")).get("drives") or []
     return {"shared_drives": [{"id": d.get("id"), "name": d.get("name")} for d in rows]}
@@ -266,7 +273,7 @@ async def gsheets_add_rows(g: GoogleClient, a: Args) -> dict[str, Any]:
 _R, _W = (f"{_G}drive.readonly", f"{_G}drive"), (f"{_G}drive",)
 OPS: dict[str, Op] = {
     **{f.__name__: Op(f, _R) for f in (
-        gdrive_search, gdrive_list, gdrive_drives, gdrive_info, gdrive_permissions, gdrive_read,
+        gdrive_search, gdrive_list, gdrive_folders, gdrive_drives, gdrive_info, gdrive_permissions, gdrive_read,
         gsheets_sheets, gsheets_read)},
     **{f.__name__: Op(f, _W, write=True) for f in (
         gdrive_upload, gdrive_mkdir, gdrive_rename, gdrive_move, gdrive_copy, gdrive_trash, gdrive_share_link,

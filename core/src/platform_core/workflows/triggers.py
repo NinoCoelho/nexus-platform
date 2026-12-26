@@ -20,6 +20,8 @@ from .model import Trigger
 VAULT_EVENT = "vault.changed"
 HOOK_EVENT = "hook.received"
 M365_EVENT = "m365.event"
+GOOGLE_EVENT = "google.event"
+_CONNECTOR_EVENTS = {"m365": M365_EVENT, "google": GOOGLE_EVENT}  # same payload fields and filters
 FLOW_EVENTS = ("flow.completed", "flow.failed")
 
 
@@ -67,8 +69,10 @@ def matches(trigger: Trigger, kind: str, payload: dict[str, Any]) -> bool:
             return False
         dev = cfg.get("device")
         return not dev or payload.get("source") == f"satellite:{dev}"
-    if trigger.type == "m365":
-        if kind != M365_EVENT or payload.get("event") != cfg.get("event"):
+    if trigger.type in _CONNECTOR_EVENTS:
+        if kind != _CONNECTOR_EVENTS[trigger.type] or payload.get("event") != cfg.get("event"):
+            return False
+        if trigger.type == "google" and cfg.get("account") and str(payload.get("account", "")).casefold() != str(cfg["account"]).strip().casefold():
             return False
         if payload["event"] == "calendar.upcoming":
             return int(payload.get("minutes_before", -1)) == int(cfg.get("minutes_before", 10))

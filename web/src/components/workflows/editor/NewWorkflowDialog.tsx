@@ -15,10 +15,10 @@ import "../../../styles/editor.css";
 
 interface Props { open: boolean; triggerCatalog: Record<string, TriggerDef>; taken: string[]; onCreate: (id: string, trigger: string) => void; onClose: () => void }
 
-const ORDER = ["manual", "cron", "webhook", "kanban", "vault", "flow", "hook", "satellite", "m365", "api"];
+const ORDER = ["manual", "cron", "webhook", "kanban", "vault", "flow", "hook", "satellite", "m365", "google", "api"];
 const ICONS: Record<string, LucideIcon> = {
   manual: Play, cron: Clock, webhook: Globe, kanban: Kanban, vault: Folder,
-  flow: Workflow, hook: Plug, satellite: Satellite, m365: Mail, api: Braces,
+  flow: Workflow, hook: Plug, satellite: Satellite, m365: Mail, google: Mail, api: Braces,
 };
 
 /** Name + initial trigger (cards). Opens the visual editor already with the trigger and the "+" for the first step. */

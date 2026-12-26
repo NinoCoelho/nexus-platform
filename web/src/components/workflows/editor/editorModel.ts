@@ -139,7 +139,7 @@ export function renameStageClean(doc: WfDoc, from: string, to: string): WfDoc | 
 
 export const TRIGGER_DEFAULTS: Record<string, Record<string, unknown>> = {
   manual: {}, api: {}, webhook: {}, cron: { schedule: "0 9 * * *" }, kanban: { event: "moved" },
-  vault: { path: "inbox/*.md" }, flow: { workflow: "", on: "any" }, hook: { hook: "" }, satellite: { sensor: "", state: "fired" }, m365: { event: "mail.received" },
+  vault: { path: "inbox/*.md" }, flow: { workflow: "", on: "any" }, hook: { hook: "" }, satellite: { sensor: "", state: "fired" }, m365: { event: "mail.received" }, google: { event: "mail.received" },
 };
 
 export function addTrigger(doc: WfDoc, type: string): WfDoc {
@@ -205,6 +205,7 @@ export function triggerSummary(t: { type: string; [k: string]: unknown }): strin
     case "hook": return v("hook");
     case "satellite": return [v("sensor"), v("device"), v("state")].filter(Boolean).join(" · ");
     case "m365":
+    case "google": // same events and filters
       if (t.event === "calendar.upcoming") return [v("event"), `${t.minutes_before ?? 10} min`].join(" · ");
       if (t.event === "teams.message") return [v("event"), v("chat_id") || [v("team_id"), v("channel_id")].filter(Boolean).join("/"), v("from") && `from ${v("from")}`].filter(Boolean).join(" · ");
       if (t.event === "file.changed") return [v("event"), v("kind"), v("folder") || v("drive_id"), v("name")].filter(Boolean).join(" · ");

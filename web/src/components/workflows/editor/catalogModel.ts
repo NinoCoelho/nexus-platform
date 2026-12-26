@@ -11,7 +11,7 @@ import { stagesOf } from "../canvasModel.ts";
 import { triggersOf } from "./editorModel.ts";
 
 /** Event triggers deliver `trigger.event`; manual/api/webhook/cron carry `input`/`body` at top level. */
-export const EVENT_TRIGGERS = ["kanban", "vault", "flow", "hook", "satellite", "m365"];
+export const EVENT_TRIGGERS = ["kanban", "vault", "flow", "hook", "satellite", "m365", "google"];
 
 export function actionOf(catalog: Connector[], s: StageDoc): { connector: Connector; action: CatalogAction } | undefined {
   for (const connector of catalog) {

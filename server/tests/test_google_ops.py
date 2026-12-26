@@ -33,7 +33,8 @@ def test_worker_and_gateway_agree_on_every_operation() -> None:
 
     ops = {op for acts in gt.ACTIONS.values() for op in acts.values()}
     assert {op for op in ops - {"accounts"} if OPS[op].write} == gt.APPROVAL_OPS
-    assert set(OPS) - ops == {"gmail_brief", "gmail_reply_info"}  # only read by approval cards
+    assert set(OPS) - ops == {
+        "gmail_brief", "gmail_reply_info", "gdrive_folders"}  # approval cards and the editor's picker
     assert not any(OPS[op].write for op in set(OPS) - ops)
     assert set(gt.ACTIONS) == set(gt.PROPS) == set(gt.DESCRIPTIONS)
 

@@ -27,6 +27,6 @@ foram removidos por obsolescência (drafts mesclados e apagados).
 - [x] 1. Connect accounts: OAuth, custody, admin and settings screens, `can_google`, docs
 - [x] 2. Read tools (Gmail, Calendar, Drive, Sheets)
 - [x] 3. Write tools with approval cards naming the account
-- [ ] 4. Workflow triggers (`type: google`) and editor
+- [x] 4. Workflow triggers (`type: google`) and editor
 - [ ] 5. Packs: tasks, people, chat
 - [ ] Live check with a real Cloud project: one Gmail and one Workspace account
