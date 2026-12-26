@@ -62,6 +62,8 @@ MAX_FILE_EVENTS_PER_PASS = 200
 FILE_CREATED_LOOKBACK = dt.timedelta(minutes=10)
 EVENT_SELECT = "id,subject,start,end,location,organizer,isAllDay,isCancelled,isOnlineMeeting"
 MAX_MAIL_PER_PASS = 25
+MAX_TEXT = 300  # subjects, names and places are written by outsiders; the worker caps the whole event
+_FREE_TEXT = ("subject", "from_name", "from_address", "location", "organizer", "name", "modified_by")
 MAIL_LOOKBACK = dt.timedelta(minutes=30)  # late-synced mail still arrives after the cursor
 CAL_SEEN_KEEP = dt.timedelta(hours=1)
 
@@ -177,9 +179,13 @@ class M365Poller:
         return str((await _get(graph, "/me?$select=id")).get("id") or "")
 
     async def _send(self, user_id: str, event: str, key: str, payload: dict[str, Any]) -> bool:
+        payload = {k: v[:MAX_TEXT] if k in _FREE_TEXT else v for k, v in payload.items()}
         status = await self._deliver(
             user_id, {"event": event, "idempotency_key": key, "payload": payload}
         )
+        if status in (413, 422):  # it will never be accepted: retrying would block everything after it
+            log.warning("m365 event %s dropped: the worker answered %s", event, status)
+            return True
         return status in (200, 202)
 
     # message streams (mail, sent mail, Teams) --------------------------------------------
@@ -193,11 +199,12 @@ class M365Poller:
         store, now = self._ent.estore, self._clock()
         cur = store.m365_get_cursor(user_id, resource)
         if cur is None:  # first pass: remember "now", replay nothing
-            store.m365_put_cursor(user_id, resource, {"t": _iso(now), "seen": {}})
+            store.m365_put_cursor(user_id, resource, {"t": _iso(now), "since": _iso(now), "seen": {}})
             return
         newest = _utc(str(cur.get("t", ""))) or now
         seen: dict[str, str] = {k: v for k, v in dict(cur.get("seen") or {}).items() if isinstance(v, str)}
-        window = newest - lookback
+        since = str(cur.get("since") or "")  # the lookback never reaches behind the first pass
+        window = max(newest - lookback, _utc(since) or newest - lookback)
         data = await _get(graph, url(_iso(window)))
         rows = []
         for m in data.get("value", []):
@@ -223,7 +230,7 @@ class M365Poller:
         # an id older than the next window start can never be fetched again: drop it
         horizon = newest - lookback
         seen = {k: v for k, v in seen.items() if (_utc(v) or now) >= horizon}
-        store.m365_put_cursor(user_id, resource, {"t": _iso(newest), "seen": seen})
+        store.m365_put_cursor(user_id, resource, {"t": _iso(newest), "since": since, "seen": seen})
 
     async def _poll_mail(self, graph: Any, user_id: str) -> None:
         def url(since: str) -> str:
@@ -256,7 +263,7 @@ class M365Poller:
             ).replace(" ", "%20")
 
         def build(m: dict[str, Any], at: dt.datetime) -> dict[str, Any]:
-            to = [a["email"] for a in map(_addr, m.get("toRecipients") or []) if a["email"]]
+            to = [a["email"][:MAX_TEXT] for a in map(_addr, m.get("toRecipients") or []) if a["email"]]
             return {
                 "id": str(m.get("id")), "subject": str(m.get("subject") or ""), "to": to[:10],
                 "to_count": len(to), "sent_at": _iso(at), "has_attachments": bool(m.get("hasAttachments")),
