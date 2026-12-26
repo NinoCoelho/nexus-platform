@@ -116,6 +116,18 @@ def code_hash(code: str) -> str:
     return hashlib.sha256(code.encode("utf-8")).hexdigest()
 
 
+def _m365_resource(want: dict[str, Any]) -> str:
+    """The ``m365_poll`` cursor a declared need uses (the names ``m365_poller`` gives them)."""
+    event = str(want.get("event"))
+    if event == "file.changed":
+        return f"files:{want.get('drive_id') or ''}"
+    if event == "teams.message":
+        if want.get("chat_id"):
+            return f"teams:chat:{want['chat_id']}"
+        return f"teams:channel:{want.get('team_id') or ''}:{want.get('channel_id') or ''}"
+    return {"mail.received": "mail", "mail.sent": "mail_sent", "calendar.upcoming": "calendar"}.get(event, "")
+
+
 class EnterpriseStore:
     def __init__(self, store: PlatformStore) -> None:
         self._s = store
@@ -204,6 +216,11 @@ class EnterpriseStore:
             " ON CONFLICT(user_id) DO UPDATE SET wants_json=excluded.wants_json, updated_at=excluded.updated_at",
             (user_id, json.dumps(wants), _iso()),
         )
+        # same for each feed nobody asks for any more: turning a workflow back on never replays
+        keep = {_m365_resource(w) for w in wants}
+        for r in self._all("SELECT resource FROM m365_poll WHERE user_id=?", (user_id,)):
+            if r["resource"] not in keep:
+                self._exec("DELETE FROM m365_poll WHERE user_id=? AND resource=?", (user_id, r["resource"]))
 
     def m365_list_wants(self) -> list[tuple[str, list[dict[str, Any]]]]:
         out: list[tuple[str, list[dict[str, Any]]]] = []
