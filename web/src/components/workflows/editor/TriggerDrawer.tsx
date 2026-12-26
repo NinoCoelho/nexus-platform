@@ -6,7 +6,9 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { api } from "../../../api";
 import { useT } from "../../../i18n";
+import { editorNotices, type M365Health } from "../../../m365Health.ts";
 import { Button } from "../../Button";
+import { M365Notices } from "../../M365Notices";
 import { Drawer } from "../../Drawer";
 import { Combobox } from "../../Popover";
 import { toast } from "../../ui";
@@ -63,6 +65,7 @@ export function TriggerDrawer({ doc, index, workflowId, triggerCatalog, all, web
   const [board, setBoard] = useState<Board | null>(null);
   const [devices, setDevices] = useState<SatelliteDevice[]>([]);
   const [files, setFiles] = useState<string[]>([]);
+  const [m365, setM365] = useState<M365Health | null>(null);
 
   useEffect(() => { if (type === "kanban") kanban.listBoards().then(setBoards).catch(() => setBoards([])); }, [type]);
   useEffect(() => {
@@ -72,6 +75,7 @@ export function TriggerDrawer({ doc, index, workflowId, triggerCatalog, all, web
     return () => { stop = true; };
   }, [type, trig?.board]);
   useEffect(() => { if (type === "hook" || type === "satellite") fetchSatelliteDevices().then(setDevices).catch(() => setDevices([])); }, [type]);
+  useEffect(() => { if (type === "m365") api<M365Health>("GET", "/m365/status").then(setM365).catch(() => setM365(null)); }, [type]);
   useEffect(() => {
     if (type !== "vault") return;
     api<{ path: string; type: string }[]>("GET", "/api/vault/tree").then((r) => setFiles((Array.isArray(r) ? r : []).filter((e) => e.type === "file").map((e) => e.path))).catch(() => setFiles([]));
@@ -165,7 +169,7 @@ export function TriggerDrawer({ doc, index, workflowId, triggerCatalog, all, web
   } else if (type === "satellite") {
     extra = <p className="help">{t("workflows.ed.trig.sensorNote")}</p>;
   } else if (type === "m365") {
-    extra = <p className="help">{t("workflows.ed.trig.m365Note")}</p>;
+    extra = <>{m365 && <M365Notices notices={editorNotices(m365, config)} />}<p className="help">{t("workflows.ed.trig.m365Note")}</p></>;
   } else if (type === "api" || type === "manual") {
     extra = <p className="help">{type === "api" ? t("workflows.ed.trig.apiNote", { id: workflowId }) : t("workflows.ed.trig.manualNote")}</p>;
   }

@@ -154,7 +154,8 @@ class OidcService:
         cfg, claims = await self._redeem(code, state)
         identity = await self._identity_from_claims(cfg, claims)
         user_id = self._resolve_user(cfg, identity)
-        self.sync_user_groups(user_id, identity["groups"])
+        if identity["groups"] is not None:
+            self.sync_user_groups(user_id, identity["groups"])
         return self._ent.estore.new_handoff(user_id, user_agent)
 
     async def confirm_identity(self, code: str, state: str, user_id: str, since: float) -> None:
@@ -257,10 +258,11 @@ class OidcService:
         if domain not in cfg.allowed_domains:  # vazia = nega todos
             raise OidcError("domain", "domain not allowed")
         oid = str(claims.get("oid") or claims.get("sub")).lower()
-        groups = [str(g).lower() for g in claims.get("groups", []) if isinstance(g, str)]
+        groups: list[str] | None = [str(g).lower() for g in claims.get("groups", []) if isinstance(g, str)]
         names = claims.get("_claim_names")
         if isinstance(names, dict) and "groups" in names:  # overage (>200 grupos)
-            groups = await self._groups_via_graph(oid) or groups
+            found = await self._groups_via_graph(oid)
+            groups = None if found is None and not groups else found or groups
         return {
             "tid": str(claims.get("tid") or "").lower(),
             "oid": oid,
@@ -270,7 +272,9 @@ class OidcService:
             "groups": groups,
         }
 
-    async def _groups_via_graph(self, oid: str) -> list[str]:
+    async def _groups_via_graph(self, oid: str) -> list[str] | None:
+        """None = Graph is failing right now (throttled, down): unknown, which must not be read as
+        "in no group" and take a role away. A refusal (no permission, bad secret) still is []."""
         try:
             async with self._ent.http_factory() as http:
                 graph = self._ent.directory_graph(http)
@@ -279,12 +283,12 @@ class OidcService:
                 return await self.member_groups(graph, oid)
         except GraphError as exc:
             log.warning("oidc: group overage without resolution via Graph (%s)", exc)
-            return []
+            return None if exc.status in (0, 429) or exc.status >= 500 else []
 
     @staticmethod
     async def member_groups(graph: GraphClient, oid: str) -> list[str]:
         resp = await graph.request(
-            "POST", f"/users/{oid}/getMemberObjects", json={"securityEnabledOnly": False}
+            "POST", f"/users/{oid}/getMemberObjects", json={"securityEnabledOnly": False}, retry_429=True
         )
         if resp.status_code != 200:
             raise GraphError(f"getMemberObjects HTTP {resp.status_code}", resp.status_code)

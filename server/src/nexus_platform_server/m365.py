@@ -50,6 +50,18 @@ def _pkce_challenge(verifier: str) -> str:
     return base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b"=").decode()
 
 
+def want_resource(want: dict[str, Any]) -> str:
+    """Key of what a workflow trigger watches: the same in ``m365_poll`` and ``m365_health``."""
+    event = str(want.get("event") or "")
+    if event == "file.changed":
+        return f"files:{want.get('drive_id') or ''}"
+    if event == "teams.message":
+        if want.get("chat_id"):
+            return f"teams:chat:{want['chat_id']}"
+        return f"teams:channel:{want.get('team_id') or ''}:{want.get('channel_id') or ''}"
+    return {"mail.received": "mail", "mail.sent": "mail_sent", "calendar.upcoming": "calendar"}.get(event, event)
+
+
 class M365Service:
     def __init__(self, ent: "Enterprise") -> None:
         self._ent = ent
@@ -153,6 +165,7 @@ class M365Service:
         self._ent.estore.m365_save_token(
             user_id, self._enc(refresh), str(data.get("scope") or " ".join(cfg.scopes)), upn
         )
+        self._ent.estore.m365_clear_health(user_id, "session")
         self._cache(user_id, data)
         return user_id
 
@@ -165,7 +178,13 @@ class M365Service:
         cfg = self._ent.m365_config()
         row = self._ent.estore.m365_get_token(user_id)
         scopes = str(row["scopes"]).split() if row else []
+        health = self._ent.estore.m365_health(user_id)
+        session = health.get("session") or {}
         return {
+            "expired_at": session.get("error_at", "") if row is None else "",
+            "triggers": [{**w, **{k: v for k, v in (health.get(want_resource(w)) or {}).items()}}
+                         for uid, wants in self._ent.estore.m365_list_wants() if uid == user_id for w in wants],
+            "triggers_rejected": bool((health.get("declaration") or {}).get("error")),
             "enabled": cfg.ready,
             "connected": row is not None,
             "upn": row["upn"] if row else "",
@@ -183,6 +202,7 @@ class M365Service:
 
     def disconnect(self, user_id: str) -> bool:
         self._access.pop(user_id, None)
+        self._ent.estore.m365_clear_health(user_id)
         return self._ent.estore.m365_delete_token(user_id)
 
     # delegated Graph ------------------------------------------------------------------
@@ -206,7 +226,10 @@ class M365Service:
         except M365Error as exc:
             if exc.detail in ("invalid_grant", "interaction_required"):
                 # revoked / expired / password changed: force a fresh consent
-                self.disconnect(user_id)
+                self._access.pop(user_id, None)
+                self._ent.estore.m365_delete_token(user_id)
+                self._ent.estore.m365_set_health(user_id, "session", "expired")  # the UI asks to reconnect
+                log.info("m365: session of user %s ended by Microsoft (%s)", user_id, exc.detail)
                 raise M365Error("not_connected", "Microsoft 365 session expired; reconnect", 409) from exc
             raise
         new_refresh = str(data.get("refresh_token") or "")

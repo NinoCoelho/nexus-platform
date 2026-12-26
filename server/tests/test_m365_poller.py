@@ -591,3 +591,197 @@ async def test_browse_sites_accepts_a_pasted_link(tmp_path: Path) -> None:
         r = await c.get("/m365/browse/sites", params={"q": "https://c.sharepoint.com/sites/Legal/Shared%20Documents/x.docx?web=1"})
     assert r.json()["sites"][0]["site_id"] == "S4"
     assert any(u.endswith("/sites/c.sharepoint.com:/sites/Legal") for u in graph.seen)
+
+
+# one thing failing, long backlogs, health --------------------------------------------------
+
+
+def _delta(pages: dict[str, tuple[int, list[dict[str, Any]], str]], seen: list[str]):
+    """Drive D1's change feed as token -> (status, items, next token; "=X" ends the feed)."""
+    def handle(request: httpx.Request) -> httpx.Response | None:
+        if not request.url.path.endswith("/drives/D1/root/delta"):
+            return None
+        token = str(request.url.params.get("token"))
+        seen.append(token)
+        if token == "latest":
+            return httpx.Response(200, json={"value": [], "@odata.deltaLink": f"{GRAPH}/drives/D1/root/delta?token=T0"})
+        status, items, nxt = pages[token]
+        link = "@odata.deltaLink" if nxt.startswith("=") else "@odata.nextLink"
+        return httpx.Response(status, headers={"retry-after": "0"}, json={
+            "value": items, link: f"{GRAPH}/drives/D1/root/delta?token={nxt.lstrip('=')}"})
+    return handle
+
+
+async def _delta_env(tmp_path: Path):
+    app, graph, uid, poller, delivered, clock, result = await _env(tmp_path)
+    pages: dict[str, tuple[int, list[dict[str, Any]], str]] = {}
+    seen: list[str] = []
+    estore = app.state.platform.enterprise.estore
+    install_transport(app, _delta(pages, seen), graph.handle)
+    estore.m365_set_wants(uid, [{"event": "file.changed", "drive_id": "D1"}])
+    await poller.poll_all()
+    clock.now += dt.timedelta(minutes=5)
+    return estore, uid, poller, delivered, clock, result, pages, seen
+
+
+async def test_one_failing_trigger_does_not_stop_the_others(tmp_path: Path) -> None:
+    app, graph, uid, poller, delivered, clock, _ = await _env(tmp_path)
+    ent = app.state.platform.enterprise
+    ent.estore.m365_set_wants(uid, [{"event": "file.changed", "drive_id": "D1"}, {"event": "mail.received"}])
+    await poller.poll_all()
+    graph.fail_delta = True
+    graph.mail = [_mail("M1", T0 + dt.timedelta(minutes=1))]
+    clock.now += dt.timedelta(minutes=5)
+    await poller.poll_all()
+    assert [d[1]["payload"]["id"] for d in delivered] == ["M1"]
+    by_event = {t["event"]: t for t in ent.m365.status(uid)["triggers"]}
+    assert by_event["file.changed"]["error"] == "unavailable" and by_event["file.changed"]["error_at"]
+    assert by_event["mail.received"]["error"] == "" and by_event["mail.received"]["ok_at"]
+    graph.fail_delta = False
+    await poller.poll_all()
+    t = next(t for t in ent.m365.status(uid)["triggers"] if t["event"] == "file.changed")
+    assert t["error"] == "" and t["error_at"]  # healthy again
+
+
+async def test_expired_change_link_restarts_and_records_the_gap(tmp_path: Path) -> None:
+    estore, uid, poller, delivered, clock, _, pages, seen = await _delta_env(tmp_path)
+    pages["T0"] = (410, [], "=X")
+    await poller.poll_all()
+    h = estore.m365_health(uid)["files:D1"]
+    assert h["gap_at"] and h["error"] == "" and seen[-1] == "latest" and delivered == []
+    pages["T0"] = (200, [_file("F1", "a.txt")], "=T1")
+    clock.now += dt.timedelta(minutes=5)
+    await poller.poll_all()
+    assert [d[1]["payload"]["id"] for d in delivered] == ["F1"]
+    assert estore.m365_health(uid)["files:D1"]["gap_at"] == h["gap_at"]
+
+
+async def test_a_deleted_library_keeps_its_place_and_says_so(tmp_path: Path) -> None:
+    estore, uid, poller, _, _, _, pages, _ = await _delta_env(tmp_path)
+    pages["T0"] = (404, [], "=X")
+    before = estore.m365_get_cursor(uid, "files:D1")
+    await poller.poll_all()
+    assert estore.m365_get_cursor(uid, "files:D1") == before
+    assert estore.m365_health(uid)["files:D1"]["error"] == "not_found"
+
+
+async def test_a_long_backlog_is_delivered_over_several_passes(tmp_path: Path) -> None:
+    estore, uid, poller, delivered, clock, _, pages, _ = await _delta_env(tmp_path)
+    new = _in(_file("NEW", "new.docx"), "", "2026-01-01T12:02:00Z")  # created before the first long pass
+    for i in range(13):  # more pages than one pass reads
+        pages[f"P{i}" if i else "T0"] = (200, [new if i == 11 else _file(f"F{i}", f"{i}.txt")], f"P{i + 1}" if i < 12 else "=END")
+    await poller.poll_all()
+    assert len(delivered) == 10 and "P10" in estore.m365_get_cursor(uid, "files:D1")["link"]
+    clock.now += dt.timedelta(hours=3)
+    await poller.poll_all()
+    got = {d[1]["payload"]["id"]: d[1]["payload"]["kind"] for d in delivered}
+    assert len(delivered) == 13 and got["NEW"] == "created" and got["F12"] == "modified"
+    assert "END" in estore.m365_get_cursor(uid, "files:D1")["link"]
+
+
+async def test_a_page_over_the_event_limit_is_not_cut(tmp_path: Path) -> None:
+    estore, uid, poller, delivered, clock, _, pages, _ = await _delta_env(tmp_path)
+    pages["T0"] = (200, [_file(f"A{i}", "a") for i in range(230)], "P1")
+    pages["P1"] = (200, [_file("LAST", "z")], "=END")
+    await poller.poll_all()
+    assert len(delivered) == 230
+    await poller.poll_all()
+    assert len(delivered) == 231 and delivered[-1][1]["payload"]["id"] == "LAST"
+
+
+async def test_a_refused_page_is_retried_with_the_same_keys(tmp_path: Path) -> None:
+    app, graph, uid, poller, _, clock, _ = await _env(tmp_path)
+    keys: list[str] = []
+    answers = iter([202, 503])
+
+    async def deliver(_uid: str, body: dict[str, Any]) -> int:
+        keys.append(body["idempotency_key"])
+        return next(answers, 202)
+
+    poller._deliver = deliver
+    estore = app.state.platform.enterprise.estore
+    pages = {"T0": (200, [{"id": "G1", "deleted": {}}, {"id": "G2", "deleted": {}}], "=T1")}
+    install_transport(app, _delta(pages, []), graph.handle)
+    estore.m365_set_wants(uid, [{"event": "file.changed", "drive_id": "D1"}])
+    await poller.poll_all()
+    for _ in range(2):  # refused at G2, then the page goes again
+        clock.now += dt.timedelta(minutes=5)
+        await poller.poll_all()
+        if len(keys) == 2:
+            assert estore.m365_health(uid)["files:D1"]["error"] == "worker"
+    assert keys[:2] == keys[2:4]  # deletions carry no date: the worker dedupes by key
+
+
+async def test_teams_pages_back_to_the_last_pass(tmp_path: Path) -> None:
+    app, graph, uid, poller, delivered, clock, _ = await _env(tmp_path)
+    ent = app.state.platform.enterprise
+    ent.estore.set_setting("m365", {**ent.estore.get_setting("m365"), "packs": ["teams"]})
+    msgs: list[dict[str, Any]] = []
+    calls: list[str] = []
+
+    def chat(request: httpx.Request) -> httpx.Response | None:
+        if "/chats/C1/messages" not in request.url.path:
+            return None
+        calls.append(str(request.url))
+        rows, skip = msgs[::-1], int(request.url.params.get("skip") or 0)  # newest first
+        more = {"@odata.nextLink": f"{GRAPH}/chats/C1/messages?skip={skip + 50}"} if skip + 50 < len(rows) else {}
+        return httpx.Response(200, json={"value": rows[skip:skip + 50], **more})
+
+    install_transport(app, chat, graph.handle)
+    ent.estore.m365_set_wants(uid, [{"event": "teams.message", "chat_id": "C1"}])
+    msgs += [_tmsg(f"OLD{i}", T0 - dt.timedelta(days=9) + dt.timedelta(minutes=i)) for i in range(200)]
+    await poller.poll_all()
+    msgs += [_tmsg(f"N{i}", T0 + dt.timedelta(seconds=i + 1)) for i in range(70)]
+    clock.now += dt.timedelta(minutes=5)
+    calls.clear()
+    for _ in range(3):  # 25 events per pass
+        await poller.poll_all()
+    assert [d[1]["payload"]["id"] for d in delivered] == [f"N{i}" for i in range(70)]
+    assert len(calls) == 9  # three of the six pages: stops at the first one with nothing new
+
+
+async def test_expired_session_and_refused_declaration_are_reported(tmp_path: Path) -> None:
+    app, _, uid, poller, _, _, _ = await _env(tmp_path)
+    ent = app.state.platform.enterprise
+    async with client(app) as c:
+        ok = {"wants": [{"event": "mail.received"}]}
+        assert (await c.put("/internal/m365/triggers", headers=_w(), json=ok)).status_code == 200
+        r = await c.put("/internal/m365/triggers", headers=_w(), json={"wants": [{"event": "file.changed"}]})
+        assert r.status_code == 422 and ent.m365.status(uid)["triggers_rejected"] is True
+        assert [t["event"] for t in ent.m365.status(uid)["triggers"]] == ["mail.received"]  # still in force
+        await c.put("/internal/m365/triggers", headers=_w(), json=ok)
+        assert ent.m365.status(uid)["triggers_rejected"] is False
+    assert ent.m365.status(uid)["expired_at"] == ""
+
+    def revoked(request: httpx.Request) -> httpx.Response | None:
+        return httpx.Response(400, json={"error": "invalid_grant"}) if "/oauth2/v2.0/token" in str(request.url) else None
+
+    install_transport(app, revoked)
+    ent.m365._access.clear()
+    await poller.poll_all()  # the first pass only records "now"
+    await poller.poll_all()
+    st = ent.m365.status(uid)
+    assert st["connected"] is False and st["expired_at"]
+    ent.m365.disconnect(uid)  # the user's own choice: nothing to warn about
+    assert ent.m365.status(uid)["expired_at"] == ""
+
+
+async def test_a_worker_that_times_out_counts_as_refusing(tmp_path: Path) -> None:
+    app, graph, uid, poller, delivered, clock, _ = await _env(tmp_path)
+    estore = app.state.platform.enterprise.estore
+    estore.m365_set_wants(uid, [{"event": "mail.received"}])
+    await poller.poll_all()
+    graph.mail = [_mail("M1", T0 + dt.timedelta(minutes=1))]
+    clock.now += dt.timedelta(minutes=5)
+    deliver = poller._deliver
+
+    async def slow(_uid: str, _body: dict[str, Any]) -> int:
+        raise httpx.ReadTimeout("slow")
+
+    poller._deliver = slow
+    await poller.poll_all()
+    assert estore.m365_health(uid)["mail"]["error"] == "worker"
+    poller._deliver = deliver
+    await poller.poll_all()
+    assert [d[1]["payload"]["id"] for d in delivered] == ["M1"]
+    assert estore.m365_health(uid)["mail"]["error"] == ""

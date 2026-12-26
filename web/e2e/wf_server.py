@@ -51,6 +51,11 @@ def board(path: str): return {"path": path, "title": "Main board", "lanes": [{"i
 def tree(): return [{"path": f"inbox/n{i}.md", "type": "file", "size": 1, "mtime": 1} for i in range(3)] + [{"path": "other/x.md", "type": "file", "size": 1, "mtime": 1}]
 @app.get("/api/satellite/devices")
 def devices(): return []
+@app.get("/m365/status")
+def m365_status():
+    return {"enabled": True, "allowed": True, "connected": True, "upn": "ana@corp.com", "can_write": False, "write_allowed_by_admin": False,
+            "expired_at": "", "triggers_rejected": False, "triggers": [
+                {"event": "file.changed", "drive_id": "me", "ok_at": "2026-01-01T00:00:00+00:00", "error": "not_found", "error_at": "2026-01-02T00:00:00+00:00", "gap_at": ""}]}
 @app.get("/m365/browse/{what}")
 def m365_browse(what: str, item_id: str = "", q: str = ""):
     if q == "down" and CALLS.count("m365-down") == 0:  # the first search fails, the retry works

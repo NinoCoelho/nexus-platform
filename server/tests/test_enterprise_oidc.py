@@ -8,8 +8,10 @@
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Any
 from urllib.parse import parse_qs, urlparse
 
+import httpx
 import pytest
 
 from enterprise_fakes import (
@@ -322,3 +324,35 @@ async def test_oidc_check_config_failures_and_master_only(tmp_path: Path) -> Non
         assert (await u.post("/admin/identity/oidc/check")).status_code == 403
     async with client(app) as anon:
         assert (await anon.post("/admin/identity/oidc/check")).status_code == 401
+
+
+async def test_oidc_group_lookup_failure_keeps_groups_and_role(tmp_path: Path) -> None:
+    """More groups than fit in the token: Graph tells which. Graph failing is not "in no group"."""
+    app, idp = make_app(tmp_path), FakeIdp()
+    answer: dict[str, Any] = {"status": 200, "groups": ["g-edit"]}
+
+    def graph(request: httpx.Request) -> httpx.Response | None:
+        if not request.url.path.endswith("/getMemberObjects"):
+            return None
+        return httpx.Response(answer["status"], headers={"retry-after": "0"}, json={"value": answer["groups"]})
+
+    install_transport(app, graph, idp.handle)
+    master = await bootstrap_master(app)
+    async with client(app, master) as m:
+        await m.put("/admin/identity/oidc", json={"client_secret": SECRET})
+    ent = app.state.platform.enterprise
+    ent.estore.list_group_map = lambda: [{"entra_group_id": "g-edit", "plan_id": None, "grant_role": "kb-editor"}]
+
+    async def login(email: str = "ana@corp.com") -> dict[str, Any]:
+        cb = await sso(app, idp, oid=email, sub=email, preferred_username=email, email=email,
+                       _claim_names={"groups": "src1"})
+        user = (await exchange(app, cb)).json()["user"]
+        return {"role": user["role"], "groups": ent.estore.get_identity(user["id"])["groups"]}
+
+    editor = {"role": "kb-editor", "groups": ["g-edit"]}
+    assert await login() == editor
+    answer["status"] = 503
+    assert await login() == editor
+    assert await login("new@corp.com") == {"role": "user", "groups": []}  # nothing known, nothing granted
+    answer.update(status=200, groups=[])
+    assert await login() == {"role": "user", "groups": []}  # a real answer still takes the role away

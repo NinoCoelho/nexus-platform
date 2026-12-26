@@ -75,6 +75,15 @@ CREATE TABLE IF NOT EXISTS m365_poll(
   user_id TEXT NOT NULL, resource TEXT NOT NULL, cursor_json TEXT NOT NULL DEFAULT '{}',
   updated_at TEXT NOT NULL, PRIMARY KEY(user_id, resource)
 );
+CREATE TABLE IF NOT EXISTS m365_health(
+  user_id TEXT NOT NULL, resource TEXT NOT NULL, ok_at TEXT NOT NULL DEFAULT '',
+  error TEXT NOT NULL DEFAULT '', error_at TEXT NOT NULL DEFAULT '', gap_at TEXT NOT NULL DEFAULT '',
+  PRIMARY KEY(user_id, resource)
+);
+CREATE TABLE IF NOT EXISTS sp_pending(
+  drive_id TEXT NOT NULL, item_id TEXT NOT NULL, attempts INTEGER NOT NULL DEFAULT 1,
+  reason TEXT NOT NULL DEFAULT '', updated_at TEXT NOT NULL, PRIMARY KEY(drive_id, item_id)
+);
 CREATE TABLE IF NOT EXISTS sp_drives(
   drive_id TEXT PRIMARY KEY, slug TEXT UNIQUE NOT NULL, site TEXT NOT NULL,
   library TEXT NOT NULL, delta_link TEXT NOT NULL DEFAULT '',
@@ -216,6 +225,30 @@ class EnterpriseStore:
             (user_id, resource, json.dumps(cursor), _iso()),
         )
 
+    # health of what is polled for a user: resource = a cursor's, "session" or "declaration"
+    def m365_health(self, user_id: str) -> dict[str, dict[str, Any]]:
+        return {str(r["resource"]): {k: r[k] for k in ("ok_at", "error", "error_at", "gap_at")}
+                for r in self._all("SELECT * FROM m365_health WHERE user_id=?", (user_id,))}
+
+    def m365_set_health(self, user_id: str, resource: str, error: str = "", *, gap: bool = False) -> None:
+        """``error`` = a short code ("" = worked). ``gap``: events may have been missed; it stays
+        on record after the next success."""
+        now = _iso()
+        self._exec(
+            "INSERT INTO m365_health(user_id,resource,ok_at,error,error_at,gap_at) VALUES(?,?,?,?,?,?)"
+            " ON CONFLICT(user_id,resource) DO UPDATE SET error=excluded.error,"
+            " ok_at=CASE WHEN excluded.ok_at='' THEN ok_at ELSE excluded.ok_at END,"
+            " error_at=CASE WHEN excluded.error_at='' THEN error_at ELSE excluded.error_at END,"
+            " gap_at=CASE WHEN excluded.gap_at='' THEN gap_at ELSE excluded.gap_at END",
+            (user_id, resource, "" if error else now, error, now if error else "", now if gap else ""),
+        )
+
+    def m365_clear_health(self, user_id: str, resource: str = "") -> None:
+        if resource:
+            self._exec("DELETE FROM m365_health WHERE user_id=? AND resource=?", (user_id, resource))
+        else:
+            self._exec("DELETE FROM m365_health WHERE user_id=?", (user_id,))
+
     def m365_clear_polling(self, user_id: str) -> None:
         """No workflow wants anything (or the account stopped being usable): forget the
         cursors too, so a later re-enable starts from "now" instead of replaying old mail."""
@@ -302,19 +335,21 @@ class EnterpriseStore:
 
     def upsert_identity(
         self, user_id: str, tid: str, oid: str, upn: str, email: str,
-        groups: list[str], role_managed: bool | None = None,
+        groups: list[str] | None, role_managed: bool | None = None,
     ) -> None:
+        """``groups=None`` = unknown right now: the ones on record stay."""
         now = _iso()
         self._exec(
             "INSERT INTO user_identity(user_id,tid,oid,upn,email,groups_json,"
             "role_managed,directory_state,last_login,last_sync,created_at)"
             " VALUES(?,?,?,?,?,?,?, 'active', ?, ?, ?)"
             " ON CONFLICT(user_id) DO UPDATE SET tid=excluded.tid, oid=excluded.oid,"
-            " upn=excluded.upn, email=excluded.email, groups_json=excluded.groups_json,"
+            " upn=excluded.upn, email=excluded.email,"
+            + (" groups_json=excluded.groups_json," if groups is not None else "") +
             " directory_state='active', last_login=excluded.last_login,"
             " last_sync=excluded.last_sync"
             + (", role_managed=excluded.role_managed" if role_managed is not None else ""),
-            (user_id, tid, oid, upn, email, json.dumps(sorted(set(groups))),
+            (user_id, tid, oid, upn, email, json.dumps(sorted(set(groups or []))),
              1 if role_managed else 0, now, now, now),
         )
 
@@ -346,6 +381,7 @@ class EnterpriseStore:
             # a long-lived refresh token must not outlive the account being usable
             self.m365_delete_token(user_id)
             self.m365_clear_polling(user_id)
+            self.m365_clear_health(user_id)
 
     # group map -----------------------------------------------------------
     def list_group_map(self) -> list[dict[str, Any]]:
@@ -512,6 +548,28 @@ class EnterpriseStore:
 
     def delete_drive(self, drive_id: str) -> None:
         self._exec("DELETE FROM sp_drives WHERE drive_id=?", (drive_id,))
+        self._exec("DELETE FROM sp_pending WHERE drive_id=?", (drive_id,))
+
+    # files that failed to download/extract: the delta feed does not repeat them
+    def sp_pending(self, drive_id: str, max_attempts: int) -> list[str]:
+        return [str(r["item_id"]) for r in self._all(
+            "SELECT item_id FROM sp_pending WHERE drive_id=? AND attempts<? ORDER BY updated_at",
+            (drive_id, max_attempts))]
+
+    def sp_pending_count(self, drive_id: str) -> int:
+        return int(self._one("SELECT COUNT(*) AS n FROM sp_pending WHERE drive_id=?", (drive_id,))["n"])
+
+    def sp_pending_add(self, drive_id: str, item_id: str, reason: str, *, fresh: bool) -> None:
+        """``fresh``: the file itself changed, so earlier attempts do not count."""
+        self._exec(
+            "INSERT INTO sp_pending(drive_id,item_id,attempts,reason,updated_at) VALUES(?,?,1,?,?)"
+            " ON CONFLICT(drive_id,item_id) DO UPDATE SET reason=excluded.reason, updated_at=excluded.updated_at,"
+            f" attempts={'1' if fresh else 'attempts+1'}",
+            (drive_id, item_id, reason[:200], _iso()),
+        )
+
+    def sp_pending_done(self, drive_id: str, item_id: str) -> None:
+        self._exec("DELETE FROM sp_pending WHERE drive_id=? AND item_id=?", (drive_id, item_id))
 
     def slug_taken(self, slug: str) -> bool:
         return self._one("SELECT 1 AS x FROM sp_drives WHERE slug=?", (slug,)) is not None

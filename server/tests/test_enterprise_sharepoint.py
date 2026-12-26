@@ -480,3 +480,72 @@ def test_knowledge_index_recovers_from_orphan_search_rows(tmp_path: Path) -> Non
     healed = KnowledgeIndex(db)
     healed.upsert_doc("sp", "a", "y.txt", "y", "novo", acl=["upn:a@b"])
     assert healed.count("sp") == 1
+
+
+async def _sync(app, master: str) -> httpx.Response:
+    async with client(app, master) as m:
+        return await m.post("/admin/sharepoint/sync", params={"wait": "true"})
+
+
+async def test_sharepoint_file_that_failed_is_retried_without_being_edited(tmp_path: Path) -> None:
+    app, idp, sps, master = await _world(tmp_path)
+    ent = app.state.platform.enterprise
+    bob = await _login(app, idp, "oid-bob", "bob@corp.com", [G_RH])
+    broken: set[str] = {"i-ferias", "i-bad"}
+
+    def cdn(request: httpx.Request) -> httpx.Response | None:
+        url, path = str(request.url), request.url.path
+        if url.startswith("https://cdn.test/") and url.rsplit("/", 1)[1] in broken:
+            return httpx.Response(503, headers={"retry-after": "0"})
+        if path.startswith(f"/v1.0/drives/{DRIVE}/items/") and path.count("/") == 5:  # one item, as Graph returns it
+            it = sps.items.get(path.rsplit("/", 1)[1])
+            if it is None:
+                return httpx.Response(404, json={})
+            return httpx.Response(200, json={"id": it["id"], "name": it["name"], "file": {}, "size": len(it["data"]),
+                                             "lastModifiedDateTime": it["mtime"], "webUrl": it["webUrl"]})
+        return None
+
+    install_transport(app, cdn, idp.handle, sps.handle)
+    sps.add("i-ferias", "Ferias.docx", FERIAS, [perm_group(G_RH)])
+    sps.add("i-bad", "Bad.docx", FERIAS, [perm_group(G_RH)])
+    stats = (await _sync(app, master)).json()["stats"]
+    assert stats["errors"] == 2 and stats["pending"] == 2 and await _search(app, bob, "ferias") == set()
+    broken.discard("i-ferias")  # nobody edits the file: the delta feed stays empty
+    stats = (await _sync(app, master)).json()["stats"]
+    assert stats["indexed"] == 1 and stats["pending"] == 1
+    assert _titles(await _search(app, bob, "ferias")) == {"Manual de Ferias"}
+    for _ in range(6):
+        await _sync(app, master)
+    tried = len(sps.downloads)
+    await _sync(app, master)
+    assert len(sps.downloads) == tried  # gives up after a few attempts...
+    broken.clear()
+    sps.modify("i-bad", FERIAS, "2026-02-01T00:00:00Z")  # ...until somebody edits the file
+    assert (await _sync(app, master)).json()["stats"]["pending"] == 0
+    assert ent.estore.sp_pending_count(DRIVE) == 0
+
+
+async def test_sharepoint_deleted_pending_file_is_forgotten(tmp_path: Path) -> None:
+    app, idp, sps, master = await _world(tmp_path)
+    ent = app.state.platform.enterprise
+    ent.estore.sp_pending_add(DRIVE, "gone", "x", fresh=True)
+    install_transport(app, lambda r: httpx.Response(404, json={}) if r.url.path.endswith("/items/gone") else None,
+                      idp.handle, sps.handle)
+    assert (await _sync(app, master)).json()["stats"]["pending"] == 0
+
+
+async def test_sharepoint_one_bad_site_does_not_stop_the_next(tmp_path: Path) -> None:
+    app, idp, sps, master = await _world(tmp_path)
+    bad = "corp.sharepoint.test:/sites/gone"
+    async with client(app, master) as m:
+        r = await m.put("/admin/identity/sharepoint", json={"sites": [bad, SITE]})
+        assert r.status_code == 200, r.text
+    install_transport(app, lambda r: httpx.Response(404, json={}) if "/sites/gone" in r.url.path else None,
+                      idp.handle, sps.handle)
+    bob = await _login(app, idp, "oid-bob", "bob@corp.com", [G_RH])
+    sps.add("i-ferias", "Ferias.docx", FERIAS, [perm_group(G_RH)])
+    await _sync(app, master)
+    assert _titles(await _search(app, bob, "ferias")) == {"Manual de Ferias"}
+    async with client(app, master) as m:
+        st = (await m.get("/admin/sharepoint/status")).text
+    assert "/sites/gone" in st  # the failure names the site

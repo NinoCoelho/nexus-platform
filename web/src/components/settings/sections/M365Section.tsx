@@ -10,13 +10,12 @@ import { useCallback, useEffect, useState } from "react";
 
 import { api } from "../../../api";
 import { errorMessage, hasKey, useT, type I18nKey } from "../../../i18n";
+import { connectionNotice, triggerNotices, type M365Health } from "../../../m365Health.ts";
 import { Button } from "../../Button";
+import { M365Notices } from "../../M365Notices";
 import { Skeleton, toast } from "../../ui";
 
-type M365Status = {
-  enabled: boolean;
-  allowed: boolean;
-  connected: boolean;
+type M365Status = M365Health & {
   upn: string;
   can_write: boolean;
   write_allowed_by_admin: boolean;
@@ -89,6 +88,9 @@ export function M365Section() {
                 : t("settings.m365.notConnected")}
             </strong>
           </p>
+          {st.expired_at && <M365Notices inSettings notices={[connectionNotice(st)!]} />}
+          {st.connected && st.triggers_rejected && <M365Notices inSettings notices={[{ key: "rejected" }]} />}
+          {st.connected && (st.triggers ?? []).map((tr, i) => <M365Notices key={i} inSettings label={tr.event} notices={triggerNotices(tr)} />)}
           {st.connected && (
             <p className="muted settings-help">
               {st.can_write ? t("settings.m365.canWrite") : t("settings.m365.readOnly")}
