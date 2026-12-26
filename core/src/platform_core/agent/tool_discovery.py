@@ -168,7 +168,14 @@ _INSTALLED_REGISTRY: Any = None
 _MODE: str = "sticky"
 _CORE: frozenset[str] = _DEFAULT_CORE
 _STICKY_MAX: int = 28
-# session_id -> ordered set of discovered tool names (dict used as ordered set)
+# Slots always left for discovered tools, however large the base set grows. The
+# base (core + master tools) had crept up to the cap, so ``tool_search`` said
+# "now available" while the tool never reached the provider, and models held to
+# declared names re-searched forever (observed 2026-12-25: 25x
+# ``tool_search(dashboard_manage)``, never one real call).
+_STICKY_MIN_SLOTS = 8
+# session_id -> discovered tool names, least recently used first (dict used as
+# ordered set). Over budget, the oldest is dropped, never the new one.
 _STICKY: dict[str, dict[str, None]] = {}
 _STICKY_SESSID_CAP = 64  # bound the map: drop the oldest session's set
 _top_k = 4
@@ -217,6 +224,20 @@ def _core_for_turn() -> frozenset[str]:
 _SMALL_ALLOWLIST = 12
 
 
+def _base_names() -> set[str]:
+    """Always-advertised names for this turn: core plus the master's own tools."""
+    base = set(_core_for_turn())
+    if _is_master_session(_current_session_id()):
+        handlers = getattr(_INSTALLED_REGISTRY, "_handlers", {}) or {}
+        base |= {n for n in _MASTER_TOOLS if n in handlers}
+    return base
+
+
+def _sticky_slots(base: set[str]) -> int:
+    """How many discovered tools fit next to ``base``."""
+    return max(_STICKY_MIN_SLOTS, _STICKY_MAX - len(base))
+
+
 def _advertised_names() -> set[str]:
     """Names the LLM sees in the tool block for the current call."""
     from .context import ALLOWED_TOOLS
@@ -227,19 +248,11 @@ def _advertised_names() -> set[str]:
         # lead the model to search for tools it is not allowed to call.
         handlers = getattr(_INSTALLED_REGISTRY, "_handlers", {}) or {}
         return {n for n in restrict if n in handlers}
-    allowed = set(_core_for_turn())
-    if _is_master_session(_current_session_id()):
-        handlers = getattr(_INSTALLED_REGISTRY, "_handlers", {}) or {}
-        allowed |= {n for n in _MASTER_TOOLS if n in handlers}
+    base = _base_names()
     if _MODE != "sticky":
-        return allowed
-    disc = _STICKY.get(_current_session_id())
-    if disc:
-        for name in disc:
-            if len(allowed) >= _STICKY_MAX:
-                break
-            allowed.add(name)
-    return allowed
+        return base
+    disc = [n for n in _STICKY.get(_current_session_id(), ()) if n not in base]
+    return base | set(disc[-_sticky_slots(base):])
 
 
 def _surface_filtered(names: set[str]) -> set[str]:
@@ -286,7 +299,10 @@ def advertised_spec_names() -> set[str]:
 
 
 def _record_discovery(names: list[str], sid: str | None = None) -> None:
-    """Session-sticky advertisement (no-op in pure mode)."""
+    """Session-sticky advertisement (no-op in pure mode).
+
+    ``names`` become the most recently used; the oldest ones make room.
+    """
     if _MODE != "sticky" or not names:
         return
     sid = sid or _current_session_id()
@@ -297,10 +313,22 @@ def _record_discovery(names: list[str], sid: str | None = None) -> None:
             _STICKY.pop(next(iter(_STICKY)))
         disc = _STICKY.setdefault(sid, {})
         for name in names:
-            if len(_CORE) + len(disc) >= _STICKY_MAX:
-                log.info("tool discovery: sticky cap %d reached; %s stays result-only", _STICKY_MAX, name)
-                break
-            disc.setdefault(name, None)
+            disc.pop(name, None)
+            disc[name] = None
+        slots = _sticky_slots(_base_names())
+        while len(disc) > slots:
+            oldest = next(iter(disc))
+            del disc[oldest]
+            log.info("tool discovery: %s dropped from the advertised set (%d slots)", oldest, slots)
+
+
+def _touch_sticky(name: str) -> None:
+    """A discovered tool was called: keep it ahead of the idle ones."""
+    with _lock:
+        disc = _STICKY.get(_current_session_id())
+        if disc and name in disc:
+            del disc[name]
+            disc[name] = None
 
 
 def seed_sticky_from_history(session_id: str, history: list[Any]) -> list[str]:
@@ -321,7 +349,7 @@ def seed_sticky_from_history(session_id: str, history: list[Any]) -> list[str]:
         return []
     handlers = getattr(_INSTALLED_REGISTRY, "_handlers", {}) or {}
     have = _STICKY.get(session_id, {})
-    room = _STICKY_MAX - len(_CORE) - len(have)
+    room = _sticky_slots(_base_names()) - len(have)
     if room <= 0:
         return []
     picked: list[str] = []
@@ -351,7 +379,8 @@ def seed_sticky_from_history(session_id: str, history: list[Any]) -> list[str]:
         if len(picked) >= room:
             break
     if picked:
-        _record_discovery(picked, session_id)
+        # ``picked`` is newest first; the last one recorded is the last to go.
+        _record_discovery(picked[::-1], session_id)
         log.info("tool discovery: re-advertised %d tools from history: %s", len(picked), picked)
     return picked
 
@@ -487,6 +516,12 @@ def handle_tool_search(args: dict[str, Any]) -> str:
             "hint": "Try different keywords, or call with no arguments for the full directory.",
         }, ensure_ascii=False)
 
+    # Never announce more tools than fit: the rest would be schema text only.
+    not_loaded: list[str] = []
+    if _MODE == "sticky":
+        slots = _sticky_slots(_base_names())
+        not_loaded = list(selected)[slots:]
+        selected = dict(list(selected.items())[:slots])
     discovered = sorted(selected)
     _record_discovery(discovered)
     if _MODE == "sticky":
@@ -505,6 +540,9 @@ def handle_tool_search(args: dict[str, Any]) -> str:
         "tools": [_spec_json(selected[n]) for n in discovered],
         "note": note,
     }
+    if not_loaded:
+        out["not_loaded"] = not_loaded
+        out["note"] += " Those in not_loaded did not fit: search for them when you need them."
     if already_advertised:
         out["already_advertised"] = already_advertised
     if unknown:
@@ -629,8 +667,15 @@ def install_tool_discovery(registry: Any) -> bool:
         allowed = _surface_filtered(_advertised_names())
         return [h.tool for name, h in registry._handlers.items() if name in allowed]
 
+    wrapped_dispatch = registry.dispatch
+
+    async def _patched_dispatch(name: str, args: dict) -> ToolResult:
+        _touch_sticky(name)
+        return await wrapped_dispatch(name, args)
+
     try:
         registry.specs = _patched_specs  # type: ignore[method-assign]
+        registry.dispatch = _patched_dispatch  # type: ignore[method-assign]
     except Exception:  # noqa: BLE001 — never leave the registry unusable
         log.warning("tool discovery: could not patch specs(); not installing", exc_info=True)
         registry.unregister("tool_search")
