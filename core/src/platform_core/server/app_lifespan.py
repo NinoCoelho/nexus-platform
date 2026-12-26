@@ -528,18 +528,24 @@ def _open_heartbeat_stores(stores: dict[str, Any]) -> Any:
     return registry
 
 
-def _launch_heartbeat_scheduler(app: FastAPI, agent: Any, registry: Any, stores: dict[str, Any]) -> Any:
-    """Start the loom scheduler and publish it (and the stores) on ``app.state``."""
-    from loom.heartbeat import HeartbeatManager, HeartbeatScheduler
+def _launch_heartbeat_scheduler(
+    app: FastAPI, agent: Any, sessions: Any, registry: Any, stores: dict[str, Any],
+) -> Any:
+    """Start the loom scheduler and publish it (and the stores) on ``app.state``.
+
+    The platform runner (``heartbeat_runner.py``) turns user-heartbeat events
+    into real background agent turns; bundled drivers keep doing their own work.
+    """
+    from loom.heartbeat import HeartbeatManager
+
+    from .heartbeat_runner import PlatformHeartbeatScheduler
 
     store = stores["state"]
 
-    async def _noop_run_fn(instructions: str, messages):
-        from loom.loop import AgentTurn
-        return AgentTurn(reply="", input_tokens=0, output_tokens=0, tool_calls=0)
-
-    scheduler = HeartbeatScheduler(
-        registry, store, run_fn=_noop_run_fn, tick_interval=60.0,
+    scheduler = PlatformHeartbeatScheduler(
+        registry, store,
+        sessions=sessions, agent=agent, log_store=stores["log"],
+        tick_interval=60.0,
     )
     scheduler.start()
     app.state.heartbeat_scheduler = scheduler
@@ -583,7 +589,7 @@ def _startup_heartbeat_calendar(
         _set_cal_notifier(_make_calendar_notifier(sessions))
 
         registry = _open_heartbeat_stores(stores)
-        scheduler = _launch_heartbeat_scheduler(app, agent, registry, stores)
+        scheduler = _launch_heartbeat_scheduler(app, agent, sessions, registry, stores)
 
         log.info("heartbeat scheduler started (calendar_trigger registered)")
         app.state.heartbeat_degraded = False
