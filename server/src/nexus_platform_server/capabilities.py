@@ -131,6 +131,8 @@ FEATURE_DEFAULTS: dict[str, bool] = {
     "can_personal_mcp": False,
     # Microsoft 365 (mail, calendar, SharePoint as the user): opt-in per group.
     "can_m365": False,
+    # Google (Gmail, Calendar, Drive, Sheets as the user): opt-in per group.
+    "can_google": False,
 }
 
 

@@ -24,6 +24,7 @@ import BrandingSection from "../components/admin/BrandingSection";
 import VoiceSection from "../components/admin/VoiceSection";
 import PlatformDefaultsSection from "../components/admin/PlatformDefaultsSection";
 import IdentitySection from "../components/admin/IdentitySection";
+import GoogleAdminSection from "../components/admin/GoogleSection";
 import M365AdminSection from "../components/admin/M365Section";
 import OffboardingSection from "../components/admin/OffboardingSection";
 import SharepointSection from "../components/admin/SharepointSection";
@@ -70,6 +71,7 @@ const NAV_GROUPS = [
       { id: "identity", label: "org.nav.identity" },
       { id: "sharepoint", label: "org.nav.sharepoint" },
       { id: "m365", label: "org.nav.m365" },
+      { id: "google", label: "org.nav.google" },
       { id: "offboarding", label: "org.nav.offboarding" },
     ],
   },
@@ -200,6 +202,7 @@ export default function Admin() {
       {tab === "identity" && <IdentitySection users={users} onRefreshUsers={() => void refreshUsers()} />}
       {tab === "sharepoint" && <SharepointSection />}
       {tab === "m365" && <M365AdminSection />}
+      {tab === "google" && <GoogleAdminSection />}
       {tab === "offboarding" && <OffboardingSection users={users} onRefreshUsers={() => void refreshUsers()} />}
       {tab === "backup" && <BackupSection />}
       {tab === "agents" && <AgentsSection />}

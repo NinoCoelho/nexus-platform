@@ -75,6 +75,24 @@ CREATE TABLE IF NOT EXISTS m365_poll(
   user_id TEXT NOT NULL, resource TEXT NOT NULL, cursor_json TEXT NOT NULL DEFAULT '{}',
   updated_at TEXT NOT NULL, PRIMARY KEY(user_id, resource)
 );
+CREATE TABLE IF NOT EXISTS google_accounts(
+  user_id TEXT NOT NULL, sub TEXT NOT NULL, email TEXT NOT NULL, hd TEXT NOT NULL DEFAULT '',
+  refresh_token_enc TEXT NOT NULL DEFAULT '', scopes TEXT NOT NULL DEFAULT '',
+  state TEXT NOT NULL DEFAULT 'ok', is_default INTEGER NOT NULL DEFAULT 0,
+  connected_at TEXT NOT NULL, updated_at TEXT NOT NULL, PRIMARY KEY(user_id, sub)
+);
+CREATE TABLE IF NOT EXISTS google_states(
+  state TEXT PRIMARY KEY, user_id TEXT NOT NULL, verifier TEXT NOT NULL, nonce_hash TEXT NOT NULL,
+  redirect_uri TEXT NOT NULL, created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS google_wants(
+  user_id TEXT PRIMARY KEY, wants_json TEXT NOT NULL DEFAULT '[]', updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS google_poll(
+  user_id TEXT NOT NULL, sub TEXT NOT NULL, resource TEXT NOT NULL,
+  cursor_json TEXT NOT NULL DEFAULT '{}', updated_at TEXT NOT NULL,
+  PRIMARY KEY(user_id, sub, resource)
+);
 CREATE TABLE IF NOT EXISTS sp_drives(
   drive_id TEXT PRIMARY KEY, slug TEXT UNIQUE NOT NULL, site TEXT NOT NULL,
   library TEXT NOT NULL, delta_link TEXT NOT NULL DEFAULT '',
@@ -227,6 +245,110 @@ class EnterpriseStore:
         self._exec("DELETE FROM m365_poll WHERE user_id=?", (user_id,))
         return self._exec("DELETE FROM m365_tokens WHERE user_id=?", (user_id,)) > 0
 
+    # google (several accounts per user, keyed by Google's stable `sub`; blobs come encrypted) --
+    def google_put_state(
+        self, state: str, user_id: str, verifier: str, nonce_hash: str, redirect_uri: str
+    ) -> None:
+        cutoff = _iso(_now() - _dt.timedelta(seconds=STATE_TTL_SECS))
+        self._exec("DELETE FROM google_states WHERE created_at < ?", (cutoff,))
+        self._exec(
+            "INSERT INTO google_states(state,user_id,verifier,nonce_hash,redirect_uri,created_at)"
+            " VALUES(?,?,?,?,?,?)",
+            (state, user_id, verifier, nonce_hash, redirect_uri, _iso()),
+        )
+
+    def google_pop_state(self, state: str) -> dict[str, Any] | None:
+        """Single use (callback anti-replay)."""
+        with self._s.write_lock:
+            row = self._one("SELECT * FROM google_states WHERE state=?", (state,))
+            if row:
+                self._c.execute("DELETE FROM google_states WHERE state=?", (state,))
+                self._c.commit()
+        if not row or row["created_at"] < _iso(_now() - _dt.timedelta(seconds=STATE_TTL_SECS)):
+            return None
+        return row
+
+    def google_accounts(self, user_id: str) -> list[dict[str, Any]]:
+        """The default account first, then in the order they were connected."""
+        return self._all(
+            "SELECT * FROM google_accounts WHERE user_id=? ORDER BY is_default DESC, connected_at, sub",
+            (user_id,),
+        )
+
+    def google_get_account(self, user_id: str, sub: str) -> dict[str, Any] | None:
+        return self._one("SELECT * FROM google_accounts WHERE user_id=? AND sub=?", (user_id, sub))
+
+    def google_save_account(
+        self, user_id: str, sub: str, *, email: str, hd: str, refresh_enc: str, scopes: str, max_accounts: int
+    ) -> bool:
+        """Connect or reconnect. False = a NEW account above ``max_accounts`` (nothing saved)."""
+        with self._s.write_lock:
+            known = self.google_get_account(user_id, sub)
+            total = int(self._one("SELECT COUNT(*) AS n FROM google_accounts WHERE user_id=?", (user_id,))["n"])
+            if known is None and total >= max_accounts:
+                return False
+            if known is not None and known["state"] != "ok":
+                # a dead connection was not polled: restart from "now" instead of replaying
+                self._c.execute("DELETE FROM google_poll WHERE user_id=? AND sub=?", (user_id, sub))
+            self._c.execute(
+                "INSERT INTO google_accounts(user_id,sub,email,hd,refresh_token_enc,scopes,state,is_default,"
+                "connected_at,updated_at) VALUES(?,?,?,?,?,?,'ok',?,?,?)"
+                " ON CONFLICT(user_id,sub) DO UPDATE SET email=excluded.email, hd=excluded.hd,"
+                " refresh_token_enc=excluded.refresh_token_enc, scopes=excluded.scopes, state='ok',"
+                " updated_at=excluded.updated_at",
+                (user_id, sub, email, hd, refresh_enc, scopes, 0 if total else 1, _iso(), _iso()),
+            )
+            self._c.commit()
+        return True
+
+    def google_rotate_token(self, user_id: str, sub: str, old_enc: str, new_enc: str) -> None:
+        self._exec(
+            "UPDATE google_accounts SET refresh_token_enc=?, updated_at=?"
+            " WHERE user_id=? AND sub=? AND refresh_token_enc=?",
+            (new_enc, _iso(), user_id, sub, old_enc),
+        )
+
+    def google_mark_reconnect(self, user_id: str, sub: str, failed_enc: str) -> bool:
+        """The grant is dead: blank the token, keep the row so the user sees WHICH account.
+        Compare-and-set: a late failure of an old token never undoes a reconnect."""
+        return self._exec(
+            "UPDATE google_accounts SET state='reconnect', refresh_token_enc='', updated_at=?"
+            " WHERE user_id=? AND sub=? AND refresh_token_enc=?",
+            (_iso(), user_id, sub, failed_enc),
+        ) > 0
+
+    def google_set_default(self, user_id: str, sub: str) -> bool:
+        with self._s.write_lock:
+            if self.google_get_account(user_id, sub) is None:
+                return False
+            self._c.execute(
+                "UPDATE google_accounts SET is_default=(sub=?) WHERE user_id=?", (sub, user_id))
+            self._c.commit()
+        return True
+
+    def google_delete_account(self, user_id: str, sub: str) -> bool:
+        with self._s.write_lock:
+            self._c.execute("DELETE FROM google_poll WHERE user_id=? AND sub=?", (user_id, sub))
+            gone = self._c.execute(
+                "DELETE FROM google_accounts WHERE user_id=? AND sub=?", (user_id, sub)).rowcount > 0
+            rest = self.google_accounts(user_id)
+            if rest and not rest[0]["is_default"]:  # the default left: the oldest one takes over
+                self._c.execute(
+                    "UPDATE google_accounts SET is_default=1 WHERE user_id=? AND sub=?",
+                    (user_id, rest[0]["sub"]))
+            self._c.commit()
+        return gone
+
+    def google_sub_in_use(self, sub: str) -> bool:
+        """Does any user of this gateway still hold a live grant for this Google account?"""
+        return self._one(
+            "SELECT 1 AS x FROM google_accounts WHERE sub=? AND refresh_token_enc<>'' LIMIT 1", (sub,)
+        ) is not None
+
+    def google_clear_user(self, user_id: str) -> None:
+        for table in ("google_accounts", "google_states", "google_wants", "google_poll"):
+            self._exec(f"DELETE FROM {table} WHERE user_id=?", (user_id,))
+
     # oidc state / handoff ----------------------------------------------------
     def put_state(
         self, state: str, nonce: str, verifier: str, redirect_uri: str, client: str = ""
@@ -346,6 +468,7 @@ class EnterpriseStore:
             # a long-lived refresh token must not outlive the account being usable
             self.m365_delete_token(user_id)
             self.m365_clear_polling(user_id)
+            self.google_clear_user(user_id)
 
     # group map -----------------------------------------------------------
     def list_group_map(self) -> list[dict[str, Any]]:

@@ -73,6 +73,13 @@ fails when a registered tool, flag or config section is missing from the KB.
 - Web: `web/src/components/settings/sections/M365Section.tsx` (Settings > Microsoft 365), `components/admin/M365Section.tsx` (Admin > Company), flag in `GroupDialog.tsx`, OAuth return (`?m365=`/`?m365_error=`) handled in `App.tsx`. Setup and first-tenant checklist: `docs/m365-connector.md`.
 - Tests: `cd server && uv run pytest tests/test_m365.py tests/test_m365_ops.py tests/test_m365_poller.py -q`; `cd worker && uv run pytest tests/test_m365_tools.py -q`.
 
+## Google connector (Gmail, Calendar, Drive, Sheets as the user; several accounts)
+
+- Gateway: `server/src/nexus_platform_server/google.py` (OAuth + PKCE, token custody), `routes_google.py` (`/google/*`, `/admin/google`), `GoogleConfig` in `enterprise_config.py`, tables `google_accounts`/`google_states`/`google_wants`/`google_poll` in `enterprise_store.py`. Enabled per group with `can_google`; packs `tasks`, `people`, `chat`.
+- Rules: same custody rules as Microsoft 365 (tokens only on the gateway, write-only secret, no Google body in logs/responses). Accounts are keyed by Google's `sub`, never by e-mail. Consent is granular: compare full scope strings with what was granted, for reads too. `invalid_grant` marks that one account `reconnect` (compare-and-set on the stored token), never deletes it. Revoke at Google only when no other user holds the same `sub` (revoking removes the whole project's access) and never on reconnect. The callback must carry the `nexus_google_connect` cookie set by `/google/connect`. Never request `https://mail.google.com/` (`gmail.modify` covers everything except permanent deletion). A new `google_*` table goes into `google_clear_user` and `_USER_OWNED`.
+- Web: `web/src/components/settings/sections/GoogleSection.tsx`, `components/admin/GoogleSection.tsx`. Setup: `docs/google-connector.md`.
+- Tests: `cd server && uv run pytest tests/test_google*.py -q` (fake Google in `google_fakes.py`).
+
 ## Backup and restore (disaster recovery)
 
 - Gateway: `server/src/nexus_platform_server/backup/` (engine, destinations, retention, schedule, restore, boot, CLI), `routes_backup.py` (`/admin/backup/*` master only; `/auth/restore/*` only with zero users). Docs: `docs/backup-restore.md`; script: `scripts/restore.sh`.

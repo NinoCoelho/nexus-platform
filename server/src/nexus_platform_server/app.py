@@ -48,6 +48,7 @@ from .enterprise import Enterprise
 from .m365_poller import M365Poller
 from .routes_identity import router as identity_admin_router
 from .routes_kb import router as kb_router
+from .routes_google import router as google_router
 from .routes_m365 import router as m365_router
 from .routes_oidc import router as oidc_router
 from .routes_terminal import admin_router as terminal_admin_router
@@ -266,6 +267,7 @@ def create_app(config: PlatformConfig | None = None) -> FastAPI:
     app.include_router(oidc_router)  # /auth/oidc/* — login Entra ID
     app.include_router(identity_admin_router)  # /admin/identity, /admin/sharepoint
     app.include_router(kb_router)  # /kb/*, /internal/kb/*
+    app.include_router(google_router)  # /google/*, /admin/google — before the catch-all
     app.include_router(m365_router)  # /m365/*, /admin/m365 (+ /internal/m365/*) — before the catch-all
     app.include_router(llm_proxy_router)
     app.include_router(relay_router)

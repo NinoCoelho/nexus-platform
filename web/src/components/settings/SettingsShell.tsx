@@ -19,6 +19,7 @@ import { PasswordSection } from "./sections/PasswordSection";
 import { CredentialsSection } from "./sections/CredentialsSection";
 import { McpSection } from "./sections/McpSection";
 import { DevicesSection } from "./sections/DevicesSection";
+import { GoogleSection } from "./sections/GoogleSection";
 import { M365Section } from "./sections/M365Section";
 import { SkillsSection } from "./sections/SkillsSection";
 import { AboutSection } from "./sections/AboutSection";
@@ -43,6 +44,7 @@ const SECTIONS: SettingsSectionEntry[] = [
   { id: "credentials", labelKey: "settings.nav.credentials", component: CredentialsSection },
   { id: "mcp", labelKey: "settings.nav.mcp", component: McpSection },
   { id: "m365", labelKey: "settings.nav.m365", component: M365Section },
+  { id: "google", labelKey: "settings.nav.google", component: GoogleSection },
   { id: "password", labelKey: "settings.nav.password", component: PasswordSection },
   { id: "skills", labelKey: "settings.nav.skills", component: SkillsSection },
   { id: "devices", labelKey: "settings.nav.devices", component: DevicesSection },

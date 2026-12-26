@@ -69,6 +69,7 @@ File: `<NEXUS_PLATFORM_HOME>/platform.toml`, loaded by `server/src/nexus_platfor
 `[[models]]`: `name`, `base_url`, `api_key_env` (NAME of env var), `model` (upstream id, default = name), `input_price_per_mtok`, `output_price_per_mtok`, `cached_input_price_per_mtok`, `default`, `reasoning_levels`, `quality`, `deployment`, `routing_enabled` = true, `allow_fallback` = true.
 `[auth.oidc]` (Microsoft login): `enabled` false, `tenant`, `client_id`, `client_secret_credential` = "entra-client-secret", `redirect_uri`, `allowed_domains` (empty = nobody), `auto_provision` false, `link_existing` true, `link_master` false, `label`, `authority`, `graph_base`, `sync_minutes` 0.
 `[m365]` (per-user Microsoft 365 connector): `enabled` false, `tenant`, `client_id`, `client_secret_credential` = "m365-client-secret", `redirect_uri` (empty = `<gateway>/m365/callback`), `allow_write` false, `max_attachment_mb` 10, `poll_interval_s` 300 (60..3600; workflow-trigger polling). Admin can override non-secret fields (Admin > Microsoft 365, `PUT /admin/m365`).
+`[google]` (per-user Google connector, several accounts per user): `enabled` false, `client_id`, `client_secret_credential` = "google-client-secret", `redirect_uri` (empty = `<gateway>/google/callback`), `allow_write` false, `packs` [] (tasks|people|chat), `max_attachment_mb` 10, `max_accounts_per_user` 5 (1..20), `poll_interval_s` 300 (60..3600). Admin can override non-secret fields (Admin > Google, `PUT /admin/google`).
 `[sharepoint]`: `enabled` false, `tenant`, `client_id`, `client_secret_credential` = "sharepoint-client-secret", `sites`, `libraries`, `site_libraries`, `sync_minutes` 60, `acl_refresh_minutes` 60, `acl_max_age_hours` 48, `max_file_mb` 25.
 `[kb]`: `enabled` = true; `max_doc_kb` = 512 (8..8192).
 No `[mail]` section exists (no loader; docs mention it as future SMTP): invites and password resets are copyable links, never e-mailed.
@@ -218,6 +219,7 @@ Keywords: bootstrap, master, first account, invite, accept, login, rate limit, t
 | can_workflows | false | workflows engine and tool |
 | can_dashboards | false | publishable dashboards |
 | can_m365 | false | Microsoft 365 as the user: m365_mail, m365_calendar, m365_sharepoint, m365_teams, m365_excel, m365_tasks, m365_people, m365_meetings (writes need `[m365] allow_write` and a per-action approval) |
+| can_google | false | Google as the user: Gmail, Calendar, Drive and Sheets, with one or more accounts (writes need `[google] allow_write` and a per-action approval) |
 | can_personal_mcp | false | users may add their own MCP servers in Settings > MCP (stdio runs commands on the host); otherwise only Admin > Connections |
 | can_desktop | false | desktop_observe/desktop_act on the satellite (needs can_satellite too) |
 | can_satellite | allowed (only literal false blocks) | satellite tools (filesystem, terminal_job, net_check, sys_check...); NOT in the Group dialog, set via `PATCH /admin/groups/{id}` flags |
@@ -229,7 +231,7 @@ Terminal limits (clamped): `terminal_cpu` 1.0 (0.1-8), `terminal_mem_mb` 512 (64
 Socket limits: `socket_allow` list of `host:port` (empty = nothing opens; `*`/`*:*` = any public destination), `socket_timeout_s` 15 (1-120), `socket_max_bytes` 65536 (1-1048576), `socket_max_concurrent` 4 (1-16).
 Not found in code (docs only or nonexistent): `can_create_skills` is mentioned in docs/architecture.md and docs/skills-lifecycle.md but no code reads it; `can_report_json` and per-tier tool flags do not exist (unverified/omit).
 
-Keywords: groups, plans, feature flags, flags_json, can_voice, can_yolo_session, can_yolo_jobs, can_workflows, can_dashboards, can_personal_mcp, can_m365, can_desktop, can_satellite, can_ios, can_extension, can_server_terminal, can_server_socket, terminal limits, socket_allow, grupos, planos, permissões, recursos, limites do terminal
+Keywords: groups, plans, feature flags, flags_json, can_voice, can_yolo_session, can_yolo_jobs, can_workflows, can_dashboards, can_personal_mcp, can_m365, can_google, can_desktop, can_satellite, can_ios, can_extension, can_server_terminal, can_server_socket, terminal limits, socket_allow, grupos, planos, permissões, recursos, limites do terminal
 
 ## quota: monthly usd, weekly gate, resets, 402 quota_exceeded, usage and cost
 
@@ -312,6 +314,18 @@ Writes also need the admin switch `[m365] allow_write` (Admin > Microsoft 365) A
 - Not verified against a real tenant yet (tested with a fake IdP/Graph only).
 
 Keywords: Microsoft 365, M365, Outlook, email, e-mail, calendar, agenda, SharePoint, OneDrive, m365_mail, m365_calendar, m365_sharepoint, m365_teams, m365_excel, m365_tasks, m365_people, m365_meetings, To Do, Planner, tarefas, transcrição de reunião, meeting transcript, find meeting times, free busy, resposta automática, out of office, auto-reply, mover e-mails, organizar e-mail, categories, Excel online, SharePoint lists, listas do SharePoint, share link, link de compartilhamento, OneDrive pessoal, recycle bin, Microsoft Teams, Teams chat, Teams channel, Teams direct message, new Teams chat, send_direct, mensagem direta no Teams, criar chat no Teams, conversa 1:1, pack_disabled, packs, forward email, encaminhar e-mail, pastas do Outlook, mail folders, attachment, anexo, can_m365, delegated, Graph, connect Microsoft 365, not_connected, conector Microsoft 365, correio, calendário, arquivos do SharePoint, conectar conta Microsoft, workflow trigger m365, mail.received, calendar.upcoming, poll_interval_s, gatilho de workflow, novo e-mail dispara workflow, lembrete de reunião
+
+## Google connector: Gmail, Calendar, Drive as the user, several accounts
+
+Each user connects one or more Google accounts (consumer `@gmail.com` or Google Workspace) in Settings > Google; the assistant then acts as that user. Registered only for groups with `can_google` (default false; masters always).
+- Accounts: up to `[google] max_accounts_per_user` (default 5). One is the default (Settings > Google > Make default). Each can be disconnected or reconnected alone. "This connection expired or was revoked" = Google ended that grant (password changed, access removed at Google, six months unused, or the Google app is still in "Testing", where every connection ends after 7 days): press Reconnect; the other accounts keep working.
+- "Some permissions were not granted": the user unticked a box on Google's screen, or the admin turned on writing or a feature afterwards. Reconnect with every box ticked.
+- How it works: `POST /google/connect` returns the consent URL (Authorization Code + PKCE) and sets a cookie, so the consent must finish in the browser that started it (`wrong_browser` otherwise); callback `GET /google/callback`; `GET /google/status`; `PUT /google/default`; `DELETE /google/accounts/{id}`. The gateway stores only the encrypted refresh token; the worker never holds a Google token. Disconnecting also revokes the access at Google, unless another user of the same server still uses that Google account. Disabling, offboarding or deleting a user removes the stored tokens.
+- Admin setup: Admin > Google (`GET/PUT /admin/google`, `POST /admin/google/check`): a Google Cloud project used by this server only, OAuth client of type Web application, redirect `https://<host>/google/callback`, secret saved as org credential `google-client-secret`. Read-only scopes: `gmail.readonly`, `calendar.readonly`, `drive.readonly` (also covers Sheets); with `allow_write`: `gmail.modify`, `calendar.readonly`, `calendar.events`, `drive`. Optional packs `tasks`, `people`, `chat` (Workspace only) add their own. Full steps: `docs/google-connector.md`.
+- Errors: `redirect_uri_mismatch` at Google = the redirect registered there differs from the one shown in Admin > Google (changes take 5 minutes to a few hours); `google_too_many_accounts` (409, account limit); `feature_disabled` with `can_google` (403, group lacks the flag); `google_not_enabled` (404, connector off).
+- Not verified against real Google accounts yet (tested with a fake Google only).
+
+Keywords: Google, Gmail, Google Calendar, Google Drive, Google Sheets, Google Workspace, can_google, several Google accounts, default account, connect Google, reconnect, not_connected, unverified app, testing mode, 7 days, conector Google, conectar conta Google, várias contas Google, conta padrão, reconectar, agenda do Google, planilhas do Google, app não verificado
 
 ## worker lifecycle: spawn, idle eviction, cap, keep alive, restart, orphans, health
 
@@ -1057,7 +1071,7 @@ Other registered tools:
 - `bots_list`: list bots (any chat; read-only; Plan yes).
 - All of these are discoverable via `tool_search` when not in the core set.
 
-Gating flags (`server/src/nexus_platform_server/capabilities.py` FEATURE_DEFAULTS): `can_voice` True, `can_extension` True, `can_ios` True, `can_yolo_session` False, `can_yolo_jobs` False, `can_workflows` False, `can_desktop` False, `can_dashboards` False, `can_personal_mcp` False, `can_m365` False. Missing flag = default; set per group in Admin > Groups > Features.
+Gating flags (`server/src/nexus_platform_server/capabilities.py` FEATURE_DEFAULTS): `can_voice` True, `can_extension` True, `can_ios` True, `can_yolo_session` False, `can_yolo_jobs` False, `can_workflows` False, `can_desktop` False, `can_dashboards` False, `can_personal_mcp` False, `can_m365` False, `can_google` False. Missing flag = default; set per group in Admin > Groups > Features.
 
 Keywords: kanban_manage, calendar_manage, datatable_manage, dashboard_manage, workflow_manage, manage_heartbeat, http_call, notify_user, can_workflows, can_dashboards, feature flags, quadro kanban, calendário, fluxos de trabalho, painéis, tabelas de dados
 

@@ -44,6 +44,7 @@ const FEATURE_KEYS = [
   { key: "can_dashboards", label: "org.groupDialog.featDashboards", def: false },
   { key: "can_desktop", label: "org.groupDialog.featDesktop", def: false },
   { key: "can_m365", label: "org.groupDialog.featM365", def: false },
+  { key: "can_google", label: "org.groupDialog.featGoogle", def: false },
   { key: "can_personal_mcp", label: "org.groupDialog.featPersonalMcp", def: false },
 ] as const satisfies readonly { key: string; label: I18nKey; def: boolean }[];
 

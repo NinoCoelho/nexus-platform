@@ -1,0 +1,239 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
+"""/google — a user's Google accounts (OAuth) and /admin/google (config).
+
+The consent starts with an authenticated ``POST /google/connect`` that returns the Google
+URL and sets a short-lived HttpOnly cookie. The callback is public by nature: the
+single-use ``state`` binds it to the user and the cookie binds it to the browser that
+started it. Secrets are write-only; tokens never appear in any response.
+"""
+
+from __future__ import annotations
+
+import logging
+import re
+from typing import Any
+from urllib.parse import quote
+
+import httpx
+from fastapi import APIRouter, Request, Response
+from fastapi.responses import RedirectResponse
+from pydantic import BaseModel, Field
+
+from .auth import Principal
+from .capabilities import flag_allowed
+from .enterprise_config import GoogleConfig
+from .errors import ApiProblem
+from .google import GoogleError
+from .routes_identity import _apply, _suggested_redirect
+from .routes_m365 import _ent, _master, _platform, _principal
+
+router = APIRouter()
+log = logging.getLogger(__name__)
+
+NONCE_COOKIE = "nexus_google_connect"
+_LOCAL_RE = re.compile(r"^http://(localhost|127\.0\.0\.1)(:\d+)?/")
+
+
+class GooglePayload(BaseModel):
+    enabled: bool | None = None
+    client_id: str | None = Field(default=None, max_length=200)
+    client_secret_credential: str | None = Field(default=None, max_length=80)
+    redirect_uri: str | None = Field(default=None, max_length=400)
+    allow_write: bool | None = None
+    packs: list[str] | None = None
+    max_attachment_mb: int | None = Field(default=None, ge=1, le=100)
+    max_accounts_per_user: int | None = Field(default=None, ge=1, le=20)
+    client_secret: str | None = Field(default=None, max_length=4000)  # write-only
+
+
+class ConnectBody(BaseModel):
+    account: str = Field(default="", max_length=320)  # e-mail to reconnect; empty = pick one
+
+
+class DefaultBody(BaseModel):
+    id: str = Field(max_length=255)
+
+
+def _flag_ok(request: Request, principal: Principal) -> bool:
+    if principal.role == "master":
+        return True
+    store = _platform(request).store
+    user = store.get_user(principal.user_id)
+    return flag_allowed(store.get_plan(str((user or {}).get("plan_id") or "")), "can_google")
+
+
+def _require_flag(request: Request, principal: Principal) -> None:
+    if not _flag_ok(request, principal):
+        raise ApiProblem(
+            403, "Google is not enabled for your group — ask your admin",
+            code="feature_disabled", params={"feature": "can_google"},
+        )
+
+
+def _problem(exc: GoogleError) -> ApiProblem:
+    return ApiProblem(exc.status, f"google: {exc.code}", code=f"google_{exc.code}")
+
+
+def _back(error: str = "") -> RedirectResponse:
+    target = f"/?google_error={quote(error)}" if error else "/?google=connected"
+    resp = RedirectResponse(target, status_code=302, headers={"Cache-Control": "no-store"})
+    resp.delete_cookie(NONCE_COOKIE, path="/google")
+    return resp
+
+
+# --- user ----------------------------------------------------------------------
+
+
+@router.get("/google/status")
+def google_status(request: Request) -> dict[str, Any]:
+    principal = _principal(request)
+    return {**_ent(request).google.status(principal.user_id), "allowed": _flag_ok(request, principal)}
+
+
+@router.post("/google/connect")
+def google_connect(request: Request, response: Response, body: ConnectBody | None = None) -> dict[str, Any]:
+    principal = _principal(request)
+    _require_flag(request, principal)
+    ent = _ent(request)
+    base = str(request.base_url)
+    try:
+        url, nonce = ent.google.begin(principal.user_id, base, login_hint=body.account if body else "")
+    except GoogleError as exc:
+        raise _problem(exc) from exc
+    response.set_cookie(
+        NONCE_COOKIE, nonce, max_age=600, path="/google", httponly=True,
+        samesite="lax",  # the return from Google is a cross-site top-level GET: strict would drop it
+        secure=ent.google.redirect_uri(ent.google_config(), base).startswith("https://"),
+    )
+    return {"url": url}
+
+
+@router.get("/google/callback")
+async def google_callback(
+    request: Request, code: str = "", state: str = "", error: str = ""
+) -> RedirectResponse:
+    if error or not code or not state:
+        return _back("idp_denied" if error else "state")
+    try:
+        await _ent(request).google.complete(code, state, request.cookies.get(NONCE_COOKIE, ""))
+    except GoogleError as exc:
+        log.info("google: connect refused (%s)", exc.code)  # never the code/token/Google body
+        return _back(exc.code)
+    return _back()
+
+
+@router.put("/google/default")
+def google_default(body: DefaultBody, request: Request) -> dict[str, Any]:
+    principal = _principal(request)
+    if not _ent(request).estore.google_set_default(principal.user_id, body.id):
+        raise _problem(GoogleError("account_not_connected", status=404))
+    return google_status(request)
+
+
+@router.delete("/google/accounts/{sub}")
+async def google_disconnect(sub: str, request: Request) -> dict[str, Any]:
+    principal = _principal(request)
+    return {"disconnected": await _ent(request).google.disconnect(principal.user_id, sub)}
+
+
+# --- admin ---------------------------------------------------------------------
+
+
+def _view(request: Request) -> dict[str, Any]:
+    ent = _ent(request)
+    cfg = ent.google_config()
+    return {
+        "enabled": cfg.enabled,
+        "ready": cfg.ready,
+        "client_id": cfg.client_id,
+        "client_secret_credential": cfg.client_secret_credential,
+        "secret_configured": ent.secret_configured(cfg.client_secret_credential),
+        "redirect_uri": cfg.redirect_uri,
+        "redirect_uri_effective": ent.google.redirect_uri(cfg, str(request.base_url)),
+        "redirect_uri_suggested": _suggested_redirect(request, "/google/callback"),
+        "allow_write": cfg.allow_write,
+        "packs": list(cfg.active_packs),
+        "available_packs": sorted(cfg.PACKS),
+        "max_attachment_mb": cfg.max_attachment_mb,
+        "max_accounts_per_user": cfg.max_accounts_per_user,
+        "scopes": list(cfg.scopes),
+    }
+
+
+@router.get("/admin/google")
+def get_google(request: Request) -> dict[str, Any]:
+    _master(request)
+    return _view(request)
+
+
+@router.put("/admin/google")
+def put_google(payload: GooglePayload, request: Request) -> dict[str, Any]:
+    _master(request)
+    ent = _ent(request)
+    credential = payload.client_secret_credential or ent.google_config().client_secret_credential
+    others = {
+        ent.oidc_config().client_secret_credential, ent.m365_config().client_secret_credential,
+        ent.sp_config().client_secret_credential,
+    }
+    if credential in others:  # would send (or overwrite) another provider's secret
+        raise ApiProblem(409, "this secret belongs to another app setup", code="google_shared_secret")
+    _apply(request, "google", payload, GoogleConfig, ent.google_config())
+    return _view(request)
+
+
+@router.post("/admin/google/check")
+async def check_google(request: Request) -> dict[str, Any]:
+    """Setup checks: ``status`` + a hint code the UI translates. Google has no app-only token
+    for this kind of client, so the credentials are probed with a bogus code: ``invalid_grant``
+    means Google accepted the client, ``invalid_client`` that it did not."""
+    principal = _master(request)
+    ent = _ent(request)
+    cfg = ent.google_config()
+
+    def chk(cid: str, status: str, hint: str = "", detail: str = "") -> dict[str, str]:
+        return {"id": cid, "status": status, "hint": hint, "detail": detail}
+
+    redirect = ent.google.redirect_uri(cfg, str(request.base_url))
+    secret = ent.credential_value(cfg.client_secret_credential)
+    checks = [chk("config", "ok") if cfg.client_id else chk("config", "fail", "config_missing")]
+    if not secret:
+        checks.append(chk("secret", "fail", "no_secret"))
+    elif not cfg.client_id:
+        checks.append(chk("secret", "skip", "config_first"))
+    else:
+        checks.append(chk("secret", *await _probe_client(ent, cfg, secret, redirect)))
+    if redirect.startswith("http://") and not _LOCAL_RE.match(redirect):
+        checks.append(chk("redirect", "fail", "redirect_http", redirect))
+    else:
+        checks.append(chk("redirect", "ok", detail=redirect))
+    # Consent: what the config asks for vs what the ADMIN's own accounts granted.
+    accounts = [a for a in ent.estore.google_accounts(principal.user_id) if a["state"] == "ok"]
+    missing = [ent.google.missing_scopes(a) for a in accounts]
+    if not accounts:
+        checks.append(chk("consent", "skip", "not_connected"))
+    elif all(missing):
+        checks.append(chk("consent", "fail", "missing_consent", " ".join(min(missing, key=len))))
+    else:
+        checks.append(chk("consent", "ok"))
+    can_enable = all(c["status"] == "ok" for c in checks if c["id"] in ("config", "secret", "redirect"))
+    return {"checks": checks, "can_enable": can_enable, "redirect_uri": redirect}
+
+
+async def _probe_client(ent: Any, cfg: GoogleConfig, secret: str, redirect: str) -> tuple[str, str]:
+    try:
+        async with ent.http_factory() as http:
+            resp = await http.post(cfg.token_url, data={
+                "client_id": cfg.client_id, "client_secret": secret, "grant_type": "authorization_code",
+                "code": "nexus-setup-check", "redirect_uri": redirect,
+            })
+        body = resp.json()
+        code = str(body.get("error") or "") if isinstance(body, dict) else ""
+    except (httpx.HTTPError, ValueError):
+        return "fail", "unreachable"
+    if code == "invalid_grant":
+        return "ok", ""
+    return ("fail", "redirect_mismatch") if code == "redirect_uri_mismatch" else ("fail", "client_refused")
