@@ -1101,7 +1101,7 @@ Implemented in `core/src/platform_core/agent/tool_discovery.py`. Instead of send
 Config (`[agent]` in `~/.nexus-platform/config.toml`):
 - `tool_discovery = true` (false = all schemas advertised).
 - `tool_advertisement = "sticky"` (default) or `"pure"`. Sticky appends discovered tools to the advertised set for the session (~300 tokens each, one cache re-write); pure never changes the set (needs a provider that accepts undeclared tool names; Anthropic does).
-- `tool_discovery_sticky_max = 28`: cap on core + discovered. Beyond it, discoveries are result-only. After a worker restart sticky is re-seeded from history (`seed_sticky_from_history`).
+- `tool_discovery_sticky_max = 28`: cap on core + discovered. Over it, the least recently used discovered tool is dropped so the new one is always callable; at least 8 slots are always kept for discovered tools, even when the core (plus Master tools) fills the cap. Up to v0.16.0 a full cap silently blocked new tools: `tool_search` said "now available", the model could not call the tool and repeated `tool_search` until the loop guard stopped the turn (workaround there: raise this value and restart the worker). After a worker restart sticky is re-seeded from history (`seed_sticky_from_history`).
 - `core_tools = []`: override of the core set (empty = built-in).
 - `tool_budget_tokens = 15000`: per-turn cumulative tool-result tokens; above it the agent gets a hint to synthesize (0 disables). `session_tool_budget_tokens = 50000`: cross-turn, triggers compaction.
 

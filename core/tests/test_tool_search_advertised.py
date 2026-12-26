@@ -118,6 +118,7 @@ def test_seed_is_idempotent_and_respects_cap(reg, monkeypatch) -> None:
     tool_discovery.seed_sticky_from_history("sess-1", _hist("kanban_manage"))
     assert tool_discovery.seed_sticky_from_history("sess-1", _hist("kanban_manage")) == []
     monkeypatch.setattr(tool_discovery, "_STICKY_MAX", len(tool_discovery._CORE) + 1)
+    monkeypatch.setattr(tool_discovery, "_STICKY_MIN_SLOTS", 1)
     got = tool_discovery.seed_sticky_from_history("sess-1", _hist("ocr_image", "datatable_manage"))
     assert got == []  # only 1 slot and already taken by kanban_manage
 
