@@ -6,7 +6,7 @@
 """FTS5 search and import helpers for SessionStore.
 
 Extracted as a mixin to keep ``store.py`` under 300 LOC.
-Concrete class must have ``self._loom`` and ``self._lock`` already set up.
+Concrete class must have ``self._loom`` already set up.
 """
 
 from __future__ import annotations
@@ -113,7 +113,7 @@ class QueryMixin:
     ) -> None:
         """Insert a new session with pre-built history (used by the import endpoint)."""
         created_iso = datetime.fromtimestamp(created_at, tz=timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
-        with self._lock:  # type: ignore[attr-defined]
+        with self._loom._db.atomic():  # type: ignore[attr-defined]
             self._loom._db.execute(  # type: ignore[attr-defined]
                 "INSERT INTO sessions (id, title, context, created_at, updated_at) "
                 "VALUES (?, ?, ?, ?, ?)",
