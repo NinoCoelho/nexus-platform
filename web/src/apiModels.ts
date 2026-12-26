@@ -543,7 +543,7 @@ export async function deleteProvider(id: string): Promise<void> {
 
 /** Provider model list, fetched SERVER-SIDE with its key
  * (POST /admin/providers/{id}/probe-models) — the key never reaches the browser.
- * 502 provider_unreachable (network) / upstream_error (invalid-key hint
+ * 503 provider_unreachable (network) / upstream_error (invalid-key hint
  * on upstream 401/403) / 422 without base_url. */
 export async function probeProviderModels(id: string): Promise<string[]> {
   return (await probeProviderDetails(id)).models;
@@ -673,7 +673,7 @@ export function describeProbeError(e: unknown): string {
   if (code === "upstream_error") {
     return serverMsg || t("api.err.probeRefused");
   }
-  if (code === "provider_unreachable" || e.status === 502) {
+  if (code === "provider_unreachable" || e.status === 502 || e.status === 503) {
     return serverMsg || t("api.err.probeUnreachable");
   }
   if (e.status === 422) {

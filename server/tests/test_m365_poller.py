@@ -16,6 +16,7 @@ from typing import Any
 from urllib.parse import unquote, urlparse
 
 import httpx
+import pytest
 
 from enterprise_fakes import GRAPH, client, install_transport, make_user
 from nexus_platform_server.m365_poller import M365Poller
@@ -40,6 +41,7 @@ class FakeGraph:
         self.fail_delta = False
         self.folders: dict[str, dict[str, Any]] = {}  # folder id -> driveItem
         self.fail_folders = False
+        self.site_fail: dict[str, int] = {}  # path -> status
         self.children: dict[str, list[dict[str, Any]]] = {}  # "root" / folder id -> children (paged by 2)
 
     def handle(self, request: httpx.Request) -> httpx.Response | None:
@@ -82,10 +84,26 @@ class FakeGraph:
                 return httpx.Response(500, json={})
             f = self.folders.get(path.split("/items/")[1])
             return httpx.Response(200, json=f) if f else httpx.Response(404, json={})
+        if self.site_fail.get(path):
+            return httpx.Response(self.site_fail[path], headers={"request-id": "req-9", "retry-after": "0"},
+                                  json={"error": {"code": "generalException", "message": "SECRET body"}})
+        if path == "/v1.0/me/followedSites":
+            return httpx.Response(200, json={"value": [
+                {"id": "S2", "displayName": "HR", "webUrl": "https://c.sharepoint.com/sites/hr"},
+                {"id": "P1", "displayName": "Me", "webUrl": "https://c-my.sharepoint.com/personal/me"}]})
+        if path == "/v1.0/search/query":
+            return httpx.Response(200, json={"value": [{"hitsContainers": [{"hits": [
+                {"hitId": "S2", "resource": {"id": "S2", "displayName": "HR", "webUrl": "https://c.sharepoint.com/sites/hr"}},
+                {"hitId": "S3", "resource": {"name": "Ops", "webUrl": "https://c.sharepoint.com/sites/ops"}}]}]}]})
+        if path.startswith("/v1.0/sites/c.sharepoint.com:/"):
+            return httpx.Response(200, json={"id": "S4", "displayName": "Pasted", "webUrl": "https://c.sharepoint.com" + path.split(":", 1)[1]})
         if path == "/v1.0/sites":
             return httpx.Response(200, json={"value": [{"id": "S1", "displayName": "Legal", "webUrl": "https://sp/legal"}]})
         if path == "/v1.0/sites/S1/drives":
-            return httpx.Response(200, json={"value": [{"id": "D1", "name": "Documents"}]})
+            if "page=2" in url:
+                return httpx.Response(200, json={"value": [{"id": "D2", "name": "Archive"}]})
+            return httpx.Response(200, json={"value": [{"id": "D1", "name": "Documents"}],
+                                             "@odata.nextLink": f"{GRAPH}/sites/S1/drives?page=2"})
         if path == "/v1.0/drives/DENIED":
             return httpx.Response(401, json={"error": "SECRET"})
         if path.endswith("/me/calendarView"):
@@ -508,12 +526,68 @@ async def test_browse_sites_libraries_and_folders(tmp_path: Path) -> None:
     await _connect(app, ana)
     async with client(app, ana) as c:
         assert (await c.get("/m365/browse/sites?q=legal")).json()["sites"][0]["site_id"] == "S1"
-        assert (await c.get("/m365/browse/drives?site_id=S1")).json()["drives"][0]["drive_id"] == "D1"
+        assert (await c.get("/m365/browse/drives?site_id=S1")).json()["drives"] == [
+            {"drive_id": "D1", "name": "Documents", "link": None}, {"drive_id": "D2", "name": "Archive", "link": None}]
         r = (await c.get("/m365/browse/folders?drive_id=D1")).json()
         assert r == {"folders": [{"item_id": "A", "name": "Contracts"}, {"item_id": "B", "name": "HR"}], "truncated": False}
         assert (await c.get("/m365/browse/folders?drive_id=me&item_id=A")).json()["folders"] == []
-        for bad in ("sites", "drives", "folders", "folders?drive_id=a%0Ab"):
+        for bad in ("drives", "folders", "folders?drive_id=a%0Ab"):
             assert (await c.get(f"/m365/browse/{bad}")).status_code == 400, bad
         assert (await c.get("/m365/browse/mail")).status_code == 422
         r = await c.get("/m365/browse/drive?drive_id=DENIED")  # Graph's 401 must not sign the user out
         assert r.status_code == 409 and "SECRET" not in r.text
+
+
+async def _picker(tmp_path: Path) -> tuple[Any, FakeGraph, dict[str, Any]]:
+    app, idp, master = await _setup(tmp_path)
+    graph = FakeGraph()
+    install_transport(app, graph.handle, idp.handle)
+    app.state.platform.store.create_plan("m365on", "on", None, 25, 0, 20, "pool", json.dumps({"can_m365": True}))
+    ana = await make_user(app, master, "ana@corp.com", "m365on")
+    await _connect(app, ana)
+    return app, graph, ana
+
+
+async def test_browse_sites_lists_before_any_search(tmp_path: Path) -> None:
+    app, graph, ana = await _picker(tmp_path)
+    async with client(app, ana) as c:
+        sites = (await c.get("/m365/browse/sites")).json()["sites"]
+        assert [(s["site_id"], s["name"]) for s in sites] == [("S2", "HR"), ("S3", "Ops")]  # merged, no personal site
+        graph.site_fail = {"/v1.0/me/followedSites": 500}
+        assert len((await c.get("/m365/browse/sites")).json()["sites"]) == 2
+        graph.site_fail = {"/v1.0/search/query": 403}
+        assert [s["site_id"] for s in (await c.get("/m365/browse/sites")).json()["sites"]] == ["S2"]
+
+
+async def test_browse_sites_survives_a_failing_search(tmp_path: Path, caplog: Any) -> None:
+    app, graph, ana = await _picker(tmp_path)
+    caplog.set_level("INFO")
+    graph.site_fail = {"/v1.0/sites": 502}
+    async with client(app, ana) as c:
+        assert len((await c.get("/m365/browse/sites?q=operational")).json()["sites"]) == 2
+        assert "status=502 code=generalException request-id=req-9" in caplog.text
+        graph.site_fail["/v1.0/search/query"] = 503
+        r = await c.get("/m365/browse/sites?q=operational")
+    # 503, never 502: an edge proxy would replace the body and hide the code
+    assert r.status_code == 503 and r.json()["code"] == "m365_unavailable"
+    assert r.json()["params"] == {"request_id": "req-9"}
+    ours = "\n".join(rec.getMessage() for rec in caplog.records if rec.name.startswith("nexus_platform_server"))
+    assert "SECRET" not in r.text + ours and "operational" not in ours
+
+
+@pytest.mark.parametrize(("graph_status", "status", "code"), [
+    (401, 409, "m365_browse_denied"), (403, 403, "m365_browse_denied"), (429, 429, "m365_busy")])
+async def test_browse_error_codes(tmp_path: Path, graph_status: int, status: int, code: str) -> None:
+    app, graph, ana = await _picker(tmp_path)
+    graph.site_fail = {"/v1.0/sites": graph_status, "/v1.0/search/query": graph_status}
+    async with client(app, ana) as c:
+        r = await c.get("/m365/browse/sites?q=x")
+    assert (r.status_code, r.json()["code"]) == (status, code)
+
+
+async def test_browse_sites_accepts_a_pasted_link(tmp_path: Path) -> None:
+    app, graph, ana = await _picker(tmp_path)
+    async with client(app, ana) as c:
+        r = await c.get("/m365/browse/sites", params={"q": "https://c.sharepoint.com/sites/Legal/Shared%20Documents/x.docx?web=1"})
+    assert r.json()["sites"][0]["site_id"] == "S4"
+    assert any(u.endswith("/sites/c.sharepoint.com:/sites/Legal") for u in graph.seen)

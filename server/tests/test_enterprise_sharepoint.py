@@ -298,7 +298,7 @@ async def test_sharepoint_admin_status_authorization_and_not_configured(tmp_path
     m2 = await bootstrap_master(app2)
     async with client(app2, m2) as m:
         r = await m.post("/admin/sharepoint/sync", params={"wait": "true"})
-        assert r.status_code == 502
+        assert r.status_code == 503  # 502 would be masked by an edge proxy
         assert (await m.get("/admin/sharepoint/status")).json()["sync"]["status"] == "error"
     with pytest.raises(GraphError):
         await app2.state.platform.enterprise.sharepoint.run()

@@ -121,7 +121,9 @@ fetch the body with `m365_mail read`. Unattended runs cannot send, draft, forwar
 | `write_disabled` / `write_not_granted` (403) | admin has writing off / user must reconnect |
 | `m365_not_enabled` (404) | connector off in Admin |
 | 413 / 409 on `sp_read` / `sp_upload` | file above the limit / name already exists |
-| 429 from Graph | retried once (reads); then "try again shortly" |
+| 429/502/503/504 from Graph | reads are retried up to twice, honouring `Retry-After` within 15 s in total; writes never |
+| `m365_unavailable` (503) | Graph or the sign-in service did not answer. Never sent as 502/504: an edge proxy (Cloudflare) replaces the body of those and the user would see a bare "Error 502" |
+| `m365_browse_denied` / `m365_busy` / `m365_browse_failed` | library picker: no access or reconnect / throttled / other. The dialog shows Microsoft's `request-id`; the gateway log has it with the status and Graph error code |
 
 ## 5b. Admin setup wizard
 
@@ -147,6 +149,7 @@ before users hit it. Enabling is blocked until config, secret and redirect are O
 - [ ] Lists (enable pack `lists`, reconnect): `list_items` with a `filter`; `item_update` card shows before → after. Excel: `read`, then `write` and `add_rows` on a test workbook (not verified: Graph workbook sessions on large files).
 - [ ] Productivity: batch `move` of 3 mails shows ONE card; `delete` lands in Deleted Items; `auto_reply` with `audience=all` shows the external warning; `find_times`/`free_busy` for a colleague (needs `Calendars.Read.Shared`); `respond` notifies the organizer; To Do/Planner create + complete; `transcript` of a meeting you organized with transcription on (not verified: Graph only exposes transcripts to the organizer).
 - [ ] `sp_upload` refuses an existing name; succeeds with `overwrite`.
+- [ ] Library picker: **Choose…** lists sites on opening (followed sites + Microsoft Search `contentclass:STS_Site`, not verified), a name search and a pasted SharePoint link find the site.
 - [ ] Disable the user → token row gone; the worker gets 403.
 - [ ] Workflow trigger: enable a workflow with `{type: m365, event: mail.received}`, send yourself a mail, it runs
       within `poll_interval_s`; a mail sent BEFORE enabling does not run it.
