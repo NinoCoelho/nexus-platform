@@ -333,3 +333,28 @@ async def test_picker_lists_drives_and_folders_of_the_users_own_account(tmp_path
         assert r.json() == {"folders": [{"id": "A", "name": "Contratos"}], "truncated": False}
         assert (await c.get("/google/browse/drives", params={"account": "other@x.com"})).status_code >= 400
         assert (await c.get("/google/browse/files", params={"account": ANA["email"]})).status_code == 422
+
+
+async def test_an_oversized_or_unacceptable_mail_never_blocks_the_next_ones(tmp_path: Path) -> None:
+    x = await env(tmp_path, wants=[MAIL])
+    await x.step()
+    x.feed.add_mail("huge", x.now, subject="é" * 5000)
+    x.feed.add_mail("next", x.now)
+    x.status = 413
+    got = await x.step()
+    assert ids(got) == [("mail.received", "huge"), ("mail.received", "next")]
+    assert len(got[0]["payload"]["subject"]) == 300
+    assert await x.step() == []
+
+
+async def test_turning_one_workflow_off_and_on_does_not_replay(tmp_path: Path) -> None:
+    x = await env(tmp_path, wants=[MAIL, FILES])
+    await x.step()
+    x.ent.estore.google_set_wants(x.uid, [FILES])
+    x.feed.add_mail("while-off", x.now)
+    x.feed.add_file("f", x.now)
+    assert ids(await x.step()) == [("file.changed", "f")]  # the other feed is untouched
+    x.ent.estore.google_set_wants(x.uid, [MAIL, FILES])
+    assert await x.step() == []
+    x.feed.add_mail("after", x.now)
+    assert ids(await x.step()) == [("mail.received", "after")]

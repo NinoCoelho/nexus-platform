@@ -149,9 +149,9 @@ def _space_row(s: dict[str, Any]) -> dict[str, Any]:
             "type": str(s.get("spaceType") or "").lower(), "last_active": s.get("lastActiveTime")}
 
 
-async def _members(g: GoogleClient, space: str) -> list[str]:
-    rows = (await g.get("chat", f"{space}/members", pageSize=20)).get("memberships") or []
-    return [_who(m.get("member") or {}) for m in rows]
+async def _members(g: GoogleClient, space: str) -> tuple[list[str], bool]:
+    data = await g.get("chat", f"{space}/members", pageSize=20)
+    return [_who(m.get("member") or {}) for m in data.get("memberships") or []], bool(data.get("nextPageToken"))
 
 
 async def gchat_spaces(g: GoogleClient, a: Args) -> dict[str, Any]:
@@ -160,7 +160,7 @@ async def gchat_spaces(g: GoogleClient, a: Args) -> dict[str, Any]:
 
     async def fill(row: dict[str, Any]) -> None:  # direct messages have no name: show who is in them
         try:
-            row["members"] = await _members(g, _space(row))
+            row["members"], row["more_members"] = await _members(g, _space(row))
         except GoogleOpError:
             row["members"] = []
 
@@ -171,7 +171,8 @@ async def gchat_spaces(g: GoogleClient, a: Args) -> dict[str, Any]:
 async def gchat_space(g: GoogleClient, a: Args) -> dict[str, Any]:
     """Name and members of one space, for approval cards."""
     row = _space_row(await g.get("chat", _space(a)))
-    return {"target": {**row, "members": await _members(g, _space(a))}}
+    members, more = await _members(g, _space(a))
+    return {"target": {**row, "members": members, "more_members": more}}
 
 
 async def gchat_messages(g: GoogleClient, a: Args) -> dict[str, Any]:

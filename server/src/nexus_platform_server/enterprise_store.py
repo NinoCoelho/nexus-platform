@@ -355,6 +355,18 @@ class EnterpriseStore:
             " ON CONFLICT(user_id) DO UPDATE SET wants_json=excluded.wants_json, updated_at=excluded.updated_at",
             (user_id, json.dumps(wants), _iso()),
         )
+        # same for each feed nobody asks for any more: turning a workflow back on never replays
+        for row in self.google_accounts(user_id):
+            email, keep = str(row["email"]).casefold(), set()
+            for w in wants:
+                if str(w.get("account") or email).casefold() != email:
+                    continue
+                kind = str(w.get("event")).split(".")[0]
+                keep.add(f"files:{w.get('drive_id')}" if kind == "file" else kind)
+            for r in self._all("SELECT resource FROM google_poll WHERE user_id=? AND sub=?", (user_id, row["sub"])):
+                if r["resource"] not in keep:
+                    self._exec("DELETE FROM google_poll WHERE user_id=? AND sub=? AND resource=?",
+                               (user_id, row["sub"], r["resource"]))
 
     def google_list_wants(self) -> list[tuple[str, list[dict[str, Any]]]]:
         rows = self._all("SELECT user_id, wants_json FROM google_wants ORDER BY user_id")

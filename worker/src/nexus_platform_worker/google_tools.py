@@ -88,7 +88,7 @@ DESCRIPTIONS = {
         "UTC), `query`, `limit`. action=get: `id` do evento. action=calendars lista as agendas (`calendar_id` "
         "opcional nas outras ações; padrão = principal). action=free_busy (`people` = e-mails, `start`, `end`): só "
         "ocupado/livre. Escrita (o usuário aprova cada uma num card; convidados SÃO notificados): create (`subject`, "
-        "`start`, `end`, `timezone`, opcionais `location`, `body`, `attendees`, `all_day`, `online_meeting`=true gera "
+        "`start`, `end`, `timezone`, opcionais `location`, `body`, `attendees`, `all_day` (`end` = último dia, inclusive), `online_meeting`=true gera "
         "link do Meet), update (`id` + campos a mudar; `start` e `end` juntos), delete (`id`), respond (`id`, "
         "`response` accept|decline|tentative, `comment`). " + _ACCOUNT + _NOTE
     ),
@@ -273,7 +273,8 @@ def _work_card(op: str, a: dict[str, Any], cur: dict[str, Any]) -> str:
         t = cur.get("target") or {}
         members = [m for m in t.get("members") or [] if m]
         return (f"ENVIAR mensagem no Google Chat, como você\nPara: {_clip(t.get('name') or 'conversa', 120)} "
-                f"({_clip(a.get('space'), 80)})\nParticipantes: {_list(members)}\n\n{_clip(a.get('text'), 1500)}")
+                f"({_clip(a.get('space'), 80)})\nParticipantes: {_list(members)}"
+                f"{' E OUTROS (a conversa tem mais gente)' if t.get('more_members') else ''}\n\n{_clip(a.get('text'), 1500)}")
     task = cur.get("task") or {}
     name = _clip(task.get("title") or a.get("id"), 200)
     if op == "gtasks_complete":
@@ -346,6 +347,9 @@ def make_handler(gateway_url: str, instance_token: str, tool: str):
         body = {k: v for k, v in args.items() if k != "action" and v is not None}
         if op in _BATCH and "ids" not in body and body.get("id"):
             body["ids"] = [body.pop("id")]  # one message = a batch of one (the card and the call agree)
+        if op in ("gcal_create", "gcal_update") and body.get("all_day") is None and all(
+                len(str(body.get(k) or "")) == 10 for k in ("start", "end")):
+            body["all_day"] = True  # dates without a time: decided here so the card says it too
         if op in APPROVAL_OPS:
             # which account, and every check that can fail, BEFORE the human is asked
             who = await _post("resolve", {"op": op, "account": body.get("account")})

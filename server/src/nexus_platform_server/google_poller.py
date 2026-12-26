@@ -43,6 +43,8 @@ from .m365_poller import CAL_SEEN_KEEP, FILE_CREATED_LOOKBACK, Deliver, _iso, _k
 log = logging.getLogger(__name__)
 
 MAX_MAIL_PER_PASS = 25
+MAX_TEXT = 300  # subjects, names and places are written by outsiders; the worker caps the whole event
+_FREE_TEXT = ("subject", "from_name", "from_address", "location", "organizer", "name", "modified_by")
 MAX_MAIL_LOOKED_AT = 200  # drafts, archived and spam messages cost a call but are not events
 MAX_FILES_PER_PASS = 200
 RECOVERY_LOOKBACK = dt.timedelta(minutes=2)
@@ -144,10 +146,14 @@ class _Account:
         self._store.google_put_cursor(self._uid, self._sub, resource, cursor)
 
     async def _send(self, event: str, payload: dict[str, Any], *key: Any) -> None:
+        payload = {k: v[:MAX_TEXT] if k in _FREE_TEXT else v for k, v in payload.items()}
         status = await self._deliver(self._uid, {
             "event": event, "idempotency_key": _key(event, self._sub, *key),
             "payload": {"account": self._g.email, **payload},
         })
+        if status in (413, 422):  # it will never be accepted: retrying would block everything after it
+            log.warning("google event %s dropped: the worker answered %s", event, status)
+            return
         if status not in (200, 202):
             raise _Refused
 
@@ -250,7 +256,7 @@ class _Account:
                     "importance": "high" if "IMPORTANT" in (m.get("labelIds") or []) else "normal",
                 }
             else:
-                to = [p["email"] for p in _people(h.get("to", ""))]
+                to = [p["email"][:MAX_TEXT] for p in _people(h.get("to", ""))]
                 extra = {"to": to[:10], "to_count": len(to), "sent_at": when}
             await self._send(event, {**base, **extra}, mid)
             n += 1

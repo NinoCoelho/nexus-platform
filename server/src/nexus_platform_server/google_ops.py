@@ -437,7 +437,14 @@ def when(value: Any, tz: Any) -> dt.datetime:
 
 
 def _cal(a: Args) -> str:
-    return f"/calendars/{_id(a.get('calendar_id') or 'primary', 'calendar_id')}/events"
+    # holiday and birthday calendars have a '#' in the id
+    parts = str(a.get("calendar_id") or "primary").strip().split("#")
+    return f"/calendars/{'%23'.join(_id(p, 'calendar_id') for p in parts)}/events"
+
+
+def _last_day(end: Any) -> str | None:
+    """Google's all-day end is the day AFTER the last one; here ``end`` is the last day."""
+    return (dt.date.fromisoformat(str(end)) - dt.timedelta(days=1)).isoformat() if end else None
 
 
 def _event(e: dict[str, Any]) -> dict[str, Any]:
@@ -445,7 +452,7 @@ def _event(e: dict[str, Any]) -> dict[str, Any]:
     org = e.get("organizer") or {}
     return {
         "id": e.get("id"), "subject": e.get("summary") or "", "start": start.get("dateTime") or start.get("date"),
-        "end": end.get("dateTime") or end.get("date"), "timezone": start.get("timeZone"),
+        "end": end.get("dateTime") or _last_day(end.get("date")), "timezone": start.get("timeZone"),
         "all_day": "date" in start, "cancelled": e.get("status") == "cancelled",
         "location": e.get("location"), "organizer": {"name": org.get("displayName", ""), "email": org.get("email", "")},
         "attendees": [{"name": x.get("displayName", ""), "email": x.get("email", ""), "response": x.get("responseStatus")}
@@ -501,13 +508,18 @@ def _event_body(a: Args, *, creating: bool) -> dict[str, Any]:
             raise GoogleOpError("start and end must be given together")
         tz = str(a.get("timezone") or "UTC")
         start, end = when(a["start"], tz), when(a["end"], tz)
-        if a.get("all_day"):  # Google's end date is exclusive
-            last = max(end.date(), start.date() + dt.timedelta(days=1))
-            out["start"], out["end"] = {"date": start.date().isoformat()}, {"date": last.isoformat()}
+        if a.get("all_day"):
+            if end.date() < start.date():
+                raise GoogleOpError("end must not be before start")
+            after = end.date() + dt.timedelta(days=1)  # see _last_day
+            out["start"], out["end"] = ({"date": d.isoformat()} for d in (start.date(), after))
         else:
             if end <= start:
                 raise GoogleOpError("end must be after start")
             out["start"], out["end"] = ({"dateTime": t.isoformat(), "timeZone": tz} for t in (start, end))
+        if not creating:  # PATCH merges: drop the other form, or all-day <-> timed is refused
+            unset = {"dateTime": None, "timeZone": None} if a.get("all_day") else {"date": None}
+            out["start"], out["end"] = out["start"] | unset, out["end"] | unset
     if creating and not (out.get("summary") and out.get("start")):
         raise GoogleOpError("subject, start and end are required")
     if "location" in a:
@@ -519,7 +531,7 @@ def _event_body(a: Args, *, creating: bool) -> dict[str, Any]:
         if len(att) > MAX_RECIPIENTS:
             raise GoogleOpError(f"at most {MAX_RECIPIENTS} attendees")
         out["attendees"] = [{"email": e} for e in att]
-    if a.get("online_meeting") and creating:
+    if a.get("online_meeting"):
         out["conferenceData"] = {"createRequest": {
             "requestId": uuid.uuid4().hex, "conferenceSolutionKey": {"type": "hangoutsMeet"}}}
     if not out:
@@ -539,8 +551,11 @@ async def gcal_create(g: GoogleClient, a: Args) -> dict[str, Any]:
 async def gcal_update(g: GoogleClient, a: Args) -> dict[str, Any]:
     body = _event_body(a, creating=False)
     path = f"{_cal(a)}/{_id(a.get('id'), 'id')}"
+    now = await g.get("calendar", path) if {"attendees", "conferenceData"} & set(body) else {}
+    if now.get("hangoutLink"):  # it already has a Meet link: never replace it
+        body.pop("conferenceData", None)
     if "attendees" in body:  # keep the answers of the people who stay invited
-        known = {str(x.get("email")).casefold(): x for x in (await g.get("calendar", path)).get("attendees") or []}
+        known = {str(x.get("email")).casefold(): x for x in now.get("attendees") or []}
         body["attendees"] = [known.get(x["email"].casefold(), x) for x in body["attendees"]]
     e = await g.call("PATCH", "calendar", path, params=_NOTIFY, json=body)
     return {"event_id": e.get("id") or a.get("id"), "updated": sorted(body)}

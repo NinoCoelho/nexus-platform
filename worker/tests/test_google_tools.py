@@ -79,3 +79,11 @@ async def test_the_call_uses_the_account_shown_on_the_card(gateway) -> None:
 async def test_nothing_is_executed_when_a_step_before_it_fails(gateway, answers, refusal, ops) -> None:
     out, calls, _cards = await gateway("gcalendar", {"action": "delete", "id": "E"}, answers, refusal)
     assert out["executed"] is False and [c[0] for c in calls] == ops
+
+
+@pytest.mark.asyncio
+async def test_chat_card_says_when_the_participant_list_is_partial(gateway) -> None:
+    target = {"name": "", "members": ["Bia"], "more_members": True}
+    _out, _calls, cards = await gateway("gchat", {"action": "send", "space": "spaces/S", "text": "oi"}, {
+        "resolve": {"ok": True, "account": "a@x.com"}, "gchat_space": {"ok": True, "target": target}})
+    assert "Bia" in cards[0] and "E OUTROS" in cards[0]

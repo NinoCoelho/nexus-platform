@@ -500,3 +500,37 @@ async def test_an_id_can_never_climb_the_url(tmp_path: Path, monkeypatch) -> Non
     assert not (await run("get", id=".."))["ok"]
     assert not (await run("delete", id=".."))["ok"]
     assert cards == [] and apis.calls == []
+
+
+async def test_event_dates_all_day_round_trip_and_switching_kind(tmp_path: Path, monkeypatch) -> None:
+    app, _fake, apis = await setup_apis(tmp_path, allow_write=True)
+    apis.events["E"] = {"id": "E", "summary": "Férias", "start": {"date": "2026-01-10"}, "end": {"date": "2026-01-13"}}
+    run, cards = tool(app, monkeypatch, "gcalendar")
+    assert (await run("get", id="E"))["event"]["end"] == "2026-01-12"  # the last day, not the day after
+    assert (await run("create", subject="F", start="2026-01-10", end="2026-01-12"))["ok"]
+    body = json.loads(apis.writes[-1][3])
+    assert (body["start"], body["end"]) == ({"date": "2026-01-10"}, {"date": "2026-01-13"})
+    assert "Fim: 2026-01-12 (dia inteiro)" in cards[-1]
+    assert (await run("update", id="E", start="2026-01-10T09:00", end="2026-01-10T10:00"))["ok"]
+    assert json.loads(apis.writes[-1][3])["start"]["date"] is None  # PATCH merges nested fields
+    assert (await run("update", id="E", start="2026-01-11", end="2026-01-11"))["ok"]
+    assert json.loads(apis.writes[-1][3])["end"] == {"date": "2026-01-12", "dateTime": None, "timeZone": None}
+
+
+async def test_meet_link_is_added_on_update_but_never_replaced(tmp_path: Path, monkeypatch) -> None:
+    app, _fake, apis = await setup_apis(tmp_path, allow_write=True)
+    apis.events["E"] = {"id": "E", "start": {}, "end": {}}
+    run, _cards = tool(app, monkeypatch, "gcalendar")
+    assert (await run("update", id="E", location="x", online_meeting=True))["ok"]
+    assert "conferenceData" in json.loads(apis.writes[-1][3])
+    apis.events["E"]["hangoutLink"] = "https://meet"
+    assert (await run("update", id="E", location="x", online_meeting=True))["ok"]
+    assert "conferenceData" not in json.loads(apis.writes[-1][3])
+
+
+async def test_holiday_calendar_ids_work(tmp_path: Path, monkeypatch) -> None:
+    app, _fake, apis = await setup_apis(tmp_path)
+    run, _cards = tool(app, monkeypatch, "gcalendar")
+    cal = "pt.brazilian#holiday@group.v.calendar.google.com"
+    assert (await run("list", calendar_id=cal, start="2026-01-01", end="2026-02-01"))["ok"]
+    assert apis.calls[-1][1] == f"/calendar/v3/calendars/{cal}/events"
