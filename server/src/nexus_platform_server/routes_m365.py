@@ -154,14 +154,20 @@ async def m365_browse(
         async with ent.http_factory() as http:
             return await sp_browse(ent.m365.graph_for(http, principal.user_id), what, args)
     except M365Error as exc:
+        log.info("m365: browse %s failed: %s", what, exc.code)
         raise _problem(exc) from exc
     except OpError as exc:
+        log.info("m365: browse %s failed: status=%s code=%s request-id=%s", what, exc.status,
+                 exc.graph_code or "-", exc.request_id or "-")  # never the body
+        code = ("m365_unavailable" if exc.status >= 500 else
+                {401: "m365_browse_denied", 403: "m365_browse_denied", 429: "m365_busy"}.get(
+                    exc.status, "m365_browse_failed"))
         # Graph's 401 is not the platform session's: the web client would sign the user out
         status = 409 if exc.status == 401 else exc.status
-        raise ApiProblem(status, str(exc), code="m365_browse_failed") from exc
+        raise ApiProblem(status, str(exc), code=code, params={"request_id": exc.request_id}) from exc
     except GraphError as exc:
-        log.info("m365: graph failure on browse %s (%s)", what, exc.status)  # never the body
-        raise ApiProblem(502, "Microsoft 365 unreachable", code="m365_browse_failed") from exc
+        log.info("m365: browse %s failed: %s", what, exc)  # our own text, never the body
+        raise ApiProblem(502, "Microsoft 365 unreachable", code="m365_unavailable") from exc
 
 
 @router.delete("/m365/connect")
@@ -393,6 +399,9 @@ async def internal_m365(op: str, request: Request) -> JSONResponse:
     except M365Error as exc:
         return JSONResponse({"ok": False, "error": exc.detail or exc.code, "code": exc.code}, status_code=exc.status)
     except OpError as exc:
+        if exc.graph_code or exc.request_id:
+            log.info("m365: %s failed: status=%s code=%s request-id=%s", op, exc.status,
+                     exc.graph_code or "-", exc.request_id or "-")  # never the body
         return JSONResponse({"ok": False, "error": str(exc)}, status_code=exc.status)
     except GraphError as exc:
         log.info("m365: graph failure on %s (%s)", op, exc.status)  # never the body

@@ -3,24 +3,31 @@
 // See LICENSE for details.
 // Commercial use requires a separate license.
 
-import { useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { ChevronRight, Cloud, Folder, Globe, Library } from "lucide-react";
-import { api } from "../../../api";
+import { api, ApiError } from "../../../api";
 import { errorMessage, useT } from "../../../i18n";
+import { OPEN_SETTINGS_EVENT } from "../../../settingsEvent";
 import { Button } from "../../Button";
 import { Dialog } from "../../ui";
 
 export interface LibraryChoice { drive_id: string; folder?: string }
 interface Crumb { kind: "site" | "drive" | "folder"; id: string; name: string }
+interface Failure { text: string; ref: string; connect: boolean }
 interface Row { kind: Crumb["kind"]; id: string; name: string; hint?: string }
 
 const browse = <T,>(what: string, q: Record<string, string>) => api<T>("GET", `/m365/browse/${what}?${new URLSearchParams(q)}`);
+
+function failure(e: unknown): Failure {
+  const body = (e instanceof ApiError && e.body && typeof e.body === "object" ? e.body : {}) as { code?: string; params?: { request_id?: string } };
+  return { text: errorMessage(e), ref: body.params?.request_id ?? "", connect: body.code === "m365_not_connected" };
+}
+
 const ICON = { site: Globe, drive: Library, folder: Folder };
 
 async function load(trail: Crumb[], q: string): Promise<{ rows: Row[]; truncated: boolean }> {
   const last = trail[trail.length - 1];
   if (!last) {
-    if (!q) return { rows: [], truncated: false };
     const r = await browse<{ sites: { site_id: string; name: string | null; link?: string }[] }>("sites", { q });
     return { rows: r.sites.map((s) => ({ kind: "site", id: s.site_id, name: s.name || s.link || s.site_id, hint: s.link })), truncated: false };
   }
@@ -67,20 +74,22 @@ function LibraryDialog({ onClose, onPick }: { onClose: () => void; onPick: (c: L
   const [q, setQ] = useState("");
   const [rows, setRows] = useState<Row[] | null>([]);
   const [truncated, setTruncated] = useState(false);
-  const [err, setErr] = useState("");
+  const [err, setErr] = useState<Failure | null>(null);
+  const [attempt, setAttempt] = useState(0);
+  const retry = useCallback(() => setAttempt((n) => n + 1), []);
 
   useEffect(() => {
     let stop = false;
-    setRows(null); setErr(""); setTruncated(false);
+    setRows(null); setErr(null); setTruncated(false);
     load(trail, q).then((r) => { if (!stop) { setRows(r.rows); setTruncated(r.truncated); } })
-      .catch((e) => { if (!stop) { setRows([]); setErr(errorMessage(e)); } });
+      .catch((e) => { if (!stop) { setRows([]); setErr(failure(e)); } });
     return () => { stop = true; };
-  }, [trail, q]);
+  }, [trail, q, attempt]);
 
   const drive = trail.find((c) => c.kind === "drive");
   const folder = trail.filter((c) => c.kind === "folder").map((c) => c.name).join("/");
   const enter = (c: Crumb) => setTrail([...trail, c]);
-  const search = (e: FormEvent) => { e.preventDefault(); setQ(text.trim()); };
+  const search = (e: FormEvent) => { e.preventDefault(); if (text.trim() === q) retry(); else setQ(text.trim()); };
 
   return (
     <Dialog open wide title={t("workflows.ed.lib.title")} onClose={onClose}
@@ -97,7 +106,7 @@ function LibraryDialog({ onClose, onPick }: { onClose: () => void; onPick: (c: L
       {!trail.length && (
         <form className="lib-row" onSubmit={search}>
           <input autoFocus className="input" value={text} aria-label={t("workflows.ed.lib.search")} placeholder={t("workflows.ed.lib.search")} onChange={(e) => setText(e.target.value)} />
-          <Button type="submit" size="compact" disabled={!text.trim()}>{t("workflows.ed.lib.searchBtn")}</Button>
+          <Button type="submit" size="compact" disabled={!text.trim() && !q}>{t("workflows.ed.lib.searchBtn")}</Button>
         </form>
       )}
       <ul className="lib-list" aria-busy={rows === null}>
@@ -114,8 +123,15 @@ function LibraryDialog({ onClose, onPick }: { onClose: () => void; onPick: (c: L
         })}
       </ul>
       {rows === null && <p className="help">{t("workflows.ed.lib.loading")}</p>}
-      {err && <p className="error-text" role="alert">{err}</p>}
-      {rows?.length === 0 && !err && (trail.length > 0 || q) && <p className="help">{drive ? t("workflows.ed.lib.noFolders") : t("workflows.ed.lib.none")}</p>}
+      {err && (
+        <div className="lib-error" role="alert">
+          <p className="error-text">{err.text}{err.ref && <small>{t("workflows.ed.lib.ref", { id: err.ref })}</small>}</p>
+          {err.connect
+            ? <Button size="compact" onClick={() => { onClose(); window.dispatchEvent(new Event(OPEN_SETTINGS_EVENT)); }}>{t("workflows.ed.lib.connect")}</Button>
+            : <Button size="compact" onClick={retry}>{t("workflows.ed.lib.retry")}</Button>}
+        </div>
+      )}
+      {rows?.length === 0 && !err && <p className="help">{t(drive ? "workflows.ed.lib.noFolders" : trail.length || q ? "workflows.ed.lib.none" : "workflows.ed.lib.noSites")}</p>}
       {truncated && <p className="help">{t("workflows.ed.lib.truncated")}</p>}
     </Dialog>
   );

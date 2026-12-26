@@ -17,7 +17,7 @@ import json
 import re
 import uuid
 from typing import Any
-from urllib.parse import quote, unquote, urlparse
+from urllib.parse import quote, urlparse
 
 from fastapi import APIRouter, Request
 from pydantic import BaseModel, Field
@@ -26,7 +26,7 @@ from .auth import Principal
 from .enterprise import ORG_OWNER
 from .enterprise_config import OidcConfig, SharepointConfig
 from .errors import ApiProblem
-from .graph import GraphClient, GraphError
+from .graph import GraphClient, GraphError, is_personal_site, valid_site_ref
 from .oidc import OidcError
 from .security import encrypt_secret
 
@@ -462,15 +462,8 @@ async def check_oidc(request: Request) -> dict[str, Any]:
 # --- SharePoint: site discovery and setup checks ---------------------------------
 
 _SITE_LIMIT = 500
-_SITE_REF = re.compile(r"^[A-Za-z0-9.-]+(:/[^?#\\]+)?$")
-
-
 def _site_ref(site: str) -> str:
-    """``host`` or ``host:/sites/x``. The value goes into a Graph path: nothing that
-    could change which resource is read."""
-    decoded = unquote(site)
-    if (not _SITE_REF.match(site) or "?" in decoded or "#" in decoded or "\\" in decoded
-            or any(part in (".", "..") for part in decoded.split("/"))):
+    if not valid_site_ref(site):
         raise ApiProblem(422, "invalid site", code="sharepoint_site_invalid", params={"site": site})
     return site
 
@@ -493,11 +486,10 @@ def _graph_problem(exc: GraphError) -> ApiProblem:
 
 def _site_entry(info: dict[str, Any]) -> dict[str, str] | None:
     """Team/communication sites only: personal (OneDrive) sites are left out."""
+    if is_personal_site(info):
+        return None
     url = urlparse(str(info.get("webUrl") or ""))
     path = url.path.strip("/")
-    if (not url.netloc or info.get("isPersonalSite") or path.startswith("personal/")
-            or "-my.sharepoint." in url.netloc):
-        return None
     return {
         "site": f"{url.netloc}:/{path}" if path else url.netloc,
         "name": str(info.get("displayName") or info.get("name") or path or url.netloc),

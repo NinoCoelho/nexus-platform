@@ -47,7 +47,7 @@ from pydantic import BaseModel, Field
 
 from .auth import Principal
 from .db import PlatformStore
-from .errors import ApiProblem
+from .errors import ApiProblem, edge_safe
 from .routes_models import _BASE_URL_PATTERN, _ENV_NAME_PATTERN
 from .security import encrypt_secret
 
@@ -222,7 +222,7 @@ def delete_provider(provider_id: str, request: Request) -> dict[str, Any]:
 
 def _probe_error(status: int, code: str, message: str, **extra: Any) -> JSONResponse:
     return JSONResponse(
-        status_code=status,
+        status_code=edge_safe(status),
         content={"error": {"code": code, "message": message, **extra}},
     )
 

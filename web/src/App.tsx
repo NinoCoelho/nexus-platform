@@ -53,6 +53,7 @@ import Admin from "./screens/Admin";
 import Sessions from "./screens/Sessions";
 import Knowledge from "./screens/Knowledge";
 import { OPEN_KB_EVENT } from "./components/kb/KbLink";
+import { OPEN_SETTINGS_EVENT } from "./settingsEvent";
 import { applyAccountLanguage, fmtCurrency, useT } from "./i18n";
 import { toast } from "./components/ui";
 import { m365ErrorKey } from "./components/settings/sections/M365Section";
@@ -180,6 +181,11 @@ function Shell() {
   const suggestionCount = useSuggestionCount(me !== null, view);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  useEffect(() => {
+    const onOpen = () => setSettingsOpen(true);
+    window.addEventListener(OPEN_SETTINGS_EVENT, onOpen);
+    return () => window.removeEventListener(OPEN_SETTINGS_EVENT, onOpen);
+  }, []);
   // Platform version (master only): notice + update button next to the admin
   // nav item. Polling — including the restart window — lives in usePlatformVersion.
   const { info: versionInfo, requestUpdate } = usePlatformVersion();
