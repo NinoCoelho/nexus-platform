@@ -92,6 +92,8 @@ await step("SharePoint trigger: the picker fills library and folder", async () =
   await open("spfiles");
   await page.locator(".wfx-node", { hasText: "file.changed" }).first().click();
   const drawer = page.locator("aside.drawer");
+  await drawer.getByText("This item no longer exists").waitFor(); // why the trigger is not running
+  await page.screenshot({ path: `${OUT}/t5-health.png` });
   await drawer.getByRole("button", { name: "Choose…" }).click();
   const dlg = page.getByRole("dialog", { name: "Choose a library or folder" });
   await dlg.getByRole("button", { name: /Legal/ }).waitFor(); // sites are listed before any search

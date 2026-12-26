@@ -315,29 +315,37 @@ async def internal_m365_triggers(request: Request) -> JSONResponse:
     except ValueError:
         body = {}
     raw = body.get("wants") if isinstance(body, dict) else None
+    estore = platform.enterprise.estore
+
+    def refuse(why: str) -> JSONResponse:  # the previous declaration stays; the UI says so
+        estore.m365_set_health(handle.user_id, "declaration", "rejected")
+        log.warning("m365: triggers of user %s refused: %s", handle.user_id, why)
+        return JSONResponse({"ok": False, "error": why}, status_code=422)
+
     if not isinstance(raw, list) or len(raw) > _MAX_WANTS:
-        return JSONResponse({"ok": False, "error": "wants must be a list (max 32)"}, status_code=422)
+        return refuse(f"wants must be a list (max {_MAX_WANTS})")
     wants: list[dict[str, Any]] = []
     for w in raw:
         ev = w.get("event") if isinstance(w, dict) else None
         if ev not in _WANT_EVENTS:
-            return JSONResponse({"ok": False, "error": "unknown event"}, status_code=422)
+            return refuse("unknown event")
         item: dict[str, Any] = {"event": ev}
         if ev == "calendar.upcoming":
             mb = w.get("minutes_before", 10)
             if isinstance(mb, bool) or not isinstance(mb, int) or not 1 <= mb <= 1440:
-                return JSONResponse({"ok": False, "error": "minutes_before must be 1..1440"}, status_code=422)
+                return refuse("minutes_before must be 1..1440")
             item["minutes_before"] = mb
         elif ev in ("teams.message", "file.changed"):
             keys = (("chat_id",) if w.get("chat_id") else ("team_id", "channel_id")) if ev == "teams.message" else ("drive_id",)
             for k in keys:
                 v = w.get(k)
                 if not isinstance(v, str) or not _WANT_ID_RE.match(v):
-                    return JSONResponse({"ok": False, "error": f"{ev} needs a valid {' + '.join(keys)}"}, status_code=422)
+                    return refuse(f"{ev} needs a valid {' + '.join(keys)}")
                 item[k] = v
         if item not in wants:
             wants.append(item)
-    platform.enterprise.estore.m365_set_wants(handle.user_id, wants)
+    estore.m365_set_wants(handle.user_id, wants)
+    estore.m365_clear_health(handle.user_id, "declaration")
     return JSONResponse({"ok": True, "wants": len(wants)})
 
 

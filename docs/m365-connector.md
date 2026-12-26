@@ -107,10 +107,27 @@ How it works: the worker declares what its enabled workflows need (`PUT /interna
 renew. Rules: the first pass of a user records "now" (old mail never triggers; cursors are dropped on
 disconnect/disable so a reconnect also restarts from "now"); mail uses a timestamp cursor plus a seen-set
 (a 30-minute look-back catches late-synced mail); calendar fires at the first poll where `start - now <= minutes_before`
-(never early, up to one interval late); at most 25 mails per user per pass (the rest next pass). Needs the connector
+(never early, up to one interval late); at most 25 mails per user per pass (the rest next pass); `file.changed` saves its place page by page (10 pages
+or about 200 events per pass, the rest next pass). Needs the connector
 on, the user connected, an active account and BOTH `can_m365` and `can_workflows`. Events carry metadata only
 (never bodies or previews); subject/sender/title are third-party text, so workflows must treat them as data and
 fetch the body with `m365_mail read`. Unattended runs cannot send, draft, forward, post to Teams or change events (approval fails closed). A user's worker is woken only when there is an event to deliver.
+
+**When a trigger stops.** Each mailbox, chat, channel and library is polled on its own, so one failing does not
+stop the others. The outcome is kept per user in `m365_health` and returned by `GET /m365/status`
+(`triggers[].error`, `ok_at`, `error_at`, `gap_at`, `expired_at`, `triggers_rejected`); the workflow editor and
+Settings > Microsoft 365 show it:
+
+| `error` / field | Meaning | What to do |
+|---|---|---|
+| `expired_at` | Microsoft ended the session (password change, revoked, expired) | reconnect; polling restarts from "now" |
+| `denied` | 401/403 on that item | regain access or reconnect |
+| `not_found` | the library, chat or channel is gone or no longer visible | choose another one |
+| `busy` / `unavailable` / `failed` | throttled / Graph down / other | nothing: tried again on the next pass |
+| `worker` | the user's worker refused the events | nothing: sent again with the same keys |
+| `pack_disabled` | the `teams` pack is off | the admin turns it on |
+| `triggers_rejected` | the gateway refused the last declaration (bad id, more than 32 triggers) | fix the trigger; the previous declaration stays in force |
+| `gap_at` | events may have been missed: the change history expired (Graph 410, restarted from "now") or a chat had more than 500 new messages since the last pass | check the source by hand; shown for 7 days |
 
 ## 5. Errors
 

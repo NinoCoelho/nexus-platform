@@ -192,9 +192,11 @@ def _connect_m365_declaration(svc: WorkflowService) -> None:
             state["again"] = False
             try:
                 async with httpx.AsyncClient(timeout=10.0) as http:
-                    await http.put(f"{base}/internal/m365/triggers",
-                                   json={"wants": svc.m365_wants()},
-                                   headers={"Authorization": f"Bearer {token}"})
+                    r = await http.put(f"{base}/internal/m365/triggers",
+                                       json={"wants": svc.m365_wants()},
+                                       headers={"Authorization": f"Bearer {token}"})
+                if r.status_code != 200:  # the gateway keeps the previous declaration
+                    log.warning("m365 trigger declaration refused: HTTP %s %s", r.status_code, r.text[:200])
             except Exception:  # noqa: BLE001 — the next change or restart declares again
                 log.warning("m365 trigger declaration not delivered", exc_info=True)
             if not state["again"]:

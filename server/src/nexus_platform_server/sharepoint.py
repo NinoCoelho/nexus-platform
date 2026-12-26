@@ -36,7 +36,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from urllib.parse import unquote, urlparse
 
-from .graph import GraphClient, GraphError
+from .graph import TRANSIENT, GraphClient, GraphError
 from .kb_extract_child import extract_in_child
 from .kb_extractors import SUPPORTED, ExtractError
 from .knowledge import title_of
@@ -142,6 +142,9 @@ def _doc_path(item: dict[str, Any], site_prefix: str) -> str:
     return f"{item.get('id')}/{name}"
 
 
+MAX_FILE_ATTEMPTS = 5  # one per sync; an edit to the file starts over
+
+
 class SharepointSync:
     SOURCE = "sharepoint"
 
@@ -169,7 +172,7 @@ class SharepointSync:
             return {"skipped": "already running"}
         stats: dict[str, Any] = {
             "drives": 0, "indexed": 0, "removed": 0, "unchanged": 0,
-            "skipped": 0, "acl_unresolved": 0, "acl_refreshed": 0, "errors": 0,
+            "skipped": 0, "acl_unresolved": 0, "acl_refreshed": 0, "errors": 0, "pending": 0,
         }
         try:
             async with ent.http_factory() as http:
@@ -178,8 +181,16 @@ class SharepointSync:
                     raise GraphError("SharePoint app secret not configured")
                 self._purged.clear()
                 log.info("sync start: %d site(s)", len(cfg.sites))
+                await graph._ensure_token()  # a bad secret is one error, not one per site
+                failed: list[tuple[str, GraphError]] = []
                 for site in cfg.sites:
-                    await self._sync_site(graph, cfg, site, stats)
+                    try:
+                        await self._sync_site(graph, cfg, site, stats)
+                    except GraphError as exc:  # the other sites still get their turn
+                        log.warning("site %s failed: %s", site, exc)
+                        failed.append((site, exc))
+                if failed:
+                    raise GraphError("; ".join(f"{s}: {e}" for s, e in failed)[:500], failed[0][1].status)
             stats["removed"] += await asyncio.to_thread(self.prune, drop_rows=True)
             ent.estore.sync_end(self.SOURCE, "ok", stats=stats)
             log.info("sync ok: %s", stats)
@@ -246,6 +257,7 @@ class SharepointSync:
         url = drive["delta_link"] or f"/drives/{drive_id}/root/delta"
         delta_link = ""
         log.info("drive %s: start (%s)", slug, "incremental/resume" if drive["delta_link"] else "full")
+        await self._retry_pending(graph, cfg, drive_id, slug, site_prefix, stats)
         try:
             async for page in graph.pages(url):
                 for item in page.get("value", []):
@@ -264,21 +276,43 @@ class SharepointSync:
             raise
         await self._refresh_acls(graph, cfg, drive_id, slug, stats)
         stats["acl_unresolved"] += ent.index.count_unresolved(slug)
+        stats["pending"] += ent.estore.sp_pending_count(drive_id)
         if drive_id in self._purged:  # deselected mid-pass: next time, from scratch
             delta_link = ""
         ent.estore.set_drive_delta(drive_id, delta_link, ent.index.count("sp", slug))
         await asyncio.to_thread(ent.index.checkpoint)
         log.info("drive %s: done, %d document(s)", slug, ent.index.count("sp", slug))
 
+    async def _retry_pending(
+        self, graph: GraphClient, cfg: Any, drive_id: str, slug: str, site_prefix: str, stats: dict[str, Any],
+    ) -> None:
+        """Files that failed before: the delta feed only repeats a file when somebody edits it."""
+        ent = self._ent
+        for item_id in ent.estore.sp_pending(drive_id, MAX_FILE_ATTEMPTS):
+            try:
+                item = await graph.get_json(f"/drives/{drive_id}/items/{item_id}")
+            except GraphError as exc:
+                if exc.status != 404:
+                    ent.estore.sp_pending_add(drive_id, item_id, str(exc), fresh=False)
+                    if exc.status in (0, 401) or exc.status in TRANSIENT:
+                        return  # Graph itself is failing: do not spend the other files' attempts
+                    continue
+                item = {"id": item_id, "deleted": {}}
+            before = stats["errors"]
+            await self._apply_item(graph, cfg, drive_id, slug, item, site_prefix, stats, retry=True)
+            if stats["errors"] == before:  # indexed, unchanged or no longer eligible
+                ent.estore.sp_pending_done(drive_id, item_id)
+
     async def _apply_item(
         self, graph: GraphClient, cfg: Any, drive_id: str, slug: str, item: dict[str, Any],
-        site_prefix: str, stats: dict[str, Any],
+        site_prefix: str, stats: dict[str, Any], *, retry: bool = False,
     ) -> None:
         ent = self._ent
         item_id = str(item.get("id") or "")
         if not item_id:
             return
         if "deleted" in item:
+            ent.estore.sp_pending_done(drive_id, item_id)
             stats["removed"] += await asyncio.to_thread(ent.index.delete_by_ext_id, slug, item_id)
             return
         if "file" not in item:
@@ -307,7 +341,9 @@ class SharepointSync:
         except (GraphError, ExtractError) as exc:
             log.warning("item %s skipped after %.1fs (%s)", item_id, time.monotonic() - started, exc)
             stats["errors"] += 1
+            ent.estore.sp_pending_add(drive_id, item_id, str(exc), fresh=not retry)
             return
+        ent.estore.sp_pending_done(drive_id, item_id)
         log.info("item %s: %d chars in %.1fs", item_id, len(body), time.monotonic() - started)
         if not body.strip():
             stats["skipped"] += 1

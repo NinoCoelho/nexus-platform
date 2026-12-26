@@ -11,126 +11,10 @@ import { useCallback, useEffect, useState } from "react";
 import { api } from "../../api";
 import { errorMessage, useT } from "../../i18n";
 import { Button } from "../Button";
+import { configOf, EMPTY, formOf, type AuthType, type Conn, type Form, type Op } from "./connectionModel.ts";
 import { ConfirmDialog, Dialog, EmptyState, Skeleton, toast } from "../ui";
 
-type Conn = {
-  id: string;
-  name: string;
-  type: "mcp" | "api";
-  enabled: boolean;
-  config: Record<string, unknown>;
-  has_secrets: boolean;
-  access: string[];
-};
 type Group = { id: string; name: string };
-
-type Op = { id: string; method: string; path: string; summary: string; read_only: boolean };
-type AuthType = "none" | "bearer" | "header" | "query" | "basic" | "oauth2_client";
-
-type Form = {
-  type: "mcp" | "api";
-  // api
-  baseUrl: string;
-  specUrl: string;
-  spec: string;
-  authType: AuthType;
-  authName: string;
-  authUser: string;
-  secret: string;
-  tokenUrl: string;
-  clientId: string;
-  allow: string[];
-  ops: Op[];
-  confirmMutating: boolean;
-  // mcp
-  readOnlyTools: string;
-  name: string;
-  transport: "stdio" | "sse" | "streamable-http";
-  url: string;
-  command: string;
-  headers: string;
-  env: string;
-  auth: "none" | "oauth";
-  enabled: boolean;
-  access: string[];
-};
-
-const EMPTY: Form = {
-  type: "mcp",
-  baseUrl: "",
-  specUrl: "",
-  spec: "",
-  authType: "none",
-  authName: "",
-  authUser: "",
-  secret: "",
-  tokenUrl: "",
-  clientId: "",
-  allow: [],
-  ops: [],
-  confirmMutating: true,
-  readOnlyTools: "",
-  name: "",
-  transport: "streamable-http",
-  url: "",
-  command: "",
-  headers: "",
-  env: "",
-  auth: "none",
-  enabled: true,
-  access: [],
-};
-
-const toLines = (m: unknown, sep: string): string =>
-  Object.entries((m as Record<string, string>) ?? {})
-    .map(([k, v]) => `${k}${sep}${v}`)
-    .join("\n");
-
-function fromLines(text: string, sep: string): Record<string, string> {
-  const out: Record<string, string> = {};
-  for (const line of text.split("\n")) {
-    const i = line.indexOf(sep);
-    if (i <= 0) continue;
-    out[line.slice(0, i).trim()] = line.slice(i + sep.length).trim();
-  }
-  return out;
-}
-
-const SECRET_KEY: Record<string, string> = {
-  bearer: "token", header: "api_key", query: "api_key", basic: "password", oauth2_client: "client_secret",
-};
-
-function formOf(c: Conn): Form {
-  const cfg = c.config as Record<string, unknown>;
-  const auth = (cfg.auth && typeof cfg.auth === "object" ? cfg.auth : {}) as Record<string, string>;
-  const params = (cfg.auth_params ?? {}) as Record<string, string>;
-  const authType = (c.type === "api" ? auth.type ?? "none" : "none") as AuthType;
-  return {
-    ...EMPTY,
-    type: c.type,
-    baseUrl: (cfg.base_url as string) ?? "",
-    specUrl: (cfg.spec_url as string) ?? "",
-    spec: typeof cfg.spec === "string" ? cfg.spec : "",
-    authType,
-    authName: auth.name ?? "",
-    authUser: auth.username ?? "",
-    secret: params[SECRET_KEY[authType]] ?? "",
-    tokenUrl: auth.token_url ?? "",
-    clientId: auth.client_id ?? "",
-    allow: (cfg.allow as string[]) ?? [],
-    confirmMutating: cfg.confirm_mutating !== false,
-    readOnlyTools: ((cfg.read_only_tools as string[]) ?? []).join(", "),
-    name: c.name,
-    transport: (cfg.transport as Form["transport"]) ?? "streamable-http",
-    url: (cfg.url as string) ?? "",
-    command: ((cfg.command as string[]) ?? []).join(" "),
-    headers: toLines(cfg.headers, ": "),
-    env: toLines(cfg.env, "="),
-    auth: c.type === "mcp" && cfg.auth === "oauth" ? "oauth" : "none",
-    enabled: c.enabled,
-    access: c.access,
-  };
-}
 
 /** Checkbox + label on one line; the global input styles would otherwise stretch the box. */
 function Check({ checked, onChange, children, title }: { checked: boolean; onChange: () => void; children: React.ReactNode; title?: string }) {
@@ -176,37 +60,11 @@ export default function ConnectionsSection() {
     if (!editing) return;
     const f = editing.form;
     setError("");
-    let config: Record<string, unknown>;
-    if (f.type === "api") {
-      config = { confirm_mutating: f.confirmMutating, allow: f.allow };
-      if (f.baseUrl.trim()) config.base_url = f.baseUrl.trim();
-      if (f.specUrl.trim()) config.spec_url = f.specUrl.trim();
-      if (f.spec.trim()) config.spec = f.spec;
-      const auth: Record<string, string> = { type: f.authType };
-      if (f.authType === "header" || f.authType === "query") auth.name = f.authName.trim() || (f.authType === "header" ? "X-API-Key" : "api_key");
-      if (f.authType === "basic") auth.username = f.authUser;
-      if (f.authType === "oauth2_client") {
-        auth.token_url = f.tokenUrl.trim();
-        auth.client_id = f.clientId.trim();
-      }
-      config.auth = auth;
-      if (f.authType !== "none" && f.secret) config.auth_params = { [SECRET_KEY[f.authType]]: f.secret };
-    } else {
-      config = { transport: f.transport, auth: f.auth };
-      if (f.transport === "stdio") {
-        config.command = f.command.split(/\s+/).filter(Boolean);
-        config.env = fromLines(f.env, "=");
-      } else {
-        config.url = f.url.trim();
-        config.headers = fromLines(f.headers, ":");
-      }
-      config.read_only_tools = f.readOnlyTools.split(",").map((x) => x.trim()).filter(Boolean);
-    }
     try {
       const out = await api<{ id: string }>("PUT", "/admin/connections", {
         name: f.name.trim(),
         type: f.type,
-        config,
+        config: configOf(f),
         enabled: f.enabled,
       });
       await api("PUT", `/admin/connections/${out.id}/access`, { groups: f.access });
@@ -412,6 +270,10 @@ export default function ConnectionsSection() {
                   <span>Client ID</span>
                   <input value={editing.form.clientId} onChange={(e) => set({ clientId: e.target.value })} />
                 </label>
+                <label className="settings-field">
+                  <span>{t("org.conn.authScope")}</span>
+                  <input value={editing.form.scope} onChange={(e) => set({ scope: e.target.value })} />
+                </label>
               </>
             )}
             {editing.form.authType !== "none" && (
@@ -456,7 +318,7 @@ export default function ConnectionsSection() {
               <>
                 <label className="settings-field">
                   <span>{t("org.conn.command")}</span>
-                  <input value={editing.form.command} placeholder="npx -y @scope/server" onChange={(e) => set({ command: e.target.value })} />
+                  <textarea rows={5} className="mono" spellCheck={false} value={editing.form.command} placeholder={"npx\n-y\n@scope/server"} onChange={(e) => set({ command: e.target.value })} />
                 </label>
                 <label className="settings-field">
                   <span>{t("org.conn.env")}</span>

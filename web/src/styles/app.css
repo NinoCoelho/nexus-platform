@@ -1864,3 +1864,7 @@ button:where([class^="at-"], [class*=" at-"], [class^="ax-"], [class*=" ax-"],
 .appr-away { display: flex; gap: 12px; align-items: center; justify-content: space-between; background: var(--warning-bg); border-radius: 6px; padding: 6px 10px; }
 .appr-toggle { align-self: flex-start; background: none; border: 0; padding: 0; color: var(--text-secondary); cursor: pointer; font-size: 12px; text-decoration: underline; }
 .appr-recent { margin: 0; padding-left: 18px; max-height: 160px; overflow: auto; color: var(--text-secondary); }
+
+/* Microsoft 365: why a trigger is not running (editor and Settings) */
+.m365-notices { display: grid; gap: var(--space-2); justify-items: start; margin-bottom: var(--space-3); border-radius: var(--radius-sm, 6px); overflow-wrap: anywhere; }
+.m365-notices p { margin: 0; }
