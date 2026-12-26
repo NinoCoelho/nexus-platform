@@ -33,6 +33,7 @@ from urllib.parse import urlencode
 
 import httpx
 
+from .google_client import GoogleClient
 from .m365 import _pkce_challenge
 from .security import decrypt_secret, encrypt_secret
 
@@ -228,6 +229,29 @@ class GoogleService:
             except Exception as exc:  # noqa: BLE001 — best effort; the local token is already gone
                 log.info("google: revoke not delivered (%s)", type(exc).__name__)
         return True
+
+    def resolve(self, user_id: str, account: str, *, write: bool) -> dict[str, Any]:
+        """Which connected account a call acts as. Reads fall back to the default account; a
+        write never guesses when there is more than one."""
+        rows = self._ent.estore.google_accounts(user_id)
+        if not rows:
+            raise GoogleError("not_connected", "no Google account is connected", 409)
+        emails = ", ".join(a["email"] for a in rows)
+        if account:
+            hit = next((a for a in rows if a["email"].casefold() == account.strip().casefold()), None)
+            if hit is None:
+                raise GoogleError("account_not_connected", f"account not connected; connected: {emails}", 404)
+            return hit
+        if write and len(rows) > 1:
+            raise GoogleError("account_required", f"say which account to use: {emails}", 409)
+        return rows[0]  # the default account comes first
+
+    def client(self, http: httpx.AsyncClient, user_id: str, row: dict[str, Any]) -> GoogleClient:
+        """API client acting as that account. The caller owns ``http``."""
+        return GoogleClient(
+            http, lambda: self.access_token(user_id, row["sub"]), row,
+            max_bytes=self._ent.google_config().max_attachment_mb * 1_048_576,
+        )
 
     # delegated access -------------------------------------------------------------------
     async def access_token(self, user_id: str, sub: str) -> str:

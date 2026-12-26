@@ -20,20 +20,23 @@ from urllib.parse import quote
 
 import httpx
 from fastapi import APIRouter, Request, Response
-from fastapi.responses import RedirectResponse
+from fastapi.responses import JSONResponse, RedirectResponse
 from pydantic import BaseModel, Field
 
+from . import google_ops, google_ops_files
 from .auth import Principal
 from .capabilities import flag_allowed
 from .enterprise_config import GoogleConfig
 from .errors import ApiProblem
 from .google import GoogleError
+from .m365_ops import OpError
 from .routes_identity import _apply, _suggested_redirect
 from .routes_m365 import _ent, _master, _platform, _principal
 
 router = APIRouter()
 log = logging.getLogger(__name__)
 
+OPS = {**google_ops.OPS, **google_ops_files.OPS}
 NONCE_COOKIE = "nexus_google_connect"
 _LOCAL_RE = re.compile(r"^http://(localhost|127\.0\.0\.1)(:\d+)?/")
 
@@ -58,12 +61,15 @@ class DefaultBody(BaseModel):
     id: str = Field(max_length=255)
 
 
-def _flag_ok(request: Request, principal: Principal) -> bool:
-    if principal.role == "master":
-        return True
+def _allowed(request: Request, user_id: str, *flags: str) -> bool:
     store = _platform(request).store
-    user = store.get_user(principal.user_id)
-    return flag_allowed(store.get_plan(str((user or {}).get("plan_id") or "")), "can_google")
+    user = store.get_user(user_id) or {}
+    plan = store.get_plan(str(user.get("plan_id") or ""))
+    return user.get("role") == "master" or all(flag_allowed(plan, f) for f in flags)
+
+
+def _flag_ok(request: Request, principal: Principal) -> bool:
+    return principal.role == "master" or _allowed(request, principal.user_id, "can_google")
 
 
 def _require_flag(request: Request, principal: Principal) -> None:
@@ -237,3 +243,77 @@ async def _probe_client(ent: Any, cfg: GoogleConfig, secret: str, redirect: str)
     if code == "invalid_grant":
         return "ok", ""
     return ("fail", "redirect_mismatch") if code == "redirect_uri_mismatch" else ("fail", "client_refused")
+
+
+# --- worker (ephemeral instance token) -------------------------------------------
+
+
+def _gate(request: Request, user_id: str, op: str, account: str) -> dict[str, Any]:
+    """Every check that does not need Google. Returns the account the operation acts as.
+    The worker runs it (``resolve``) before it bothers the human with an approval card, and it
+    runs again on the call itself."""
+    google, cfg = _ent(request).google, _ent(request).google_config()
+    spec = OPS[op]
+    if spec.pack and spec.pack not in cfg.active_packs:
+        raise GoogleError("pack_disabled", f"the '{spec.pack}' feature is not enabled by the admin", 403)
+    if spec.write and not cfg.allow_write:
+        raise GoogleError("write_disabled", "write access to Google is disabled by the admin", 403)
+    row = google.resolve(user_id, account, write=spec.write)
+    if row["state"] != "ok":
+        raise GoogleError("not_connected", f"the connection of {row['email']} expired; reconnect it", 409)
+    if not set(spec.scopes) & set(str(row["scopes"]).split()):
+        raise GoogleError("scope_not_granted", f"{row['email']} did not grant this permission; reconnect it", 403)
+    if spec.pack == "chat" and not row["hd"]:
+        raise GoogleError("workspace_required", "Google Chat needs a Google Workspace account", 409)
+    return row
+
+
+@router.post("/internal/google/{op}")
+async def internal_google(op: str, request: Request) -> JSONResponse:
+    """One endpoint per allowlisted operation. The worker never holds a Google token."""
+    from .llm_proxy import _instance_handle
+
+    handle, error = _instance_handle(request)
+    if error is not None:
+        return error
+
+    def fail(status: int, message: str, code: str = "") -> JSONResponse:
+        body = {"ok": False, "error": message} | ({"code": code} if code else {})
+        # Google's 401 is about the Google account, not about this instance's token
+        return JSONResponse(body, status_code=409 if status == 401 else status)
+
+    uid, ent = handle.user_id, _ent(request)
+    if not _allowed(request, uid, "can_google"):
+        return fail(403, "Google is not enabled for your group (can_google)", "feature_disabled")
+    cfg = ent.google_config()
+    if not cfg.ready:
+        return fail(404, "Google connector is off", "not_enabled")
+    try:
+        args = await request.json()
+    except ValueError:
+        args = {}
+    args = args if isinstance(args, dict) else {}
+    account = str(args.pop("account", "") or "")
+    if op == "accounts":
+        rows = ent.estore.google_accounts(uid)
+        return JSONResponse({"ok": True, "accounts": [
+            {"email": a["email"], "default": bool(a["is_default"]), "workspace": bool(a["hd"]),
+             "connected": a["state"] == "ok"} for a in rows]})
+    target = str(args.get("op") or "") if op == "resolve" else op
+    if target not in OPS:
+        return fail(404, "unknown operation")
+    try:
+        row = _gate(request, uid, target, account)
+        if op == "resolve":
+            return JSONResponse({"ok": True, "account": row["email"], "workspace": bool(row["hd"])})
+        async with ent.http_factory() as http:
+            result = await OPS[op].run(ent.google.client(http, uid, row), args)
+    except GoogleError as exc:
+        return fail(exc.status, exc.detail or exc.code, exc.code)
+    except OpError as exc:
+        if exc.graph_code:
+            log.info("google: %s failed: status=%s reason=%s", op, exc.status, exc.graph_code)  # never the body
+        return fail(exc.status, str(exc), getattr(exc, "code", ""))
+    if OPS[op].write:
+        log.info("google: write %s by user %s", op, uid)  # audit trail, no content
+    return JSONResponse({"ok": True, "account": row["email"], **result})
