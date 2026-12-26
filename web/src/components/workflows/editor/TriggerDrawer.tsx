@@ -15,6 +15,7 @@ import { fetchSatelliteDevices, type SatelliteDevice } from "../../settings/sate
 import { workflows as wfApi, type TriggerDef, type WorkflowSummary } from "../api";
 import type { WfDoc } from "../canvasModel.ts";
 import { CronPicker } from "./CronPicker";
+import { GoogleAccountField, GoogleDriveField } from "./GoogleDriveField";
 import { M365LibraryField } from "./M365LibraryField";
 import { SchemaForm, type Widgets } from "./SchemaForm";
 import { setTrigger, triggersOf } from "./editorModel.ts";
@@ -85,14 +86,16 @@ export function TriggerDrawer({ doc, index, workflowId, triggerCatalog, all, web
   if (!trig || !def) return null;
   const set = (v: Record<string, unknown>) => onChange(setTrigger(doc, index, { type: trig.type, ...v }));
   const { type: _t, ...config } = trig;
-  // m365: show only the filters of the chosen event (and drop the other event's keys on switch)
+  // m365/google: show only the filters of the chosen event (and drop the other event's keys on switch)
   const M365_KEYS: Record<string, string[]> = {
     "calendar.upcoming": ["event", "minutes_before"],
     "mail.sent": ["event", "to", "subject", "has_attachments"],
     "teams.message": ["event", "chat_id", "team_id", "channel_id", "from", "mentions_me", "include_own"],
     "file.changed": ["event", "drive_id", "folder", "kind", "name", "include_own"],
   };
-  const m365Keys = type === "m365" ? (M365_KEYS[String(config.event)] ?? ["event", "from", "subject", "importance", "has_attachments"]) : null;
+  const m365Keys = type === "m365" || type === "google"
+    ? [...(M365_KEYS[String(config.event)] ?? ["event", "from", "subject", "importance", "has_attachments"]), "account"] // only google's schema has it
+    : null;
   const schemaProps = def.config_schema.properties ?? {};
   const formSchema = m365Keys ? { ...def.config_schema, properties: Object.fromEntries(Object.entries(schemaProps).filter(([k]) => m365Keys.includes(k))) } : def.config_schema;
   const setForm = (v: Record<string, unknown>) => set(m365Keys ? Object.fromEntries(Object.entries(v).filter(([k]) => !(k in schemaProps) || m365Keys.includes(k))) : v);
@@ -103,6 +106,11 @@ export function TriggerDrawer({ doc, index, workflowId, triggerCatalog, all, web
     "m365-drive": ({ value, onChange: oc, label }) => (
       <M365LibraryField label={label} value={String(value ?? "")} onChange={oc}
         onPick={({ drive_id, folder }) => { const { folder: _old, ...rest } = config; setForm({ ...rest, drive_id, ...(folder ? { folder } : {}) }); }} />
+    ),
+    "google-account": ({ value, onChange: oc, label }) => <GoogleAccountField label={label} value={String(value ?? "")} onChange={oc} />,
+    "google-drive": ({ value, onChange: oc, label }) => (
+      <GoogleDriveField label={label} value={String(value ?? "")} account={String(config.account ?? "")} onChange={oc}
+        onPick={({ folder, ...pick }) => { const { folder: _old, ...rest } = config; setForm({ ...rest, ...pick, ...(folder ? { folder } : {}) }); }} />
     ),
     cron: ({ value, onChange: oc }) => <CronPicker value={String(value ?? "")} onChange={oc} />,
     board: ({ value, onChange: oc, label }) => (
@@ -166,6 +174,8 @@ export function TriggerDrawer({ doc, index, workflowId, triggerCatalog, all, web
     extra = <p className="help">{t("workflows.ed.trig.sensorNote")}</p>;
   } else if (type === "m365") {
     extra = <p className="help">{t("workflows.ed.trig.m365Note")}</p>;
+  } else if (type === "google") {
+    extra = <p className="help">{t("workflows.ed.trig.googleNote")}</p>;
   } else if (type === "api" || type === "manual") {
     extra = <p className="help">{type === "api" ? t("workflows.ed.trig.apiNote", { id: workflowId }) : t("workflows.ed.trig.manualNote")}</p>;
   }
@@ -178,7 +188,7 @@ export function TriggerDrawer({ doc, index, workflowId, triggerCatalog, all, web
       {extra}
       {events.length > 0 && (
         <div className="field"><span className="label">{t("workflows.ed.trig.available")}</span>
-          <ul className="trig-fields">{events.map(([k, ty]) => <li key={k}><code>{(type && ["kanban", "vault", "flow", "hook", "satellite", "m365"].includes(type) ? "trigger.event." : "trigger.") + k}</code> <small>{ty}</small></li>)}</ul></div>
+          <ul className="trig-fields">{events.map(([k, ty]) => <li key={k}><code>{(type && ["kanban", "vault", "flow", "hook", "satellite", "m365", "google"].includes(type) ? "trigger.event." : "trigger.") + k}</code> <small>{ty}</small></li>)}</ul></div>
       )}
     </Drawer>
   );

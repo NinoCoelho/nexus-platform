@@ -123,6 +123,24 @@ await step("SharePoint trigger: the picker fills library and folder", async () =
   await page.screenshot({ path: `${OUT}/t5-drawer.png` });
 });
 
+await step("google file trigger: account, shared drive and folder picker", async () => {
+  await seed("gfiles", `id: gfiles\ntriggers: [{type: google, event: file.changed, account: ana@gmail.com, drive_id: me, folder: Old}]\nstages:\n  - {id: a, type: tool, tool: http_call, args: {url: "http://x"}}\n`);
+  await open("gfiles");
+  await page.locator(".wfx-node", { hasText: "file.changed" }).first().click();
+  const drawer = page.locator("aside.drawer");
+  await drawer.getByRole("button", { name: "Choose…" }).click();
+  const dlg = page.getByRole("dialog", { name: "Choose a drive or folder" });
+  await dlg.getByRole("button", { name: "Team of ana@gmail.com" }).click();
+  await dlg.getByRole("button", { name: "Contracts" }).click();
+  await dlg.getByText("No folders in here.").waitFor();
+  await page.screenshot({ path: `${OUT}/t6-google-picker.png` });
+  await dlg.getByRole("button", { name: "Watch this folder" }).click();
+  await dlg.waitFor({ state: "detached" });
+  const vals = await drawer.locator("input").evaluateAll((els) => els.map((e) => e.value));
+  if (!vals.includes("SD1") || !vals.includes("Contracts")) throw new Error("fields: " + vals.join("|"));
+  await page.screenshot({ path: `${OUT}/t6-google-drawer.png` });
+});
+
 console.log("page errors:", errs.length ? "\n" + errs.slice(0, 8).join("\n") : "none");
 console.log(fails ? `${fails} step(s) FAILED` : "ALL STEPS OK");
 await browser.close();

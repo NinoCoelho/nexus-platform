@@ -20,7 +20,7 @@ interface Props {
 /** Icon per trigger type (the server catalog does not provide one). */
 const TRIGGER_ICON: Record<string, string> = {
   manual: "zap", api: "plug", webhook: "globe", cron: "clock", schedule: "clock",
-  kanban: "kanban", vault: "folder", flow: "workflow", hook: "git-branch", satellite: "monitor", m365: "mail",
+  kanban: "kanban", vault: "folder", flow: "workflow", hook: "git-branch", satellite: "monitor", m365: "mail", google: "mail",
 };
 
 /** Search modal: what starts this workflow? Same interaction as the step picker. */

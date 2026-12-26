@@ -25,13 +25,14 @@ REASONING_CHOICES = frozenset({"auto", "off", "low", "medium", "high", "max"})
 STAGE_TYPES = {"tool", "agent", "gate", "branch", "wait", "subflow", "mcp_tool"}
 # Only triggers that actually fire. Accepting a type that nothing dispatches
 # would let a workflow validate, activate and then silently never run.
-TRIGGER_TYPES = {"manual", "api", "cron", "webhook", "kanban", "vault", "flow", "hook", "satellite", "m365"}
+TRIGGER_TYPES = {"manual", "api", "cron", "webhook", "kanban", "vault", "flow", "hook", "satellite", "m365", "google"}
 PLANNED_TRIGGER_TYPES = {"calendar", "channel", "mcp"}
 SENSOR_HOOK_PREFIX = "sensor-"  # reserved for satellite sensors; plain `hook` triggers cannot use it
 KANBAN_EVENTS = {"created", "moved", "failed", "done"}
 M365_FILE_KINDS = ("created", "modified", "deleted")
 M365_EVENTS = {"mail.received", "mail.sent", "calendar.upcoming", "teams.message", "file.changed"}
 M365_MAX_MINUTES_BEFORE = 1440
+GOOGLE_EVENTS = {"mail.received", "mail.sent", "calendar.upcoming", "file.changed"}
 _ID_RE = re.compile(r"^[a-z][a-z0-9_-]{0,63}$")
 
 
@@ -185,30 +186,35 @@ def _ancestors(wf: Workflow, sid: str) -> set[str]:
     return seen
 
 
-def m365_config_error(cfg: dict[str, Any]) -> str | None:
-    """Shape check of an ``m365`` trigger's filters (events are matched in ``triggers.py``)."""
-    for key in ("from", "subject", "importance", "to", "name", "chat_id", "team_id", "channel_id", "drive_id", "folder"):
+def connector_config_error(cfg: dict[str, Any], source: str = "m365") -> str | None:
+    """Shape check of an ``m365``/``google`` trigger's filters (matched in ``triggers.py``)."""
+    for key in ("from", "subject", "importance", "to", "name", "chat_id", "team_id", "channel_id", "drive_id", "folder",
+                "account"):
         if key in cfg and (not isinstance(cfg[key], str) or not cfg[key].strip() or len(cfg[key]) > 512):
-            return f"m365 trigger '{key}' must be a non-empty string"
+            return f"{source} trigger '{key}' must be a non-empty string"
     for key in ("has_attachments", "mentions_me", "include_own"):
         if key in cfg and not isinstance(cfg[key], bool):
-            return f"m365 trigger '{key}' must be true or false"
+            return f"{source} trigger '{key}' must be true or false"
     if cfg["event"] == "teams.message" and not (
         cfg.get("chat_id") or (cfg.get("team_id") and cfg.get("channel_id"))
     ):
-        return "m365 trigger teams.message needs 'chat_id', or 'team_id' and 'channel_id'"
+        return f"{source} trigger teams.message needs 'chat_id', or 'team_id' and 'channel_id'"
     if cfg["event"] == "file.changed" and not cfg.get("drive_id"):
-        return "m365 trigger file.changed needs 'drive_id' (a document library id, or 'me' for OneDrive)"
+        return f"{source} trigger file.changed needs 'drive_id' (a library or shared drive id, or 'me' for the user's own drive)"
+    if source == "google" and cfg["event"] == "file.changed" and not cfg.get("account"):
+        return "google trigger file.changed needs 'account' (the e-mail of the connected Google account)"
     if "kind" in cfg and cfg["kind"] not in M365_FILE_KINDS:
-        return f"m365 trigger 'kind' must be one of {', '.join(M365_FILE_KINDS)}"
+        return f"{source} trigger 'kind' must be one of {', '.join(M365_FILE_KINDS)}"
     if "folder" in cfg and not cfg["folder"].strip("/ "):
-        return "m365 trigger 'folder' must be a folder path like 'Contracts/2026' (omit it for the whole library)"
+        return f"{source} trigger 'folder' must be a folder path like 'Contracts/2026' (omit it for the whole library)"
     if cfg.get("importance") not in (None, "low", "normal", "high"):
-        return "m365 trigger 'importance' must be low, normal or high"
+        return f"{source} trigger 'importance' must be low, normal or high"
+    if source == "google" and cfg.get("importance") == "low":
+        return "google trigger 'importance' must be normal or high (Gmail has no low importance)"
     if cfg["event"] == "calendar.upcoming":
         mb = cfg.get("minutes_before", 10)
         if isinstance(mb, bool) or not isinstance(mb, int) or not 1 <= mb <= M365_MAX_MINUTES_BEFORE:
-            return f"m365 trigger 'minutes_before' must be an integer 1..{M365_MAX_MINUTES_BEFORE}"
+            return f"{source} trigger 'minutes_before' must be an integer 1..{M365_MAX_MINUTES_BEFORE}"
     return None
 
 
@@ -312,7 +318,9 @@ def validate(wf: Workflow) -> list[str]:
             errs.append("satellite trigger 'state' must be fired, cleared or any")
         elif t.type == "m365" and t.config.get("event") not in M365_EVENTS:
             errs.append(f"m365 trigger needs 'event': one of {sorted(M365_EVENTS)}")
-        elif t.type == "m365" and (msg := m365_config_error(t.config)):
+        elif t.type == "google" and t.config.get("event") not in GOOGLE_EVENTS:
+            errs.append(f"google trigger needs 'event': one of {sorted(GOOGLE_EVENTS)}")
+        elif t.type in ("m365", "google") and (msg := connector_config_error(t.config, t.type)):
             errs.append(msg)
         elif t.type == "cron" and not t.config.get("schedule"):
             errs.append("cron trigger needs 'schedule'")

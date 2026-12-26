@@ -105,6 +105,13 @@ def main() -> int:
                     registry, gateway_url=gateway_url, instance_token=instance_token
                 ):
                     bridged.append("m365")
+            if os.environ.get("NEXUS_PLATFORM_GOOGLE") == "1":
+                from nexus_platform_worker.google_tools import register_google_tools
+
+                if register_google_tools(
+                    registry, gateway_url=gateway_url, instance_token=instance_token
+                ):
+                    bridged.append("google")
             from nexus_platform_worker.shared_tools import register_shared_tools
 
             if register_shared_tools(registry, gateway_url=gateway_url, instance_token=instance_token):

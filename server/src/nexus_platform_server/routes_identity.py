@@ -103,7 +103,7 @@ def _save_secret(request: Request, name: str, value: str) -> None:
     )
 
 
-def _suggested_redirect(request: Request) -> str:
+def _suggested_redirect(request: Request, path: str = "/auth/oidc/callback") -> str:
     """Redirect URI with the host the admin actually uses (Origin/Referer),
     not the one the gateway sees behind a proxy or the dev server."""
     origin = request.headers.get("origin", "")
@@ -112,7 +112,7 @@ def _suggested_redirect(request: Request) -> str:
         m = re.match(r"^(https?://[^/]+)", ref)
         origin = m.group(1) if m else ""
     base = origin or str(request.base_url)
-    return f"{base.rstrip('/')}/auth/oidc/callback"
+    return f"{base.rstrip('/')}{path}"
 
 
 def _oidc_view(ent: Any, cfg: OidcConfig, request: Request) -> dict[str, Any]:
@@ -191,9 +191,12 @@ def put_sharepoint(payload: SharepointPayload, request: Request) -> dict[str, An
     for site in payload.sites or ():
         _site_ref(site.strip())
     credential = payload.client_secret_credential or ent.sp_config().client_secret_credential
-    shared = {ent.oidc_config().client_secret_credential, ent.m365_config().client_secret_credential}
+    shared = {
+        ent.oidc_config().client_secret_credential, ent.m365_config().client_secret_credential,
+        ent.google_config().client_secret_credential,
+    }
     if payload.client_secret and credential in shared:
-        # writing it would overwrite the login / Microsoft 365 app secret
+        # writing it would overwrite the login / Microsoft 365 / Google app secret
         raise ApiProblem(409, "this secret belongs to another app setup", code="sharepoint_shared_secret")
     _apply(request, "sharepoint", payload, SharepointConfig, ent.sp_config())
     if not {"sites", "libraries", "site_libraries"}.isdisjoint(payload.model_fields_set):

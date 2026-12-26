@@ -61,6 +61,13 @@ def m365_browse(what: str, item_id: str = "", q: str = ""):
     return {"sites": {"sites": [{"site_id": "S1", "name": "Legal", "link": "https://corp.sharepoint.com/sites/legal"}]},
             "drives": {"drives": [{"drive_id": "b!D1", "name": "Documents"}]}, "drive": {"name": "Documents"},
             "folders": {"folders": [] if item_id == "F2" else [{"item_id": "F2", "name": "2026"}] if item_id else [{"item_id": "F1", "name": "Contracts"}], "truncated": False}}[what]
+@app.get("/google/status")
+def google_status(): return {"accounts": [{"id": "1", "email": "ana@gmail.com"}, {"id": "2", "email": "ana@corp.com"}]}
+@app.get("/google/browse/{what}")
+def google_browse(what: str, account: str, drive_id: str = "me", folder_id: str = ""):
+    if what == "drives":
+        return {"shared_drives": [{"id": "SD1", "name": f"Team of {account}"}]}
+    return {"folders": [] if folder_id else [{"id": "G1", "name": "Contracts"}], "truncated": False}
 @app.get("/__calls")
 def calls(): return CALLS
 @app.put("/__seed/{name}")

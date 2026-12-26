@@ -312,3 +312,10 @@ test("agent bot options: default first, coordinator not duplicated", () => {
   assert.equal(o[0].label, "Default");
   assert.equal(o[1].hint, "@cfo · Finance");
 });
+
+test("google trigger: defaults, summary and event variables", () => {
+  const d = em.addTrigger(doc0(), "google");
+  assert.deepEqual(d.triggers[2], { type: "google", event: "mail.received" });
+  const [v] = vars.triggerVariables([{ type: "google" }], { google: { event_shape: { account: "string" } } });
+  assert.equal(v.token, "${trigger.event.account}");
+});

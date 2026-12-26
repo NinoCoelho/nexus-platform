@@ -118,18 +118,29 @@ class M365EventBody(BaseModel):
 _M365_KEY_RE = re.compile(r"^[A-Za-z0-9_.:=-]{1,200}$")
 
 
+def _receive_event(body: M365EventBody, events: set[str], emit: Any) -> dict[str, Any]:
+    if body.event not in events or not _M365_KEY_RE.match(body.idempotency_key):
+        raise HTTPException(status_code=422, detail="invalid event or idempotency_key")
+    if len(json.dumps(body.payload)) > 16 * 1024:
+        raise HTTPException(status_code=413, detail="payload too large")
+    return {"ok": True, "duplicate": not emit(body.event, body.payload, body.idempotency_key)}
+
+
 @router.post("/events/m365", status_code=202)
 async def receive_m365(body: M365EventBody, svc: WorkflowService = Depends(_svc)) -> dict[str, Any]:
     """Microsoft 365 event polled by the gateway (trusted channel, like ``/events/hook``).
     202 = in the durable outbox; a duplicate key is also 202 (``duplicate: true``)."""
     from ...workflows.model import M365_EVENTS
 
-    if body.event not in M365_EVENTS or not _M365_KEY_RE.match(body.idempotency_key):
-        raise HTTPException(status_code=422, detail="invalid event or idempotency_key")
-    if len(json.dumps(body.payload)) > 16 * 1024:
-        raise HTTPException(status_code=413, detail="payload too large")
-    new = svc.emit_m365(body.event, body.payload, body.idempotency_key)
-    return {"ok": True, "duplicate": not new}
+    return _receive_event(body, M365_EVENTS, svc.emit_m365)
+
+
+@router.post("/events/google", status_code=202)
+async def receive_google(body: M365EventBody, svc: WorkflowService = Depends(_svc)) -> dict[str, Any]:
+    """Google event polled by the gateway; same contract as ``/events/m365``."""
+    from ...workflows.model import GOOGLE_EVENTS
+
+    return _receive_event(body, GOOGLE_EVENTS, svc.emit_google)
 
 
 @router.get("")

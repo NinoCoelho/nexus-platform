@@ -45,9 +45,11 @@ from .routes_settings import router as settings_router
 from .routes_quota import router as quota_router
 from .routes_socket import admin_router as socket_admin_router
 from .enterprise import Enterprise
+from .google_poller import GooglePoller
 from .m365_poller import M365Poller
 from .routes_identity import router as identity_admin_router
 from .routes_kb import router as kb_router
+from .routes_google import router as google_router
 from .routes_m365 import router as m365_router
 from .routes_oidc import router as oidc_router
 from .routes_terminal import admin_router as terminal_admin_router
@@ -148,16 +150,23 @@ def create_app(config: PlatformConfig | None = None) -> FastAPI:
 
     relay_hub.set_hook_forwarder(_forward_hook)
 
-    async def _deliver_m365(user_id: str, body: dict[str, Any]) -> int:
-        """Poller → owner's worker (``/workflows/events/m365``). Never wakes an offboarded one."""
-        try:
-            handle = await supervisor.ensure(user_id)
-        except OffboardedUserError:
-            return 403
-        resp = await handle.client.post("/workflows/events/m365", json=body, timeout=15.0)
-        return int(resp.status_code)
+    def _deliver_to(path: str):
+        """Poller → owner's worker (``/workflows/events/<source>``). Never wakes an offboarded one."""
 
-    m365_poller = M365Poller(enterprise, _deliver_m365)
+        async def deliver(user_id: str, body: dict[str, Any]) -> int:
+            try:
+                handle = await supervisor.ensure(user_id)
+            except OffboardedUserError:
+                return 403
+            resp = await handle.client.post(path, json=body, timeout=15.0)
+            return int(resp.status_code)
+
+        return deliver
+
+    pollers = (
+        M365Poller(enterprise, _deliver_to("/workflows/events/m365")),
+        GooglePoller(enterprise, _deliver_to("/workflows/events/google")),
+    )
     upstream_client = httpx.AsyncClient(timeout=httpx.Timeout(600.0))
 
     @asynccontextmanager
@@ -179,11 +188,12 @@ def create_app(config: PlatformConfig | None = None) -> FastAPI:
                         await terminal_sandbox.sweep()
 
             sweep_task = asyncio.create_task(_terminal_sweep())
-        poll_task = asyncio.create_task(m365_poller.run_forever())
+        poll_tasks = [asyncio.create_task(p.run_forever()) for p in pollers]
         try:
             yield
         finally:
-            poll_task.cancel()
+            for task in poll_tasks:
+                task.cancel()
             if sweep_task is not None:
                 sweep_task.cancel()
             if terminal_sandbox is not None:
@@ -266,6 +276,7 @@ def create_app(config: PlatformConfig | None = None) -> FastAPI:
     app.include_router(oidc_router)  # /auth/oidc/* — login Entra ID
     app.include_router(identity_admin_router)  # /admin/identity, /admin/sharepoint
     app.include_router(kb_router)  # /kb/*, /internal/kb/*
+    app.include_router(google_router)  # /google/*, /admin/google — before the catch-all
     app.include_router(m365_router)  # /m365/*, /admin/m365 (+ /internal/m365/*) — before the catch-all
     app.include_router(llm_proxy_router)
     app.include_router(relay_router)

@@ -135,7 +135,7 @@ def start_workflows(app: Any, agent: Any, sessions: Any) -> WorkflowService | No
         app.state.workflow_service = svc
         agent._handlers.workflow_service_getter = get_service
 
-        _connect_m365_declaration(svc)
+        _connect_trigger_declarations(svc)
         _connect_kanban(svc)
         app.state.workflow_vault_task = _connect_vault(svc)
         try:
@@ -173,9 +173,9 @@ async def _notify_gate(sessions: Any, info: dict[str, Any]) -> None:
         log.warning("workflow gate push failed", exc_info=True)
 
 
-def _connect_m365_declaration(svc: WorkflowService) -> None:
-    """Tell the gateway which Microsoft 365 events our enabled workflows need, so its
-    poller only watches mailboxes/calendars somebody asked for. Best-effort: the gateway
+def _connect_trigger_declarations(svc: WorkflowService) -> None:
+    """Tell the gateway which Microsoft 365 and Google events our enabled workflows need, so
+    its pollers only watch mailboxes/calendars somebody asked for. Best-effort: the gateway
     keeps the last declaration, and it re-checks the real state on every poll."""
     import os
 
@@ -183,20 +183,25 @@ def _connect_m365_declaration(svc: WorkflowService) -> None:
 
     base = os.environ.get("NEXUS_PLATFORM_GATEWAY_URL", "").strip().rstrip("/")
     token = os.environ.get("NEXUS_INSTANCE_TOKEN", "").strip()
-    if not (base and token and os.environ.get("NEXUS_PLATFORM_M365") == "1"):
+    # one callback for every connector: the service has a single `on_triggers_changed` slot
+    sources = [(name, wants) for name, env, wants in (
+        ("m365", "NEXUS_PLATFORM_M365", svc.m365_wants),
+        ("google", "NEXUS_PLATFORM_GOOGLE", svc.google_wants),
+    ) if os.environ.get(env) == "1"]
+    if not (base and token and sources):
         return
     state: dict[str, Any] = {"task": None, "again": False}
 
     async def push() -> None:
         while True:
             state["again"] = False
-            try:
-                async with httpx.AsyncClient(timeout=10.0) as http:
-                    await http.put(f"{base}/internal/m365/triggers",
-                                   json={"wants": svc.m365_wants()},
-                                   headers={"Authorization": f"Bearer {token}"})
-            except Exception:  # noqa: BLE001 — the next change or restart declares again
-                log.warning("m365 trigger declaration not delivered", exc_info=True)
+            for name, wants in sources:
+                try:
+                    async with httpx.AsyncClient(timeout=10.0) as http:
+                        await http.put(f"{base}/internal/{name}/triggers", json={"wants": wants()},
+                                       headers={"Authorization": f"Bearer {token}"})
+                except Exception:  # noqa: BLE001 — the next change or restart declares again
+                    log.warning("%s trigger declaration not delivered", name, exc_info=True)
             if not state["again"]:
                 state["task"] = None
                 return
