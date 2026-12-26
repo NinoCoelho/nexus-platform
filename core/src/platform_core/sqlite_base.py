@@ -15,33 +15,46 @@ from __future__ import annotations
 
 import sqlite3
 import threading
+from collections import deque
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 
 
 class LockedCursor(sqlite3.Cursor):
-    """Cursor whose fetches also take the connection lock.
+    """Cursor that reads its whole result inside ``execute``, under the connection lock.
 
-    ``conn.execute(...).fetchone()`` is two steps: the lock only covered the
-    first, so another thread's execute/commit on the shared connection could
-    interleave with the fetch and make it return ``None`` (a row that exists)
-    or raise ``InterfaceError``.
+    ``conn.execute(...).fetchall()`` is two steps. With a lock on each one, another thread could
+    still write in between: the read then mixed old and new rows, lost a row that exists or
+    raised ``InterfaceError``.
     """
 
-    def fetchone(self):
-        with self.connection.lock:
-            return super().fetchone()
+    _rows: deque = deque()
 
-    def fetchmany(self, *a, **k):
+    def execute(self, *a, **k):
         with self.connection.lock:
-            return super().fetchmany(*a, **k)
+            super().execute(*a, **k)
+            self._rows = deque(super().fetchall()) if self.description else deque()
+        return self
+
+    def fetchone(self):
+        return self._rows.popleft() if self._rows else None
+
+    def fetchmany(self, size: int | None = None):
+        n = self.arraysize if size is None else size
+        return [self._rows.popleft() for _ in range(min(n, len(self._rows)))]
 
     def fetchall(self):
-        with self.connection.lock:
-            return super().fetchall()
+        rows, self._rows = list(self._rows), deque()
+        return rows
+
+    def __iter__(self):
+        return self
 
     def __next__(self):
-        with self.connection.lock:
-            return super().__next__()
+        if not self._rows:
+            raise StopIteration
+        return self._rows.popleft()
 
 
 class LockedConnection(sqlite3.Connection):
@@ -50,7 +63,7 @@ class LockedConnection(sqlite3.Connection):
     Stores are called through ``asyncio.to_thread`` from several worker
     threads; every execute/commit/rollback takes ``self.lock``. Code that needs
     several statements to be one atomic transaction wraps them in
-    ``with conn.lock:`` (re-entrant, so the inner calls still work).
+    ``with conn.atomic():`` (re-entrant, so the inner calls still work).
     """
 
     def __init__(self, *args, **kwargs) -> None:
@@ -61,8 +74,7 @@ class LockedConnection(sqlite3.Connection):
         return super().cursor(factory)
 
     def execute(self, *a, **k):
-        with self.lock:
-            return self.cursor().execute(*a, **k)
+        return self.cursor().execute(*a, **k)
 
     def executemany(self, *a, **k):
         with self.lock:
@@ -79,6 +91,19 @@ class LockedConnection(sqlite3.Connection):
     def rollback(self):
         with self.lock:
             return super().rollback()
+
+    @contextmanager
+    def atomic(self) -> Iterator[None]:
+        """Other threads neither see nor commit a half-done write; an error undoes it.
+
+        Never ``await`` or do network calls inside. The block commits by itself.
+        """
+        with self.lock:
+            try:
+                yield
+            except BaseException:
+                self.rollback()
+                raise
 
 
 def connect_locked(db_path: str | Path) -> LockedConnection:

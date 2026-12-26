@@ -20,16 +20,19 @@ Loom owns all persistence (sessions + messages tables). Nexus adds:
 
 from __future__ import annotations
 
+import functools
 import json
 import logging
 import sqlite3
 import uuid
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
 from loom.store.session import SessionStore as LoomSessionStore
 
 from ...agent.llm import ChatMessage, Role, ToolCall
+from ...sqlite_base import connect_locked
 from .models import Session, SessionSummary, _from_loom_msg, _preview, _to_loom_msg, _ts_to_int
 from .pubsub import PubSubMixin
 from .query import QueryMixin
@@ -38,6 +41,31 @@ from .schema import init_fts, migrate_legacy_schema
 log = logging.getLogger(__name__)
 
 _DB_PATH = Path("~/.nexus-platform/sessions.sqlite").expanduser()
+
+
+class _LockedLoomStore(LoomSessionStore):
+    """Loom's store on a connection that several threads can share.
+
+    Loom opens a plain ``check_same_thread=False`` connection. Under ``asyncio.to_thread`` two
+    threads running the same SELECT raised ``InterfaceError`` or silently got fewer rows.
+    """
+
+    def _init_db(self, db_path: Path) -> sqlite3.Connection:
+        db = connect_locked(db_path)
+        db.execute("PRAGMA journal_mode=WAL")
+        self._closed = False
+        return db
+
+
+def _atomic[**P, R](method: Callable[P, R]) -> Callable[P, R]:
+    """Run a store method as one step for the other threads (``LockedConnection.atomic``)."""
+
+    @functools.wraps(method)
+    def run(*args: P.args, **kwargs: P.kwargs) -> R:
+        with args[0]._loom._db.atomic():  # type: ignore[attr-defined]
+            return method(*args, **kwargs)
+
+    return run
 
 
 class SessionStore(PubSubMixin, QueryMixin):
@@ -63,7 +91,7 @@ class SessionStore(PubSubMixin, QueryMixin):
             migrate_legacy_schema(self._db_path)
 
         # Loom handles all schema creation and persistence.
-        self._loom = LoomSessionStore(self._db_path)
+        self._loom = _LockedLoomStore(self._db_path)
 
         # Add FTS5 on top of loom's messages table so search has snippets.
         init_fts(self._loom)
@@ -79,6 +107,7 @@ class SessionStore(PubSubMixin, QueryMixin):
 
     # ── persistence — delegate to loom ───────────────────────────────────────
 
+    @_atomic
     def create(self, context: str | None = None, project_id: str | None = None,
                origin: dict[str, Any] | None = None) -> Session:
         sid = uuid.uuid4().hex
@@ -191,6 +220,7 @@ class SessionStore(PubSubMixin, QueryMixin):
         )
         self._loom._db.commit()
 
+    @_atomic
     def create_child(
         self,
         *,
@@ -291,6 +321,10 @@ class SessionStore(PubSubMixin, QueryMixin):
             if project_id:
                 return self.main_session_for_bot(project_id, context=context)
             return self.create(context=context, project_id=project_id)
+        return self._load_or_create(session_id, context, project_id)
+
+    @_atomic
+    def _load_or_create(self, session_id: str, context: str | None, project_id: str | None) -> Session:
         d = self._loom.get_or_create(session_id, title="New session", context=context)
         # If context wasn't set but we have one now, propagate it.
         if d.get("context") is None and context is not None:
@@ -666,6 +700,7 @@ class SessionStore(PubSubMixin, QueryMixin):
             return {}
         return {r[0]: r[1] for r in rows}
 
+    @_atomic
     def replace_history(
         self,
         session_id: str,
@@ -742,30 +777,32 @@ class SessionStore(PubSubMixin, QueryMixin):
                 break
 
     def reset(self, session_id: str) -> None:
-        self._loom.reset(session_id)
+        with self._loom._db.atomic():
+            self._loom.reset(session_id)
         self._cancel_all_pending(session_id)
 
     def delete(self, session_id: str) -> None:
-        self._loom._db.execute(
-            "DELETE FROM messages WHERE session_id = ?", (session_id,)
-        )
-        self._loom.delete_session(session_id)
-        self._loom._db.execute(
-            "DELETE FROM message_feedback WHERE session_id = ?", (session_id,)
-        )
-        self._loom._db.execute(
-            "DELETE FROM hitl_events WHERE session_id = ?", (session_id,)
-        )
-        self._loom._db.execute(
-            "DELETE FROM hitl_pending WHERE session_id = ?", (session_id,)
-        )
-        self._loom._db.execute(
-            "DELETE FROM llm_errors WHERE session_id = ?", (session_id,)
-        )
-        self._loom._db.execute(
-            "DELETE FROM paused_turns WHERE session_id = ?", (session_id,)
-        )
-        self._loom._db.commit()
+        with self._loom._db.atomic():
+            self._loom._db.execute(
+                "DELETE FROM messages WHERE session_id = ?", (session_id,)
+            )
+            self._loom.delete_session(session_id)
+            self._loom._db.execute(
+                "DELETE FROM message_feedback WHERE session_id = ?", (session_id,)
+            )
+            self._loom._db.execute(
+                "DELETE FROM hitl_events WHERE session_id = ?", (session_id,)
+            )
+            self._loom._db.execute(
+                "DELETE FROM hitl_pending WHERE session_id = ?", (session_id,)
+            )
+            self._loom._db.execute(
+                "DELETE FROM llm_errors WHERE session_id = ?", (session_id,)
+            )
+            self._loom._db.execute(
+                "DELETE FROM paused_turns WHERE session_id = ?", (session_id,)
+            )
+            self._loom._db.commit()
         self._cancel_all_pending(session_id)
         # Context artifacts live on the filesystem, inside the (Syncthing-
         # replicated) vault, so deleting the rows alone left this session's
@@ -811,6 +848,7 @@ class SessionStore(PubSubMixin, QueryMixin):
 
     # ── feedback ─────────────────────────────────────────────────────────────
 
+    @_atomic
     def set_feedback(self, session_id: str, seq: int, value: str | None) -> None:
         """Set or clear thumbs feedback for a message in a session.
 
@@ -833,6 +871,7 @@ class SessionStore(PubSubMixin, QueryMixin):
         )
         self._loom._db.commit()
 
+    @_atomic
     def set_pinned(self, session_id: str, seq: int, pinned: bool) -> None:
         """Set or clear the pinned flag for a message in a session."""
         self._loom._db.execute(

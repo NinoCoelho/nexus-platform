@@ -323,9 +323,7 @@ class PubSubMixin:
     # ── HITL history + push subs read/write helpers (used by routes) ─────────
 
     def _hitl_db(self):
-        # Single connection, owned by loom. SQLite isn't thread-safe across
-        # connections without WAL + check_same_thread=False — keep all
-        # access on the asyncio loop thread.
+        # The store's single connection; `LockedConnection` serialises the threads.
         return self._loom._db  # type: ignore[attr-defined]
 
     def list_hitl_events(self, *, limit: int = 50) -> list[dict[str, Any]]:
