@@ -479,8 +479,12 @@ export async function putStrategy(
 // configured key). Linked models inherit its values; deleting a
 // provider referenced by models returns 409 provider_in_use.
 
+/** "claude_code" = the Claude Code CLI on the gateway host, on its owner's sign-in. */
+export type ProviderKind = "openai_compat" | "claude_code";
+
 export type ProviderRow = {
   id: string;
+  kind: ProviderKind;
   name: string;
   base_url: string;
   api_key_env: string; // NOME da env var — o valor da chave nunca trafega
@@ -494,8 +498,8 @@ export type ProviderRow = {
 
 export type ProviderPayload = {
   name: string;
-  base_url: string;
-  api_key_env: string;
+  base_url?: string;
+  api_key_env?: string;
   local: boolean;
   enabled: boolean;
 };
@@ -503,11 +507,12 @@ export type ProviderPayload = {
 /** POST/PATCH provider body: `api_key` is optional: null/missing does not
  * change the existing key; "" removes it. The value only travels on write and
  * stays encrypted on the server. */
-export type ProviderWrite = ProviderPayload & { api_key?: string | null };
+export type ProviderWrite = ProviderPayload & { api_key?: string | null; kind?: ProviderKind };
 
 function normalizeProvider(row: Record<string, unknown>): ProviderRow {
   return {
     id: String(row.id ?? ""),
+    kind: row.kind === "claude_code" ? "claude_code" : "openai_compat",
     name: String(row.name ?? ""),
     base_url: String(row.base_url ?? ""),
     api_key_env: String(row.api_key_env ?? ""),
@@ -521,6 +526,19 @@ function normalizeProvider(row: Record<string, unknown>): ProviderRow {
 export async function listAdminProviders(): Promise<ProviderRow[]> {
   const rows = await api<Record<string, unknown>[]>("GET", "/admin/providers");
   return (Array.isArray(rows) ? rows : []).map(normalizeProvider);
+}
+
+/** Claude Code on the gateway host (no account data ever comes back). */
+export type ClaudeCodeStatus = {
+  installed: boolean;
+  version: string | null;
+  logged_in: boolean;
+  auth_method: string | null;
+  subscription: string | null;
+};
+
+export async function getClaudeCodeStatus(): Promise<ClaudeCodeStatus> {
+  return await api<ClaudeCodeStatus>("GET", "/admin/providers/claude-code/status");
 }
 
 export async function createProvider(payload: ProviderWrite): Promise<ProviderRow> {

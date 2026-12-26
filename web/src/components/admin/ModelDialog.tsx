@@ -397,7 +397,13 @@ export function ModelDialog({
   }
 
   function onProviderChange(id: string) {
-    setForm((prev) => ({ ...prev, provider_id: id }));
+    // Every Claude Code model takes images and an effort level; the listing cannot say so.
+    const claude = !editing && providers.find((p) => p.id === id)?.kind === "claude_code";
+    setForm((prev) => ({
+      ...prev,
+      provider_id: id,
+      ...(claude ? { vision: true, reasoning_levels: [...REASONING_LEVELS] } : {}),
+    }));
     // The previous list was from another provider — back to the initial state
     // (free input) and, if a valid provider remained selected, triggers its
     // fetch immediately.

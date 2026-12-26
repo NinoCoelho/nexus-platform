@@ -27,6 +27,7 @@ from .errors import ApiProblem, api_problem_handler
 
 from .auth import AuthService
 from .classifier import effective_classifier_cfg, get_runtime
+from .claude_code import CLAUDE_CODE_HOST, ClaudeCodeTransport
 from .config import PlatformConfig
 from .db import PlatformStore
 from .llm_proxy import router as llm_proxy_router
@@ -158,7 +159,10 @@ def create_app(config: PlatformConfig | None = None) -> FastAPI:
         return int(resp.status_code)
 
     m365_poller = M365Poller(enterprise, _deliver_m365)
-    upstream_client = httpx.AsyncClient(timeout=httpx.Timeout(600.0))
+    claude_code = ClaudeCodeTransport()  # the host's own CLI, behind a reserved host name
+    upstream_client = httpx.AsyncClient(
+        timeout=httpx.Timeout(600.0), mounts={f"all://{CLAUDE_CODE_HOST}": claude_code}
+    )
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
@@ -211,6 +215,7 @@ def create_app(config: PlatformConfig | None = None) -> FastAPI:
         terminal_sandbox=terminal_sandbox,
         enterprise=enterprise,
         upstream_client=upstream_client,
+        claude_code=claude_code,
         push_sender=NullPushSender(),  # APNs sending off by default
         ext_hub=ExtensionHub(),
     )

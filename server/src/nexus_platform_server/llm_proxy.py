@@ -93,6 +93,7 @@ from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse, Response, StreamingResponse
 
 from .capabilities import plan_flags
+from .claude_code import KIND as CLAUDE_CODE_KIND
 from .config import ModelEntry
 from .cost_estimator import (
     IMAGE_PART_TYPES,
@@ -226,6 +227,8 @@ def _entry_from_row(platform: Any, row: dict[str, Any]) -> ModelEntry | None:
     does not resolve (404 on the proxy), never goes out with incomplete config."""
     base_url = row["base_url"]
     api_key_env = row["api_key_env"]
+    personal = False
+    owner = ""
     provider_id = row.get("provider_id")
     if provider_id:
         provider = platform.store.get_provider(str(provider_id))
@@ -233,6 +236,10 @@ def _entry_from_row(platform: Any, row: dict[str, Any]) -> ModelEntry | None:
             return None
         base_url = provider["base_url"]
         api_key_env = provider["api_key_env"]
+        # Claude Code runs on one person's sign-in: never picked automatically nor used as a
+        # fallback, whatever the row says, and _route_request refuses everyone but the owner.
+        personal = provider.get("kind") == CLAUDE_CODE_KIND
+        owner = str(provider.get("owner_user_id") or "?") if personal else ""
     return ModelEntry(
         name=str(row["name"]),
         base_url=str(base_url or ""),
@@ -247,14 +254,21 @@ def _entry_from_row(platform: Any, row: dict[str, Any]) -> ModelEntry | None:
         reasoning_levels=tuple(load_levels(row.get("reasoning_levels"))),
         quality=load_quality(row.get("quality")),
         deployment=str(row.get("deployment") or ""),
-        routing_enabled=bool(row.get("routing_enabled", 1)),
-        allow_fallback=bool(row.get("allow_fallback", 1)),
+        routing_enabled=bool(row.get("routing_enabled", 1)) and not personal,
+        allow_fallback=bool(row.get("allow_fallback", 1)) and not personal,
         cached_input_price_per_mtok=(
             float(row["cached_input_price"])
             if row.get("cached_input_price") is not None
             else None
         ),
+        owner_user_id=owner,
     )
+
+
+def model_owned_by_other(platform: Any, row: dict[str, Any], user_id: str) -> bool:
+    """Does the catalog row belong to a personal provider of somebody else?"""
+    entry = _entry_from_row(platform, row) if row.get("provider_id") else None
+    return entry is not None and bool(entry.owner_user_id) and entry.owner_user_id != user_id
 
 
 def _toml_catalog(config: Any) -> list[dict[str, Any]]:
@@ -1350,6 +1364,9 @@ def _route_request(
     resolved = _resolve_for_turn(platform, plan, body.get("model"), messages, turn)
     if resolved.error is not None:
         return resolved.error
+    owner = resolved.entry.owner_user_id if resolved.entry else ""
+    if owner and owner != user_id:  # same answer as a name that does not exist
+        return _err(404, f"unknown model: {body.get('model')!r}", "unknown_model")
     # Chat session that originated the request (header set by the core
     # LLM client) — size-limited; missing ⇒ "" ⇒ usage without a session.
     session_id = (request.headers.get("x-nexus-session-id") or "").strip()[:128]

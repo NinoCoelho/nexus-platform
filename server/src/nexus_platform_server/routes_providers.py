@@ -31,6 +31,10 @@ with the resolved auth (stored key > env), short timeout, and returns the
 available ids — it is the input for the UI's "fetch models". Errors never echo
 the key.
 
+`kind = "claude_code"` (creation only, immutable) is the Claude Code CLI of the gateway
+host (claude_code/): no URL or key, never `local` (data goes to Anthropic) and usable
+only by the master who created it, whose sign-in it runs on.
+
 Delete with referencing models = 409 provider_in_use — unlink (or
 delete) the models first; nothing is deleted in cascade.
 """
@@ -38,7 +42,7 @@ delete) the models first; nothing is deleted in cascade.
 from __future__ import annotations
 
 import uuid
-from typing import Any
+from typing import Any, Literal
 
 import httpx
 from fastapi import APIRouter, Request
@@ -46,6 +50,8 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
 from .auth import Principal
+from .claude_code import CLAUDE_CODE_BASE_URL, is_reserved_url
+from .claude_code import KIND as CLAUDE_CODE_KIND
 from .db import PlatformStore
 from .errors import ApiProblem, edge_safe
 from .routes_models import _BASE_URL_PATTERN, _ENV_NAME_PATTERN
@@ -91,6 +97,7 @@ class ProviderPayload(BaseModel):
     api_key: str | None = Field(default=None, max_length=8000)  # plaintext → cifra
     local: bool = False
     enabled: bool = True
+    kind: Literal["openai_compat", "claude_code"] = "openai_compat"
 
 
 class ProviderPatch(BaseModel):
@@ -126,6 +133,12 @@ def _norm_base_url(base_url: str | None) -> str | None:
     return base_url.rstrip("/") if base_url else base_url
 
 
+def _reject_reserved_url(base_url: str | None) -> None:
+    """The internal host is only reachable through kind=claude_code, which has an owner."""
+    if is_reserved_url(base_url):
+        raise ApiProblem(422, "this base_url is reserved", code="provider_url_reserved")
+
+
 def _apply_api_key(request: Request, provider_id: str, api_key: str | None) -> None:
     """Encrypts and stores the new key; explicit "" REMOVES the stored one
     (v2.1 semantics: null/absent = unchanged — already handled in exclude_none)."""
@@ -146,13 +159,33 @@ def list_providers(request: Request) -> list[dict[str, Any]]:
     return [_provider_view(row) for row in _store(request).list_providers()]
 
 
+@admin_router.get("/providers/claude-code/status")
+async def claude_code_status(request: Request) -> dict[str, Any]:
+    """Is the CLI installed and signed in on the gateway host? No account data."""
+    _master(request)
+    return await request.app.state.platform.claude_code.executor.status()
+
+
 @admin_router.post("/providers")
 def create_provider(payload: ProviderPayload, request: Request) -> dict[str, Any]:
-    _master(request)
+    principal = _master(request)
+    _reject_reserved_url(payload.base_url)
     store = _store(request)
     if store.get_provider_by_name(payload.name) is not None:
         raise ApiProblem(409, "provider already exists", code="provider_exists")
     provider_id = uuid.uuid4().hex
+    if payload.kind == CLAUDE_CODE_KIND:
+        store.create_provider(
+            provider_id=provider_id,
+            name=payload.name,
+            base_url=CLAUDE_CODE_BASE_URL,
+            api_key_env=None,
+            local=False,
+            enabled=payload.enabled,
+            kind=CLAUDE_CODE_KIND,
+            owner_user_id=principal.user_id,
+        )
+        return _provider_view(store.get_provider(provider_id))  # type: ignore[arg-type]
     # Encrypt BEFORE and store in a single INSERT — a provider "without the key
     # the admin sent" never exists between two writes. "" on creation = no key.
     enc = _encrypt_key(request, payload.api_key) if payload.api_key else None
@@ -173,10 +206,15 @@ def patch_provider(
     provider_id: str, payload: ProviderPatch, request: Request
 ) -> dict[str, Any]:
     _master(request)
+    _reject_reserved_url(payload.base_url)
     store = _store(request)
-    if store.get_provider(provider_id) is None:
+    current = store.get_provider(provider_id)
+    if current is None:
         raise ApiProblem(404, f"no such provider: {provider_id}", code="provider_not_found", params={"id": provider_id})
     patch = payload.model_dump(exclude_none=True)
+    personal = current.get("kind") == CLAUDE_CODE_KIND
+    if personal:  # only the name and the on/off switch mean anything here
+        patch = {k: v for k, v in patch.items() if k in ("name", "enabled")}
     new_name = patch.get("name")
     if new_name is not None:
         existing = store.get_provider_by_name(new_name)
@@ -186,7 +224,8 @@ def patch_provider(
     if "base_url" in patch:
         patch["base_url"] = _norm_base_url(patch["base_url"])
     store.update_provider(provider_id, **patch)
-    _apply_api_key(request, provider_id, payload.api_key)
+    if not personal:
+        _apply_api_key(request, provider_id, payload.api_key)
     # re-reads AFTER the key: the same PATCH may have changed a field and removed the key
     return _provider_view(store.get_provider(provider_id))  # type: ignore[arg-type]
 

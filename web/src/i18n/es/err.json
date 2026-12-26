@@ -135,5 +135,6 @@
   "err.restore_not_checked": "Compruebe la copia antes de restaurar.",
   "err.confirm_mismatch": "El nombre de la instalación no coincide.",
   "err.invalid_upload": "Archivo de copia o de metadatos no válido.",
-  "err.invalid_id": "Nombre de destino no válido."
+  "err.invalid_id": "Nombre de destino no válido.",
+  "err.provider_url_reserved": "Esta base URL está reservada para el tipo de proveedor Claude Code."
 }

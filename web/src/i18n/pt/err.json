@@ -135,5 +135,6 @@
   "err.restore_not_checked": "Confira o backup antes de restaurar.",
   "err.confirm_mismatch": "O nome da instalação não confere.",
   "err.invalid_upload": "Arquivo de backup ou de metadados inválido.",
-  "err.invalid_id": "Nome de destino inválido."
+  "err.invalid_id": "Nome de destino inválido.",
+  "err.provider_url_reserved": "Esta base URL é reservada para o tipo de provedor Claude Code."
 }

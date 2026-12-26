@@ -135,5 +135,6 @@
   "err.restore_not_checked": "Check the backup before restoring.",
   "err.confirm_mismatch": "The installation name does not match.",
   "err.invalid_upload": "Invalid backup or metadata file.",
-  "err.invalid_id": "Invalid destination name."
+  "err.invalid_id": "Invalid destination name.",
+  "err.provider_url_reserved": "This base URL is reserved for the Claude Code provider type."
 }

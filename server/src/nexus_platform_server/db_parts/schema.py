@@ -339,6 +339,9 @@ def apply_schema(store: StoreBase) -> None:
     self._ensure_column("devices", "read_only", "INTEGER NOT NULL DEFAULT 0")
     self._ensure_column("devices", "unattended", "INTEGER NOT NULL DEFAULT 0")
     self._ensure_column("models", "provider_id", "TEXT")  # fase 5
+    # 'claude_code' = the host's Claude Code CLI, serving only owner_user_id (whose sign-in it is)
+    self._ensure_column("providers", "kind", "TEXT NOT NULL DEFAULT 'openai_compat'")
+    self._ensure_column("providers", "owner_user_id", "TEXT")
     # Model capabilities: context window (NULL = unknown)
     # and vision — spawn passes it to the core, the proxy filters images.
     self._ensure_column("models", "context_window", "INTEGER")

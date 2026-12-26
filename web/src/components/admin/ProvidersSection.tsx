@@ -153,12 +153,12 @@ export default function ProvidersSection() {
                 <td>
                   <strong>{p.name}</strong>
                 </td>
-                <td className="muted">{p.base_url}</td>
+                <td className="muted">{p.kind === "claude_code" ? t("admin.claudeCode.where") : p.base_url}</td>
                 <td>
                   {p.local ? <Badge tone="accent">{t("admin.providers.badge.local")}</Badge> : <span className="muted">—</span>}
                 </td>
                 <td>
-                  {p.has_key ? <Badge tone="success">{t("admin.providers.badge.keySet")}</Badge> : <span className="muted">{t("admin.providers.badge.noKey")}</span>}
+                  {p.kind === "claude_code" ? <span className="muted">—</span> : p.has_key ? <Badge tone="success">{t("admin.providers.badge.keySet")}</Badge> : <span className="muted">{t("admin.providers.badge.noKey")}</span>}
                 </td>
                 <td>
                   {p.enabled ? (
