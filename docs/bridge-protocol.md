@@ -235,3 +235,11 @@ All ignorable by older receivers (§3). Details in `docs/satellite.md`.
 - Satellite tools: `terminal`, `terminal_job`, `filesystem {action: read|write|list|stat, path, …}`, `agent_delegate`,
   `delegate_status`, `site_credentials`/`site_credential_fill`, `browser`. `page` belongs to the extension.
 - HTTP: `GET /relay/version` (public) and `GET /relay/whoami` (device Bearer; 401 ⇒ revoked) — §3, last item.
+- Notices (gateway→satellite), views of the user's unread inbox; a satellite that does not know them ignores them.
+  `notice { item, unread }`; `notice_sync { items, unread }` right after connecting, only when something is unread
+  (the satellite clears its list on `hello_ack`); `notice_read { ids, unread }`; `notice_resolved { ids, unread }`
+  (a question was answered or expired). `item` = `{ id, kind, title, body, ref, created_at }`; `kind` is
+  `bot_message`, `bot_failure`, `hitl`, `alarm` or a team kind; `ref` may carry `session_id`, `request_id`, `run_id`,
+  `form`, `choices`, `bot`, `expires_at` (never form fields). Title and body are untrusted text.
+  The satellite answers over HTTP with its device token: `POST /api/chat/{sid}/respond`,
+  `POST /api/workflows/runs/{id}/resume`, `POST /api/inbox/read`.

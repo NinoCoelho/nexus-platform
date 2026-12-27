@@ -397,12 +397,27 @@ Each user connects one or more Google accounts (consumer `@gmail.com` or Google 
 
 Keywords: gmail, gcalendar, gdrive, gsheets, gtasks, gpeople, gchat, Google Tasks, Google Tarefas, Google Chat, contatos do Google, diretório da empresa, workspace_required, trigger google, gatilho Gmail, iniciar workflow quando chegar e-mail no Gmail, gatilho Google Drive, account_required, scope_not_granted, api_not_enabled, enviar e-mail pelo Gmail, marcadores, lixeira do Gmail, criar evento, link do Meet, compartilhar arquivo do Drive, Google, Gmail, Google Calendar, Google Drive, Google Sheets, Google Workspace, can_google, several Google accounts, default account, connect Google, reconnect, not_connected, unverified app, testing mode, 7 days, conector Google, conectar conta Google, várias contas Google, conta padrão, reconectar, agenda do Google, planilhas do Google, app não verificado
 
+## notices: on-screen alerts, bot messages in the chat, unread, deliver_message
+
+Background work (kanban card, workflow, calendar heartbeat, dashboard schedule) tells the user about it in the bot's own chat.
+- `deliver_message(title, summary, body)`: posts a message in the bot's main chat (Master chat when there is no bot) and raises an unread notice. Only advertised and only works in UNATTENDED runs; in a normal chat just answer. Use it for a requested result, a report or something needing attention; stay silent on routine runs with nothing new. Max 3 per run. `notify_user` is different: a progress toast that leaves nothing unread.
+- Failures always notify, without the model: a card/schedule that still fails after its retries, or a failed workflow run (not test runs). Same failure is raised at most once every 6 h.
+- Questions and approvals (`ask_user`, workflow gates) and calendar alarms raise notices too; answering, cancelling or timing out closes them. Secret form fields are never sent.
+- The message waits while the chat has a turn running, then appears (it is queued on disk and survives a restart).
+- Unread works like e-mail: it stays until the chat is opened (web), or "mark all as read". Links are `<server>/#/chat/<session>`.
+- On screen: a connected satellite shows a card in the top-right corner (needs satellite 0.9.0 or newer). Messages leave the screen after 12 s but stay unread; questions, failures and alarms stay. Cards answer yes/no, choices (up to 6 short ones) and workflow gates; free text and forms only offer "Open chat". While an agent controls the computer, cards have no answer buttons.
+- Settings in the satellite (Settings > On-screen notices): master switch plus messages, questions and approvals, failures, alarms, team (assignments, comments, access requests), local command confirmations. A Mac shows all; Windows/Linux only the local confirmations. Turning a type off only hides its card: nothing is read or approved.
+- Server: `[workers] keep_alive_connected_satellites` (default true) keeps the worker of a user with a connected computer running, so schedules fire and notify. After a gateway restart a worker starts again on the user's next request or hook.
+- Not arriving? Check the satellite is connected and up to date, the switches, that the gateway was updated before the satellite, and the worker log for "notice not delivered to the gateway".
+
+Keywords: notice, notification, alert, unread, deliver_message, card on screen, satellite notices, bot message, failure alert, approval popup, aviso, notificação, alerta, não lido, mensagem do bot, cartão na tela, avisar quando terminar, não recebi aviso
+
 ## worker lifecycle: spawn, idle eviction, cap, keep alive, restart, orphans, health
 
 One worker process per user, spawned on demand by the gateway supervisor (`server/src/nexus_platform_server/supervisor.py`) as `python -m nexus_platform_worker` behind a Unix socket (`/tmp/nxp-sock-<hash>/<user_id>.sock`, short path because of AF_UNIX limits).
-- Config in `platform.toml` `[workers]`: `idle_secs` 1800, `cap` 16, `spawn_timeout_secs` 90, `sweep_secs` 30, `keep_alive_published_dashboards` true, `seed_skills`, `bridge_tools` (comma list).
+- Config in `platform.toml` `[workers]`: `idle_secs` 1800, `cap` 16, `spawn_timeout_secs` 90, `sweep_secs` 30, `keep_alive_published_dashboards` true, `keep_alive_connected_satellites` true, `seed_skills`, `bridge_tools` (comma list).
 - Spawn: builds env (ephemeral 32-byte instance token, plan capabilities, entitled credentials), syncs org skills, waits until the worker's `GET /health` answers (else terminates and raises).
-- Sweep every `sweep_secs`: evicts workers idle >= `idle_secs` with no active streams and no running turn (graceful drain); keeps workers whose owner has a published dashboard when keep_alive is true. If count > `cap`, evicts least-recently-used first (a dashboard owner only as last resort; busy workers are skipped).
+- Sweep every `sweep_secs`: evicts workers idle >= `idle_secs` with no active streams and no running turn (graceful drain); keeps workers whose owner has a published dashboard or a connected satellite when the matching keep_alive is true (never an offboarded user). If count > `cap`, evicts least-recently-used first (a dashboard owner only as last resort; busy workers are skipped).
 - Admin: `GET /admin/workers` (status incl. idle_secs), `POST /admin/workers/{user_id}/restart[?force=true]` returns `{status: restarted|not_running}`; 409 `worker_busy` if a turn is running unless `force=true`. It comes back on next use.
 - Orphans: on gateway boot `reap_orphans(ipc_dir)` SIGTERMs, then after 3 s SIGKILLs, every pid in `<home>/ipc/*.pid` and deletes sockets; periodic sweep removes stray pid files. Orphans are never adopted (their token died with the old gateway).
 - Credentials fingerprint: see credentials section; changes sync without respawn.
@@ -1239,6 +1254,7 @@ Keywords: slash commands, /compact, /clear, /title, /usage, /help, composer, mes
 - Coordinator: `session_dispatch`/`bot_config` create/update/delete refuse with `needs_confirmation` unless the target is in `[coordinator].auto_approve`; confirm via `ask_user`, retry with `confirmed=true`.
 - Satellite-local confirmations (`docs/satellite.md` section 3): mutable calls ask on the device. Parked/queued mutable ops (offline, or parked >120 s) ALWAYS confirm. Strict layer `confirm_live_mutable` is ON by default (even live mutable calls ask on the Mac; "always in this folder" waives only that layer). The window shows the literal command; no answer in 24 h = refusal; refusal never falls back to the server. Chat approval + device approval is a deliberate double confirmation. Desktop control: first call per session opens a local confirmation held 15 min (`SESSION_SECS`), independent of YOLO. Unattended/autonomous satellite profiles are set only on the machine.
 - Web Push (VAPID) / APNs deliver approval prompts when the tab is closed (Settings > Notifications).
+- A connected satellite also shows questions and approvals as cards on screen (see the notices section).
 
 Keywords: HITL, ask_user, YOLO, yolo_mode, yolo_scheduled, can_yolo_session, can_yolo_jobs, confirm, parked, needs_confirmation, satellite confirmation, aprovação, confirmação, modo automático, aprovação local
 
