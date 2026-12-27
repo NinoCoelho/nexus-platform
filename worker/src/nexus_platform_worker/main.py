@@ -73,9 +73,10 @@ def main() -> int:
     instance_token = token
 
     if gateway_url:
-        from nexus_platform_worker.shared_tools import install_assignment_hook
+        from nexus_platform_worker.shared_tools import install_assignment_hook, install_notice_sender
 
         install_assignment_hook(gateway_url, instance_token)
+        install_notice_sender(gateway_url, instance_token)
 
     def _without_local_tools(*args, **kwargs):
         registry = _orig(*args, **kwargs)

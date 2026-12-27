@@ -194,6 +194,9 @@ class PlatformConfig:
     # [workers] keep_alive_published_dashboards — spares from inactivity eviction the worker
     # whose owner has a published dashboard (it is the one that rebuilds the TVs' snapshot).
     keep_alive_published_dashboards: bool = True
+    # [workers] keep_alive_connected_satellites — a user with a connected computer expects
+    # their schedules to run and notify, and those live in the worker.
+    keep_alive_connected_satellites: bool = True
     # [routing] — per-request attempt cap in the LLM proxy (escalation
     # ladder, NAIE 3.2): primary + retry + fallback + escalation.
     max_total_attempts: int = 4
@@ -285,6 +288,9 @@ class PlatformConfig:
             seed_skills=workers_cfg.get("seed_skills") or None,
             keep_alive_published_dashboards=bool(
                 workers_cfg.get("keep_alive_published_dashboards", True)
+            ),
+            keep_alive_connected_satellites=bool(
+                workers_cfg.get("keep_alive_connected_satellites", True)
             ),
             bridge_tools=[
                 t.strip() for t in str(workers_cfg.get("bridge_tools", "")).split(",") if t.strip()

@@ -104,3 +104,20 @@ def install_assignment_hook(gateway_url: str, instance_token: str) -> None:
         return data
 
     assignments.set_hook(_hook)
+
+
+def install_notice_sender(gateway_url: str, instance_token: str) -> None:
+    """Lets core's outbox hand its on-screen notices to the gateway."""
+    from platform_core.server.services import bot_messages
+
+    async def _send(op: str, payload: dict[str, Any]) -> bool:
+        path = "/internal/notices/resolve" if op == "resolve" else "/internal/notices"
+        async with httpx.AsyncClient(timeout=10.0) as client:
+            resp = await client.post(
+                f"{gateway_url}{path}", json=payload,
+                headers={"Authorization": f"Bearer {instance_token}"},
+            )
+        # A refused notice will be refused again: only transient failures are retried.
+        return resp.status_code == 200 or resp.status_code in (400, 404, 413, 422)
+
+    bot_messages.set_sender(_send)

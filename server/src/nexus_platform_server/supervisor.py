@@ -431,6 +431,9 @@ class WorkerSupervisor:
                     keep = self._published_owners()
                 if user_id in keep:
                     continue  # the owner's worker rebuilds the TVs' snapshot
+            if (self._config.keep_alive_connected_satellites and self._satellite_status is not None
+                    and not self._is_offboarded(user_id) and self._satellite_status(user_id)):
+                continue  # schedules live in the worker and notify that computer
             if await busy_with_turn(handle):
                 continue
             await self._terminate(handle)

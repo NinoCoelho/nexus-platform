@@ -28,7 +28,7 @@ from typing import Any, ClassVar
 from fastapi import APIRouter, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import JSONResponse
 
-from . import desktop_approvals
+from . import desktop_approvals, notices
 from .capabilities import DESKTOP_TOOLS, flag_allowed, sanitize_bot
 from .routes_satellite_app import app_version_too_old, min_app_version
 from .security import PAIRED_CLIENT_KINDS, sha256_hex
@@ -672,6 +672,9 @@ class RelayHub:
         if ops:
             await self._send(ws, _frame("pending_dequeue", ops=ops))
         await self._send(ws, self._catalog_frame())
+        unread = notices.sync_payload(self.store, user_id) if user_id else None
+        if unread:  # the satellite clears its list on hello_ack, so silence means "nothing"
+            await self._send(ws, _frame("notice_sync", **unread))
 
     async def _on_device_info(self, device_id: str, frame: dict[str, Any], ws: WebSocket) -> None:
         # Folders or mode changed while connected. Not a second `hello`: that one hands out queued ops.

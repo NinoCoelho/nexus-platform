@@ -29,6 +29,7 @@ import asyncio
 import json
 import logging
 import time
+import uuid
 from collections.abc import Awaitable, Callable
 from typing import Any
 
@@ -145,7 +146,8 @@ class BotMessages:
         self._enqueue(
             "message", kind=kind, project_id=project_id or "", run_session=run_session,
             dedupe_key=dedupe_key, content=content,
-            payload={"kind": kind, "title": title, "body": summary},
+            payload={"kind": kind, "title": title, "body": summary,
+                     "dedupe_key": f"message:{uuid.uuid4().hex}"},
         )
         return {"ok": True}
 
@@ -280,7 +282,6 @@ class BotMessages:
                 if op == "message":
                     payload["ref"] = {"session_id": session_id, "run_session": r[6],
                                       "bot": self._bot_of(session_id)}
-                    payload["dedupe_key"] = f"message:{row_id}"
                 if now < r[10] or gateway_down:  # keep the order: nothing overtakes a failed send
                     waiting = gateway_down = True
                     continue
