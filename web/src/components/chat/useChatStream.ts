@@ -663,6 +663,20 @@ export function useChatStream(opts: {
 
   useEffect(() => () => { abortRef.current?.abort(); }, []);
 
+  /** A message landed outside a turn (a background run wrote to this chat). */
+  const refresh = useCallback(async () => {
+    const s = sidRef.current;
+    if (!s || busyRef.current) return;
+    const run = loadRef.current;
+    try {
+      const d = await api<{ messages?: HistoryRow[] }>("GET", `/api/sessions/${s}?${HISTORY_QS}`);
+      if (busyRef.current || run !== loadRef.current || sidRef.current !== s) return;
+      const { messages: history, dropped } = historyToThread(d.messages ?? []);
+      setMessages(history);
+      setMarks(dropped ? [{ at: 0, kind: "compacted", text: tr("chat.mark.compacted", { n: dropped }) }] : []);
+    } catch { /* keep what is on screen */ }
+  }, []);
+
   // ---- history actions ---------------------------------------------
   const reload = useCallback(() => load(botIdRef.current, sidRef.current ?? undefined), [load]);
 
@@ -753,6 +767,7 @@ export function useChatStream(opts: {
   }, [setSid]);
 
   return {
+    refresh,
     sid, messages, marks, ctx, compactedAt, busy, thinking, retrying, stopping, queued, runningMode, paused, clearing,
     error, quotaHit, notice, hitl,
     setError, flash, setMessages,

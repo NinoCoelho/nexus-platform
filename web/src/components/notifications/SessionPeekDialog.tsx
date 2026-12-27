@@ -66,10 +66,12 @@ function Transcript({ sessionId }: { sessionId: string }) {
  * conversation behind a "Show conversation" toggle, read-only.
  */
 export function SessionPeekDialog({
-  sessionId, requestId, onClose, onOpenChat,
+  sessionId, requestId, showConversation = false, onClose, onOpenChat,
 }: {
   sessionId: string;
   requestId?: string;
+  /** Opens with the transcript visible (a link to what a run did, not to a question). */
+  showConversation?: boolean;
   onClose: () => void;
   onOpenChat: (sessionId: string) => void;
 }) {
@@ -77,7 +79,7 @@ export function SessionPeekDialog({
   const [queue, setQueue] = useState<Pending[] | null>(null);
   const [title, setTitle] = useState("");
   const [hasBot, setHasBot] = useState(false);
-  const [showConv, setShowConv] = useState(false);
+  const [showConv, setShowConv] = useState(showConversation);
   const [busy, setBusy] = useState(false);
   const inflight = useRef(false);
 
@@ -165,7 +167,7 @@ export function SessionPeekDialog({
       onClose={onClose}
       actions={<Button variant="ghost" onClick={onClose}>{t("notifications.peek.close")}</Button>}
     >
-      {queue !== null && <p className="muted">{t("notifications.peek.noPending")}</p>}
+      {queue !== null && !showConversation && <p className="muted">{t("notifications.peek.noPending")}</p>}
       {convToggle}
     </Dialog>
   );

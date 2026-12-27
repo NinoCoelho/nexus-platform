@@ -46,6 +46,8 @@ import { OPEN_DASHBOARD_EVENT } from "./components/dashboards/PublishWidgetDialo
 import { featureAllowed, type EngineConfig } from "./components/settings/common";
 import Calendar from "./screens/Calendar";
 import { stashVaultLink, takeVaultLink } from "./vaultLink";
+import { stashChatLink, takeChatLink } from "./chatLink";
+import type { News } from "./components/collab/model";
 // Apps (panel, charts, tables) is heavy: only downloaded when the user opens the screen.
 const Apps = lazy(() => import("./screens/Apps"));
 const Dashboards = lazy(() => import("./screens/Dashboards"));
@@ -166,8 +168,27 @@ function Shell() {
   const [me, setMe] = useState<Me | null>(null);
   const [welcome, setWelcome] = useState(false);
   useEffect(() => { if (me) setWelcome(welcomePending()); }, [me]);
-  const openCollab = useCallback(() => setView("collab"), []);
-  const collab = useCollabNews(signedIn, me?.email ?? "", openCollab);
+  // Session chosen elsewhere (Sessions screen, notice, link) to open in Chat — consumed via
+  // openSessionId, with onConsumedOpenSession feedback (allows reopening the
+  // same session later; discarding on leaving the view is the safety net).
+  const [pendingChatSession, setPendingChatSession] = useState<string | null>(null);
+  const openSessionInChat = useCallback((sessionId: string) => {
+    setPendingChatSession(sessionId);
+    setView("chat");
+  }, []);
+  // Link that asks for the session popup (a pending question, a background run).
+  const [pendingPeek, setPendingPeek] = useState<{ sessionId: string; requestId?: string } | null>(null);
+  const openFromNotice = useCallback((sessionId?: string) => {
+    if (sessionId) openSessionInChat(sessionId);
+    else setView("collab");
+  }, [openSessionInChat]);
+  const collab = useCollabNews(signedIn, me?.email ?? "", openFromNotice);
+  const { markRead } = collab;
+  const openNews = useCallback((n: News) => {
+    if (n.sessionId) openSessionInChat(n.sessionId);
+    else if (n.notice && n.id) markRead(n.id);
+    else setView("collab");
+  }, [openSessionInChat, markRead]);
   // Account language (null = follow the browser) applies as soon as the profile arrives.
   useEffect(() => { if (me) applyAccountLanguage(me.language ?? null); }, [me]);
   const [acceptToken, setAcceptToken] = useState<string | null>(null);
@@ -229,10 +250,6 @@ function Shell() {
     const id = window.setTimeout(() => setUpdateState("idle"), 15000);
     return () => window.clearTimeout(id);
   }, [updateState]);
-  // Session chosen on the Sessions screen to open in Chat — consumed via
-  // openSessionId, with onConsumedOpenSession feedback (allows reopening the
-  // same session later; discarding on leaving the view is the safety net).
-  const [pendingChatSession, setPendingChatSession] = useState<string | null>(null);
   const [pendingVaultPath, setPendingVaultPath] = useState<string | null>(null);
   // kb:// citation opened from a chat reply (KbLink event).
   const [pendingKbUri, setPendingKbUri] = useState<string | null>(null);
@@ -244,11 +261,6 @@ function Shell() {
     window.addEventListener(OPEN_KB_EVENT, onOpenKb);
     return () => window.removeEventListener(OPEN_KB_EVENT, onOpenKb);
   }, []);
-  const openSessionInChat = useCallback((sessionId: string) => {
-    setPendingChatSession(sessionId);
-    setView("chat");
-  }, []);
-
   // The pending id is only valid until Chat mounts — on leaving the view, discard it so
   // future consumption (Chat.tsx, wave-2) does not reopen an old session.
   useEffect(() => {
@@ -288,14 +300,20 @@ function Shell() {
       stashVaultLink();
       const path = takeVaultLink();
       if (path) { setPendingVaultPath(path); setView("vault"); }
+      // Conversation link (#/chat/<session>), from a notice card or a chat message.
+      stashChatLink();
+      const link = takeChatLink();
+      if (link?.peek) setPendingPeek(link);
+      else if (link) openSessionInChat(link.sessionId);
     };
     open();
     window.addEventListener("hashchange", open);
     return () => window.removeEventListener("hashchange", open);
-  }, [signedIn]);
+  }, [signedIn, openSessionInChat]);
 
   useEffect(() => {
     stashVaultLink();
+    stashChatLink();
     const url = new URL(window.location.href);
     // Return from the "Sign in with Microsoft" login: one-time code → session.
     // (the JWT never travels in the URL; the code is erased from it before the exchange)
@@ -389,7 +407,8 @@ function Shell() {
     : { width: `${sidebarW}px` };
 
   return (
-    <NotificationsProvider openSession={openSessionInChat} news={collab.news} openNews={openCollab}>
+    <NotificationsProvider openSession={openSessionInChat} news={collab.news} openNews={openNews}
+      peekRequest={pendingPeek} onPeekConsumed={() => setPendingPeek(null)}>
     <div className={`layout ${collapsed ? "collapsed" : ""}`} style={{ gridTemplateColumns: `${sidebarStyle.width} 1fr` }}>
       <aside className={`sidebar ${collapsed ? "collapsed" : ""}`} style={{ width: sidebarStyle.width }}>
         <div className="brand">
@@ -483,6 +502,7 @@ function Shell() {
         {view === "chat" && (
           <Chat
             openSessionId={pendingChatSession}
+            unreadByBot={collab.botUnread}
             onConsumedOpenSession={() => setPendingChatSession(null)}
             onOpenInVault={(path) => { setPendingVaultPath(path); setView("vault"); }}
           />
