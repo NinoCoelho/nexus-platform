@@ -17,10 +17,10 @@ import { classifyMeetingError, elapsedLabel, meetingContext, type Artifact } fro
 import { classifyVoiceError } from "./voice.ts";
 import { keepScroll } from "./scroll.ts";
 import { cmdMatches, parseCommand, applyPick, botLabel, botMatches, fileInsert, pickTrigger, route, type Bot } from "./route.ts";
-import { call, on, mockMode, type Activity, type AppInfo, type Confirm, type AwayStatus, type DesktopPerms, type Identity, type LocalServer, type PolicyStatus, type ScriptsData, type Settings, type SttStatus, type Status } from "./api";
+import { call, on, mockMode, type Activity, type AppInfo, type Confirm, type AwayStatus, type DesktopPerms, type Identity, type LocalServer, type PolicyStatus, type ScriptsData, type Settings, type SttStatus, type Status, type Notice, type NoticeKind } from "./api";
 import { Channel } from "@tauri-apps/api/core";
 
-type View = "chat" | "status" | "confirm" | "activity" | "settings";
+type View = "chat" | "status" | "notices" | "confirm" | "activity" | "settings";
 
 const state = {
   view: "chat" as View,
@@ -37,6 +37,7 @@ const state = {
   status: null as Status | null,
   confirms: [] as Confirm[],
   activity: [] as Activity[],
+  notices: [] as Notice[],
   settings: null as Settings | null,
   policy: null as PolicyStatus | null,
   identity: null as Identity | null,
@@ -155,6 +156,17 @@ function confirmView(): string {
     </section>`).join("")}</div></main>`;
 }
 
+const NOTICE_KINDS: NoticeKind[] = ["enabled", "messages", "hitl", "failures", "alarms", "team", "confirms"];
+
+function noticesView(): string {
+  const head = `<h1>${esc(t("notices.title"))}</h1>`;
+  if (!state.notices.length) return `<main>${head}<div class="empty"><p>${esc(t("notices.empty"))}</p></div></main>`;
+  return `<main>${head}<p class="lede">${esc(t("notices.lede"))}</p>
+    <div class="actions" style="margin-top:10px"><button class="btn" data-act="notices-read-all">${esc(t("notices.readAll"))}</button></div>
+    <ul class="list" style="margin-top:12px">${state.notices.map((n) => `<li><span style="flex:1;min-width:0;overflow-wrap:anywhere"><strong>${esc(n.title)}</strong>${n.body ? `<p class="small muted">${esc(n.body.slice(0, 160))}</p>` : ""}</span>
+      <button class="link" data-act="notice-open" data-id="${n.id}">${esc(t("notices.open"))}</button></li>`).join("")}</ul></main>`;
+}
+
 function activityView(): string {
   if (!state.activity.length)
     return `<main><h1>${esc(t("activity.title"))}</h1><div class="empty"><p>${esc(t("activity.empty"))}</p></div></main>`;
@@ -183,6 +195,8 @@ function settingsView(st: Settings): string {
     <p class="hint" style="margin-bottom:8px">${esc(t(standalone() ? "local.dirsHelp" : "settings.dirsHelp"))}</p>
     ${dirs(st.allowed_dirs, "rm-dir", t("settings.dirsEmpty"))}
     <div class="actions" style="margin-top:14px"><button class="btn" data-act="add-dir">${esc(t("settings.addDir"))}</button></div>
+    <h2>${esc(t("settings.notices"))}</h2>
+    ${NOTICE_KINDS.map((k) => tog(`notice:${k}`, st.notices[k], t(`settings.notices.${k}` as Key), t(`settings.notices.${k}Hint` as Key))).join("")}
     <h2>${esc(t("settings.security"))}</h2>
     ${tog("confirm_live", st.confirm_live_mutable, t("settings.confirmLive"), t("settings.confirmLiveHint"))}
     ${tog("unattended", st.unattended, t("settings.unattended"), t("settings.unattendedHint"))}
@@ -330,14 +344,15 @@ function render(): void {
   const n = s.awaiting_confirmation;
   const dot = STATE_DOT[s.state];
   const wizard = !unpaired && !state.settings.onboarded;
-  const nav = unpaired || wizard ? "" : `<nav>${(["chat", "status", "confirm", "activity", "settings"] as View[])
-    .map((v) => `<button data-view="${v}" ${state.view === v ? 'aria-current="page"' : ""}>${esc(t(`nav.${v}` as Key))}${v === "confirm" && n > 0 ? `<span class="badge">${n}</span>` : ""}</button>`).join("")}</nav>`;
+  const nav = unpaired || wizard ? "" : `<nav>${(["chat", "status", "notices", "confirm", "activity", "settings"] as View[])
+    .map((v) => `<button data-view="${v}" ${state.view === v ? 'aria-current="page"' : ""}>${esc(t(`nav.${v}` as Key))}${v === "confirm" && n > 0 ? `<span class="badge">${n}</span>` : ""}${v === "notices" && s.notices_unread > 0 ? `<span class="badge">${s.notices_unread}</span>` : ""}</button>`).join("")}</nav>`;
   let body = "";
   if (unpaired) body = standalone() ? localServerView() : pairView();
   else if (wizard) body = wizardView(state.settings);
   else if (state.view === "chat") body = chatView();
   else if (state.view === "confirm") body = confirmView();
   else if (state.view === "activity") body = activityView();
+  else if (state.view === "notices") body = noticesView();
   else if (state.view === "settings") body = settingsView(state.settings);
   else body = statusView(s);
   // avoids re-animating the entrance on every event: only animates when the screen changes
@@ -988,6 +1003,8 @@ async function act(name: string, el: HTMLElement): Promise<void> {
     case "away-stop": state.away = await call<AwayStatus>("away_stop"); state.awayError = ""; await refresh(); return;
     case "perm": await call("desktop_permission_action", { kind: el.dataset.kind }).catch((e) => { alert(String(e)); }); await refresh(); return;
     case "policy-dir": await call("open_data_dir"); return;
+    case "notice-open": await call("notice_open", { id: Number(el.dataset.id) }).catch((e) => { alert(String(e)); }); return;
+    case "notices-read-all": await call("notice_read_all").catch((e) => { alert(String(e)); }); return;
     case "script-view": {
       const { path = "", sha = "" } = el.dataset;
       state.preview[`${path}|${sha}`] = await call<string>("script_preview", { path, sha256: sha }).catch((e) => String(e));
@@ -1038,7 +1055,9 @@ app.addEventListener("click", (ev) => {
       autostart: "set_autostart", unattended: "set_unattended", read_only: "set_read_only", local_stt: "stt_enable",
     };
     // autostart/unattended may be refused (no allowed folder…): warns and the refresh reverts the button
-    const p = call(cmd[t.dataset.toggle] ?? "set_confirm_live", { enabled: on }).catch((e) => { alert(String(e)); });
+    const kind = t.dataset.toggle.startsWith("notice:") ? t.dataset.toggle.slice("notice:".length) : "";
+    const p = (kind ? call("set_notice", { kind, enabled: on }) : call(cmd[t.dataset.toggle] ?? "set_confirm_live", { enabled: on }))
+      .catch((e) => { alert(String(e)); });
     void p.then(refresh);
   }
 });
@@ -1113,6 +1132,7 @@ on<string>("dock-action", (a) => {
   if (a === "mute") { if (meetingOn()) state.meeting?.toggleMute(); else state.voice?.toggleMute(); }
   else if (a === "stop") void (meetingOn() ? state.meeting?.stop() : voiceOn() ? state.voice?.stop() : state.chat.busy ? stopChat() : undefined);
 });
+on<null>("notices", () => void call<Notice[]>("notice_list").then((l) => { state.notices = l; if (state.view === "notices") render(); }));
 on<Activity>("activity", (a) => { state.activity = [a, ...state.activity].slice(0, 100); if (state.view === "activity") render(); });
 on<LocalServer>("local-server", (l) => { state.local = l; render(); });
 on<{ server: string }>("pair_link", (p) => { state.link = p.server; render(); });
@@ -1123,6 +1143,7 @@ void (async () => {
   if (standalone()) state.local = await call<LocalServer>("local_server_state");
   state.expanded = await call<boolean>("panel_is_expanded").catch(() => false);
   await refresh();
+  state.notices = await call<Notice[]>("notice_list").catch(() => []);
   loadBots();
   void refreshCtx();
   const v = q.get("view") as View | null;

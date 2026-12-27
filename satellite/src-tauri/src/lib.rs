@@ -50,6 +50,9 @@ pub mod receiver;
 pub mod sensors;
 pub mod i18n;
 pub mod logx;
+pub mod notices;
+#[cfg(feature = "gui")]
+pub mod notice_window;
 pub mod pairing;
 pub mod policy;
 pub mod protocol;

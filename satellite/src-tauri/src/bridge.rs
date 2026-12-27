@@ -312,6 +312,10 @@ fn spawn_ops(core: &Arc<Core>, ops: Vec<PendingOp>) {
     }
 }
 
+fn unread_of(body: &Value) -> u64 {
+    body.get("unread").and_then(Value::as_u64).unwrap_or(0)
+}
+
 fn on_frame(core: &Arc<Core>, tx: &mpsc::UnboundedSender<String>, inc: Incoming, st: &mut ProtoState) -> Option<End> {
     let b = &inc.body;
     match inc.kind.as_str() {
@@ -337,6 +341,8 @@ fn on_frame(core: &Arc<Core>, tx: &mpsc::UnboundedSender<String>, inc: Incoming,
                 return Some(End::UpdateRequired(trv(core.lang(), "conn.minVersion", &[("v", APP_VERSION), ("min", &m)])));
             }
             core.set_state(ConnState::Connected, None);
+            // The unread list follows (`notice_sync`) when there is one.
+            core.with_notices(|board, _| board.reset());
             // Results that did not arrive before the drop: redeliver (never re-execute, §6.2).
             let pending = core.calls.lock().map(|c| c.undelivered()).unwrap_or_default();
             for (id, frame) in pending {
@@ -423,6 +429,27 @@ fn on_frame(core: &Arc<Core>, tx: &mpsc::UnboundedSender<String>, inc: Incoming,
             core.sync_away(false);
         }
         "hook_ack" => crate::hooks::on_ack(core, b),
+        "notice" => {
+            if let Some(item) = b.get("item").and_then(|v| serde_json::from_value(v.clone()).ok()) {
+                core.with_notices(|board, prefs| board.add(item, unread_of(b), prefs, Instant::now()));
+            }
+        }
+        "notice_sync" => {
+            let items = b
+                .get("items")
+                .and_then(Value::as_array)
+                .map(|a| a.iter().filter_map(|v| serde_json::from_value(v.clone()).ok()).collect())
+                .unwrap_or_default();
+            core.with_notices(|board, prefs| board.sync(items, unread_of(b), prefs, Instant::now()));
+        }
+        "notice_read" | "notice_resolved" => {
+            let ids: Vec<i64> = b
+                .get("ids")
+                .and_then(Value::as_array)
+                .map(|a| a.iter().filter_map(Value::as_i64).collect())
+                .unwrap_or_default();
+            core.with_notices(|board, _| board.remove(&ids, unread_of(b)));
+        }
         other => crate::warn!("unknown frame ignored: type={other:?} protocol_version={:?}", b.get("protocol_version")),
     }
     None
@@ -449,6 +476,39 @@ mod tests {
             let j = with_jitter(Duration::from_secs(8)).as_secs_f64();
             assert!((6.0..=10.0).contains(&j), "{j}");
         }
+    }
+
+    #[test]
+    fn notice_frames_from_the_gateway_update_the_board() {
+        let dir = std::env::temp_dir().join(format!("nexus-notices-{}", uuid::Uuid::new_v4().simple()));
+        let core = Core::new(dir.clone(), Default::default(), Box::new(crate::config::MemoryStore::default()), true);
+        core.update_settings(|s| s.notices.failures = true);
+        let (tx, _rx) = mpsc::unbounded_channel::<String>();
+        let (mut awaiting, mut fails, mut held) = (None, 0, vec![]);
+        let (mut catalog, mut acked, mut hello_at) = (false, false, Instant::now());
+        let mut feed = |frame: Value| {
+            let inc = protocol::parse_incoming(&frame.to_string()).expect("frame");
+            on_frame(&core, &tx, inc, &mut ProtoState {
+                awaiting: &mut awaiting, fails: &mut fails, held_ops: &mut held,
+                catalog_seen: &mut catalog, acked: &mut acked, hello_at: &mut hello_at,
+            });
+        };
+        // exactly what `notices.py` sends
+        let item = json!({"id": 4, "kind": "bot_failure", "title": "t", "body": "b",
+                          "ref": {"session_id": "s1"}, "created_at": "2026-12-27T10:00:00+00:00"});
+        let frame = |kind: &str, extra: Value| {
+            let mut f = json!({"type": kind, "protocol_version": 1, "msg_id": "m"});
+            f.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+            f
+        };
+        feed(frame("notice", json!({"item": item, "unread": 1})));
+        assert_eq!(core.status_view().notices_unread, 1);
+        assert_eq!(core.notices.lock().unwrap().get(4).unwrap().link("https://x.test"), "https://x.test/#/chat/s1");
+        feed(frame("notice_read", json!({"ids": [4], "unread": 0})));
+        assert!(core.notices.lock().unwrap().list().is_empty());
+        feed(frame("notice_sync", json!({"items": [item], "unread": 9})));
+        assert_eq!((core.status_view().notices_unread, core.notices.lock().unwrap().list().len()), (9, 1));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

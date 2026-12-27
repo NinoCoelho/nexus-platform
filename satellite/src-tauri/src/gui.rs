@@ -139,6 +139,13 @@ fn refresh_tray(app: &AppHandle, tray: &TrayIcon, s: &StatusView, lang: Lang) {
         n => trv(lang, "tray.tooltipPending", &[("n", &n.to_string())]),
     };
     let _ = tray.set_tooltip(Some(tip));
+    // macOS shows the unread count next to the icon.
+    #[cfg(target_os = "macos")]
+    {
+        let n = s.notices_unread;
+        let show = n > 0 && app.state::<Arc<Core>>().settings().notices.enabled;
+        let _ = tray.set_title(Some(if show { n.to_string() } else { String::new() }));
+    }
 }
 
 // --- window ---------------------------------------------------------------------
@@ -722,6 +729,14 @@ pub fn run() {
             approve_script,
             revoke_script,
             dismiss_script,
+            crate::notice_window::notice_screen,
+            crate::notice_window::notice_list,
+            crate::notice_window::notice_open,
+            crate::notice_window::notice_dismiss,
+            crate::notice_window::notice_answer,
+            crate::notice_window::notice_read_all,
+            crate::notice_window::notice_resize,
+            crate::notice_window::set_notice,
             #[cfg(feature = "standalone")]
             crate::local_gateway::local_server_state,
             #[cfg(feature = "standalone")]
@@ -827,11 +842,17 @@ pub fn run() {
                             let _ = h3.emit("confirms", list);
                         }
                         Ok(UiEvent::ConfirmRequested(v)) => {
-                            notify_confirm(&h3, &v, c3.lang());
-                            raise_for_confirm(&h3, true);
+                            if c3.settings().notices.shows_confirms() {
+                                notify_confirm(&h3, &v, c3.lang());
+                                raise_for_confirm(&h3, true);
+                            }
                         }
                         Ok(UiEvent::Activity(a)) => {
                             let _ = h3.emit("activity", &a);
+                        }
+                        Ok(UiEvent::Notices) => {
+                            let _ = h3.emit("notices", ());
+                            crate::notice_window::sync(&h3, &c3);
                         }
                         Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
                         Err(_) => break,
@@ -854,6 +875,7 @@ pub fn run() {
                 }
             }
             crate::hud::watch(handle.clone());
+            crate::notice_window::watch(handle.clone(), core.clone());
             crate::cursor::install(&handle);
             {
                 // desktop keyboard needs the main thread (see tools/desktop.rs)
