@@ -5,6 +5,7 @@
 
 /** Restore wizard, used by Admin > Backup and by the first-account screen (`setup`).
  * The recovery kit only ever lives in this component's state. */
+import { isStandalone } from "../../edition";
 import { useEffect, useRef, useState } from "react";
 import { api, setToken } from "../../api";
 import { errorMessage, fmtBytes, fmtDateTime, useT } from "../../i18n";
@@ -161,7 +162,7 @@ export function RestoreWizard({ setup = false, destinations = [], initial, onClo
     source === "upload" ? Boolean(files.archive && files.meta)
       : source === "configured" ? Boolean(destination)
         : destReady(form, true);
-  const canApply = Boolean(result) && name === result?.backup.instance.name && (setup || Boolean(password));
+  const canApply = Boolean(result) && name === result?.backup.instance.name && (setup || isStandalone() || Boolean(password));
   const differences = result
     ? ([
         [t("backup.restore.folder"), result.differences.home],
@@ -296,7 +297,7 @@ export function RestoreWizard({ setup = false, destinations = [], initial, onClo
             <Field label={t("backup.restore.typeName", { name: result.backup.instance.name })}>
               <input className="input" autoComplete="off" value={name} onChange={(e) => setName(e.target.value)} />
             </Field>
-            {!setup && (
+            {!setup && !isStandalone() && (
               <Field label={t("backup.yourPassword")}>
                 <input className="input" type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} />
               </Field>

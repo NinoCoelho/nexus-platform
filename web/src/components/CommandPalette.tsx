@@ -3,6 +3,7 @@
 // See LICENSE for details.
 // Commercial use requires a separate license.
 
+import { isStandalone } from "../edition";
 import "../styles/palette.css";
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -59,7 +60,7 @@ export function CommandPalette({
       nav("suggestions", t("shell.nav.suggestions"), <Lightbulb size={15} />, t("shell.palette.kw.suggestions")),
     ];
     if (role === "master") {
-      list.push(nav("admin", t("shell.nav.admin"), <ShieldCheck size={15} />, t("shell.palette.kw.admin")));
+      list.push(nav("admin", t(isStandalone() ? "shell.nav.system" : "shell.nav.admin"), <ShieldCheck size={15} />, t("shell.palette.kw.admin")));
     }
     list.push({
       id: "theme",

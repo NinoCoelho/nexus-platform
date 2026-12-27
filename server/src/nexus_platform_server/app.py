@@ -30,6 +30,7 @@ from .classifier import effective_classifier_cfg, get_runtime
 from .config import PlatformConfig
 from .db import PlatformStore
 from .llm_proxy import router as llm_proxy_router
+from .local_models import LocalModels
 from .proxy import router as api_proxy_router
 from .quota import QuotaEngine
 from .relay import RelayHub, router as relay_router
@@ -89,6 +90,7 @@ from .routes_offboarding import admin_router as offboarding_admin_router
 from .routes_offboarding import user_router as handover_router
 from .routes_meeting import router as meeting_router
 from .routes_voice import router as voice_router
+from .standalone import StandaloneGuard, background, ensure_local_user
 from .supervisor import OffboardedUserError, WorkerSupervisor
 
 
@@ -180,10 +182,15 @@ def create_app(config: PlatformConfig | None = None) -> FastAPI:
 
             sweep_task = asyncio.create_task(_terminal_sweep())
         poll_task = asyncio.create_task(m365_poller.run_forever())
+        local_task = (
+            asyncio.create_task(background(_app.state.platform)) if config.standalone else None
+        )
         try:
             yield
         finally:
             poll_task.cancel()
+            if local_task is not None:
+                local_task.cancel()
             if sweep_task is not None:
                 sweep_task.cancel()
             if terminal_sandbox is not None:
@@ -191,6 +198,8 @@ def create_app(config: PlatformConfig | None = None) -> FastAPI:
                     await terminal_sandbox.shutdown()
             await enterprise.stop()
             await supervisor.shutdown()
+            if _app.state.platform.local_models is not None:
+                await _app.state.platform.local_models.shutdown()
             await upstream_client.aclose()
 
     app = FastAPI(
@@ -213,7 +222,11 @@ def create_app(config: PlatformConfig | None = None) -> FastAPI:
         upstream_client=upstream_client,
         push_sender=NullPushSender(),  # APNs sending off by default
         ext_hub=ExtensionHub(),
+        local_secret=None,  # standalone app only (standalone.main)
+        local_models=LocalModels(config.data_dir, store) if config.standalone else None,
     )
+    if config.standalone:
+        ensure_local_user(app.state.platform)
     app.state.backup_jobs = Jobs()
     app.state.restarting = False
     app.state.home_lock = home_lock
@@ -230,6 +243,13 @@ def create_app(config: PlatformConfig | None = None) -> FastAPI:
             "workers": len(supervisor.status()),
         }
 
+    if config.standalone:
+        from .routes_local import router as local_router
+        from .routes_local_models import router as local_models_router
+
+        app.add_middleware(StandaloneGuard)
+        app.include_router(local_router)  # /auth/local/* — the Mac app opens its own session
+        app.include_router(local_models_router)
     app.include_router(auth_router)
     app.include_router(admin_router)
     app.include_router(backup_admin_router)  # /admin/backup/*

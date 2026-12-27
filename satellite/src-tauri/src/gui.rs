@@ -212,6 +212,7 @@ struct AppInfo {
     data_dir: String,
     logs_dir: String,
     platform: &'static str,
+    standalone: bool,
 }
 
 #[tauri::command]
@@ -221,6 +222,7 @@ fn app_info(core: Cx) -> AppInfo {
         data_dir: core.data_dir.to_string_lossy().into_owned(),
         logs_dir: logs_dir(&core.data_dir).to_string_lossy().into_owned(),
         platform: std::env::consts::OS,
+        standalone: crate::flavor::STANDALONE,
     }
 }
 
@@ -393,7 +395,13 @@ fn set_paused(core: Cx, paused: bool) {
 
 #[tauri::command]
 async fn add_allowed_dir(app: AppHandle, core: Cx<'_>) -> Result<Option<String>, String> {
-    let picked = app.dialog().file().set_title(tr(core.lang(), "dialog.pickFolder")).blocking_pick_folder();
+    let Some(_open) = crate::panel::hold_for_dialog() else { return Ok(None) };
+    let mut dialog = app.dialog().file().set_title(tr(core.lang(), "dialog.pickFolder"));
+    // Without a parent the dialog attaches to whichever window comes first, possibly a hidden one.
+    if let Some(w) = app.get_webview_window(crate::panel::LABEL) {
+        dialog = dialog.set_parent(&w);
+    }
+    let picked = dialog.blocking_pick_folder();
     let Some(p) = picked else { return Ok(None) };
     let path = p.into_path().map_err(|e| e.to_string())?;
     let canon = std::fs::canonicalize(&path).map_err(|e| e.to_string())?;
@@ -714,6 +722,10 @@ pub fn run() {
             approve_script,
             revoke_script,
             dismiss_script,
+            #[cfg(feature = "standalone")]
+            crate::local_gateway::local_server_state,
+            #[cfg(feature = "standalone")]
+            crate::nexus_window::open_nexus_window,
         ])
         .on_window_event(|window, event| {
             if window.label() == crate::panel::LABEL {
@@ -727,6 +739,10 @@ pub fn run() {
                 }
                 return;
             }
+            #[cfg(feature = "standalone")]
+            if window.label() == crate::nexus_window::LABEL && matches!(event, WindowEvent::Destroyed) {
+                crate::nexus_window::on_destroyed(window.app_handle());
+            }
             // Closing the window does NOT quit the app: it stays in the tray.
             let _ = event; // other windows (HUD, cursor ghosts, overlays) really close
         })
@@ -738,7 +754,7 @@ pub fn run() {
             let status = core.status_view();
             let mut tray_builder = TrayIconBuilder::with_id("nexus")
                 .icon_templated(tray_image(tray_kind(&status)))
-                .tooltip("Nexus Satélite")
+                .tooltip(crate::flavor::APP_NAME)
                 .on_tray_icon_event(|tray, ev| {
                     use tauri::tray::{MouseButton, MouseButtonState, TrayIconEvent};
                     if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, rect, .. } = ev {
@@ -847,6 +863,11 @@ pub fn run() {
                 });
             }
 
+            #[cfg(feature = "standalone")]
+            {
+                app.manage(Arc::new(crate::local_gateway::Gateway::default()));
+                tauri::async_runtime::spawn(crate::local_gateway::run(handle.clone(), core.clone()));
+            }
             tauri::async_runtime::spawn(crate::bridge::run(core.clone()));
             tauri::async_runtime::spawn(crate::receiver::serve(core.clone()));
             tauri::async_runtime::spawn(crate::sensors::run(core.clone()));
@@ -865,6 +886,12 @@ pub fn run() {
     app.run(|app, event| match event {
         // Without visible windows the app keeps running in the tray.
         RunEvent::ExitRequested { api, code, .. } if code.is_none() => api.prevent_exit(),
+        // Every way out goes through here: the server must not outlive the app.
+        #[cfg(feature = "standalone")]
+        RunEvent::Exit => {
+            let gw = app.state::<Arc<crate::local_gateway::Gateway>>().inner().clone();
+            tauri::async_runtime::block_on(gw.stop());
+        }
         #[cfg(target_os = "macos")]
         RunEvent::Reopen { .. } => show_window(app),
         _ => {

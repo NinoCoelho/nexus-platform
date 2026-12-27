@@ -47,3 +47,17 @@ def test_concurrent_reads_and_writes_never_lose_the_row(tmp_path):
     for t in threads:
         t.join()
     assert errors == [], errors[:3]
+
+
+def test_a_read_is_a_snapshot_and_the_cursor_still_behaves(tmp_path):
+    db = connect_locked(tmp_path / "t.db")
+    db.execute("CREATE TABLE t (v INTEGER)")
+    db.executemany("INSERT INTO t VALUES (?)", [(i,) for i in range(5)])
+    cur = db.execute("SELECT v FROM t ORDER BY v")
+    db.execute("DELETE FROM t")  # after the read: must not reach it
+    assert cur.fetchone() == (0,)
+    assert cur.fetchmany(2) == [(1,), (2,)]
+    assert list(cur) == [(3,), (4,)]
+    assert cur.fetchone() is None and cur.fetchall() == []
+    assert db.execute("INSERT INTO t VALUES (9) RETURNING v").fetchone() == (9,)
+    assert db.execute("UPDATE t SET v = 1").rowcount == 1

@@ -34,6 +34,59 @@ Operate: `scripts/nexus.sh start|stop|restart|status|logs [--port N --host H --h
 
 Keywords: architecture, overview, gateway, worker, satellite, ports, 18900, 18989, 18990, 9223, 18970, arquitetura, visao geral, portas, componentes, servidor
 
+## standalone Mac app (single user): what it is, limits, data folder, port 18930, errors
+
+Nexus for Mac ("standalone edition") runs the whole platform inside one app, for one user: the menu bar icon is the
+built-in satellite and its expand button opens the web interface in its own window. No server, login or pairing.
+Requires Apple Silicon and macOS 14 or newer.
+
+- Server: `python -m nexus_platform_server.standalone`, started and stopped by the app, only on `127.0.0.1:18930`.
+  Edition is set by the app with `NEXUS_PLATFORM_EDITION=standalone`; it cannot be changed in `platform.toml`.
+- Data: `~/.nexus-standalone` (same layout as a server home). Model cache: `~/Library/Caches/br.com.opex.nexus-platform.standalone`.
+  Settings and logs of the app: `~/Library/Application Support/br.com.opex.nexus-platform.standalone` (`logs/server.log`).
+- Not available: other users, groups, invites, sharing, company knowledge base, SSO, Microsoft 365, offboarding, iOS app,
+  Chrome extension, server terminal (Docker), publishing dashboards (`not_in_standalone`). Commands run through the
+  built-in satellite, directly on the Mac (no sandbox, no `/workspace`, no `workspace_transfer`), and ask for confirmation as usual.
+- Access: the whole Mac is allowed by default, including CLIs installed by the user. `path outside the allowed folders: X` =
+  the folder is not allowed: menu bar icon > Settings > Allowed folders > Add folder. macOS may also ask for Desktop,
+  Documents, Downloads, Full Disk Access. The vault is a normal folder, so files go in and out with `cp`.
+- Tools on: terminal, terminal_job, filesystem, browser, net_check, sys_check, desktop_observe/desktop_act (ask on their own,
+  need macOS permissions and a vision model), agent_delegate (when agents are configured).
+- Models: System > Models (provider + API key, a local model server, or a model downloaded by the app: next section).
+- Schedules, workflows and automatic backups only run while the app is open and the Mac is awake.
+- Restore accepts only backups with exactly one user (`restore_multi_user` otherwise).
+- Errors: `port_in_use` = another program uses port 18930; `not_single_user` = the data folder came from a multi-user
+  server; 403 `not_in_standalone` = feature of the server edition.
+- It can be installed next to the normal satellite: separate data, Keychain, permissions. macOS asks for Accessibility,
+  Screen Recording and Microphone again because it is another app. Both use Cmd+Shift+Space; the second one to open does not get it.
+
+Keywords: standalone, Mac app, single user, local, offline server, 18930, NEXUS_PLATFORM_EDITION, not_in_standalone, port_in_use, not_single_user, restore_multi_user, app para mac, usuário único, rodar localmente, sem servidor, versão local
+
+## local models on the Mac app (MLX): download, memory, use your own folder, errors
+
+Only in the standalone Mac app, macOS 15 or newer (the app itself runs on 14). System > Models > "Models on this Mac",
+also on the first run. No other tool is needed: the engine (MLX) comes inside the app.
+
+- The list is curated: each model shows download size, memory it needs, active parameters and licence. Models that do
+  not fit this Mac cannot be downloaded. A new model on the list needs a new version of the app.
+- Download, pause and continue; every file is checked (SHA-256). The first model becomes the default when there is no
+  other; otherwise press **Use**. Files: `~/.nexus-standalone/models/mlx` (not part of backups: download again after a restore).
+- "Use a model that is already on this Mac": pick the folder of a quantized MLX model (Qwen3.5, Qwen3.6, Qwen4, Gemma 4, LFM2.5).
+  Nothing is copied or changed; removing it from the list keeps the folder.
+- One model in memory at a time. It loads on the first message (some seconds; large ones up to a minute) and leaves
+  after 15 minutes idle; **Free memory** does it at once. Switching waits for the answer in progress.
+- Privacy: provider "Neste Mac" (`local-mlx`), cost zero. A conversation with a local model never falls back to another
+  provider: it fails with an error instead. It cannot be edited by hand (`managed_provider`).
+- Text only (no images). Local models are slower than cloud ones and make more mistakes on long tasks with many tools.
+- Experimental models may write worse or stop working in an update.
+- Errors: `macos_too_old`; `not_enough_memory`; `no_space` = disk; `download_failed` = try again, it continues;
+  `download_running` = one at a time; `not_downloaded` = files missing (moved folder, or after a restore);
+  `local_model_failed` = did not start or still busy (`~/.nexus-standalone/logs/local-model.log`);
+  `default_active` = choose another default before removing; `not_a_model`, `unsupported_model`, `no_tokenizer` = the
+  chosen folder cannot be used; `engine_missing` = reinstall the app.
+
+Keywords: local model, MLX, offline, download model, Qwen, LFM, MoE, active parameters, memory, privacy, local-mlx, not_enough_memory, download_failed, local_model_failed, managed_provider, modelo local, baixar modelo, sem internet, memória, usar pasta, modelo no meu Mac, privacidade
+
 ## where things live on disk gateway home and per-user home
 
 Gateway home = `NEXUS_PLATFORM_HOME` (default `~/.nexus-platform`):
@@ -181,7 +234,12 @@ default_model = "openai/gpt-4o"
 ```
 Any OpenAI-compatible endpoint works (OpenRouter, Groq, vLLM, LiteLLM, Ollama); Anthropic uses `type = "anthropic"`. Inline keys go in `secrets.toml` (0600, `[keys]` table, per legacy doc; the credential store API is `secrets.resolve`, env-first). Then reload providers or restart.
 
-Keywords: configure model, add model, instalar modelo, erro de modelo, provider, api key, api_key_env, inline key, secrets.toml, secrets.env, openai, anthropic, ollama, adicionar modelo, chave de api, configurar provedor
+**The agent says it has no terminal, skills or tools:** some OpenAI-compatible endpoints and proxies accept `tools` and
+silently drop them. System/Admin > Models > (model) > **Test tools** makes one call and stores the result; a model that ignored the
+tool shows "no tools" in the list and in the chat picker (a warning, not a block). Pick another model or fix the endpoint.
+Errors: `tool_test_unreachable`, `tool_test_upstream`, `tool_test_inconclusive` (nothing is stored).
+
+Keywords: configure model, add model, instalar modelo, erro de modelo, provider, api key, api_key_env, inline key, secrets.toml, secrets.env, openai, anthropic, ollama, adicionar modelo, chave de api, configurar provedor, test tools, no tools, tools ignored, sem ferramentas, não tem terminal, testar ferramentas
 
 ## first run: master bootstrap, invites, auth endpoints, login rate limit, sessions and JWT ttl
 
@@ -559,7 +617,7 @@ Protocol: `protocol_version = 1` (every frame carries it). Frames: hello, hello_
 Enabling it on the server (admin):
 - `platform.toml`: `[workers] bridge_tools = "terminal,terminal_job,filesystem,net_check,sys_check"` (comma-separated string, default empty = bridge off).
 - A tool NOT in `bridge_tools` is not registered in the worker (physical absence) and not in the catalog sent to the satellite (satellite answers `unknown_tool`).
-- `list_devices` (read-only; alias, tags, os, hostname, online, default, tools, allowed folders; never device_id/tokens) is registered AUTOMATICALLY when `bridge_tools` contains any of `terminal, filesystem, browser, net_check, sys_check, desktop_observe, desktop_act`. `terminal_job` alone does not register it.
+- `list_devices` (read-only; alias, tags, os, hostname, online, default, tools, allowed folders, updated as soon as they change on the computer; never device_id/tokens) is registered AUTOMATICALLY when `bridge_tools` contains any of `terminal, filesystem, browser, net_check, sys_check, desktop_observe, desktop_act`. `terminal_job` alone does not register it.
 - Changing `bridge_tools` requires restarting the gateway (`scripts/nexus.sh restart`; the worker env `NEXUS_PLATFORM_BRIDGE_TOOLS` is fixed at spawn) AND a new chat so the agent sees the new tool list.
 - Group flag `can_satellite` (absent = allowed, `false` = blocked). Empty `bridge_tools` or `can_satellite:false` makes `POST /api/satellite/pair-code` return 403 `satellite_not_enabled`; the gateway also refuses calls with 403 `satellite_not_enabled`; refresh fails `refresh_invalid`.
 - `can_satellite:false` also removes `filesystem`, `net_check`, `sys_check` (and `terminal_job` unless the server sandbox offers it) from the worker; `terminal`/`browser` stay registered but the gateway refuses.

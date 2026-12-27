@@ -10,6 +10,7 @@
 // Desktop usa nav lateral; em largura estreita a nav vira chips (CSS em
 // app.css, bloco "settings shell").
 
+import { shows } from "../../edition";
 import { useMemo, useState, type ComponentType } from "react";
 
 import { Button } from "../Button";
@@ -64,7 +65,7 @@ export function SettingsShell({ open, onClose }: { open: boolean; onClose: () =>
   const [query, setQuery] = useState("");
   const visible = useMemo(() => {
     const q = query.trim().toLowerCase();
-    return q ? SECTIONS.filter((s) => t(s.labelKey).toLowerCase().includes(q)) : SECTIONS;
+    return SECTIONS.filter((s) => shows("settings", s.id) && (!q || t(s.labelKey).toLowerCase().includes(q)));
   }, [query, t]);
 
   return (

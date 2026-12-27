@@ -115,7 +115,7 @@ async def test_gateway_auth_flow_end_to_end(tmp_path, app_config):
     transport = httpx.ASGITransport(app=app)
     async with httpx.AsyncClient(transport=transport, base_url="http://t") as client:
         status = (await client.get("/auth/status")).json()
-        assert status == {"users": 0, "bootstrap_open": True}
+        assert status == {"users": 0, "bootstrap_open": True, "edition": "server"}
         boot = await client.post(
             "/auth/bootstrap", json={"email": "m@corp.com", "password": "pw123456"}
         )

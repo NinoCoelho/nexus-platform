@@ -21,6 +21,7 @@ from urllib.parse import urlsplit
 
 from . import _tls_chain, tls_grants
 from ..agent.llm import ToolSpec
+from ..edition import by_edition
 
 _STRIP_HTML_RE = re.compile(
     r"<script[^>]*>.*?</script>"
@@ -168,9 +169,12 @@ HTTP_CALL_TOOL = ToolSpec(
         "for that. Do NOT use `http_call` to reach localhost services; the agent runs "
         "alongside the Nexus server and should use internal tools instead.\n\n"
         "For large files (CSV/ZIP/JSON datasets) pass `save_to` (a vault path, e.g. "
-        "`data/comex.csv`): the response is streamed to the server's VAULT (the "
-        "sandboxed `terminal` cannot see it) instead of returned, "
-        "and you get back the path and size. Then read it with `vault_csv` / "
+        "`data/comex.csv`): the response is streamed to the "
+        + by_edition(
+            "server's VAULT (the sandboxed `terminal` cannot see it) instead of returned, ",
+            "vault instead of returned, ",
+        )
+        +         "and you get back the path and size. Then read it with `vault_csv` / "
         "`datatable_manage import_csv`. Never try DuckDB `httpfs` or network access "
         "from the analyze sandbox — it has no reliable network and a 30s limit. "
         "TLS is verified by default; hosts that omit their intermediate certificate "

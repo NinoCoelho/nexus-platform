@@ -24,9 +24,10 @@ export function AuthScreen({
   onAuthed: (me: Me) => void;
 }) {
   const [bootstrapOpen, setBootstrapOpen] = useState<boolean | null>(null);
+  const [appOnly, setAppOnly] = useState(false);
   useEffect(() => {
-    api<{ bootstrap_open: boolean }>("GET", "/auth/status")
-      .then((s) => setBootstrapOpen(s.bootstrap_open))
+    api<{ bootstrap_open: boolean; edition?: string }>("GET", "/auth/status")
+      .then((s) => { setAppOnly(s.edition === "standalone"); setBootstrapOpen(s.bootstrap_open); })
       .catch(() => setBootstrapOpen(false));
   }, []);
   const done = useCallback(
@@ -39,8 +40,15 @@ export function AuthScreen({
   if (resetToken) return <Reset tokenParam={resetToken} onAuthed={done} />;
   if (acceptToken) return <Accept tokenParam={acceptToken} onAuthed={done} />;
   if (bootstrapOpen === null) return <Shell><p className="muted">…</p></Shell>;
+  if (appOnly) return <Shell><AppOnly /></Shell>;
   if (bootstrapOpen) return <Bootstrap onAuthed={done} />;
   return <Login onAuthed={done} />;
+}
+
+/** Standalone Mac app: only the app opens sessions (this page outside it, or an old session). */
+function AppOnly() {
+  const { t } = useT();
+  return <><h1>{t("auth.appOnly.title")}</h1><p className="muted">{t("auth.appOnly.body")}</p></>;
 }
 
 function Shell({ children }: { children: React.ReactNode }) {

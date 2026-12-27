@@ -6,6 +6,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Eraser, Pencil } from "lucide-react";
 import { api, sseStream } from "../api";
+import { isStandalone } from "../edition";
 import { Button } from "../components/Button";
 import { ConfirmDialog, Dialog } from "../components/ui";
 import { loadChatModel, AUTO_CHAT_MODEL } from "../components/ModelPicker";
@@ -84,6 +85,7 @@ export default function Chat({
   // §14.1 — satellite onboarding card ('connect my computer')
   const [satellite, setSatellite] = useState<{ eligible: boolean; connected: boolean } | null>(null);
   const [satDismissed, setSatDismissed] = useState(() => {
+    if (isStandalone()) return true; // the satellite is built in: nothing to connect
     try {
       return localStorage.getItem("nxp-sat-banner-dismissed") === "1";
     } catch {

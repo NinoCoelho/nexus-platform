@@ -73,6 +73,15 @@ fails when a registered tool, flag or config section is missing from the KB.
 - Web: `web/src/components/settings/sections/M365Section.tsx` (Settings > Microsoft 365), `components/admin/M365Section.tsx` (Admin > Company), flag in `GroupDialog.tsx`, OAuth return (`?m365=`/`?m365_error=`) handled in `App.tsx`. Setup and first-tenant checklist: `docs/m365-connector.md`.
 - Tests: `cd server && uv run pytest tests/test_m365.py tests/test_m365_ops.py tests/test_m365_poller.py -q`; `cd worker && uv run pytest tests/test_m365_tools.py -q`.
 
+## Standalone Mac app (single-user edition)
+
+- Same code, two editions: `NEXUS_PLATFORM_EDITION=standalone` (env only). Gateway: `standalone.py` (process protocol, `harden()` policy, `StandaloneGuard`, the only user, worker keep-alive, backup tick) and `routes_local.py` (`/auth/local/*`, launch secret). Web: `web/src/edition.ts` (what is hidden) and `screens/Welcome.tsx`. App: cargo feature `standalone`, `tauri.standalone.conf.json`, `flavor.rs`, `local_gateway.rs`, `nexus_window.rs`.
+- Rules: the launch secret goes only through the child's stdin (never argv, env, log or page); the `nexus` window label never enters `capabilities/`; policy lives in code, never in `platform.toml` (a restored backup must not turn server features on); a new multi-user route goes into `_OFF`/`_READ_ONLY`, a new screen into `edition.test.mjs`. Port 18930 (18990 is the MCP server).
+- The runtime keeps the checkout layout (`parents[3]`) and is read-only and signed: never write next to the code. Ad hoc signatures cannot use hardened runtime (libraries stop loading).
+- Local models (MLX): `local_models/` + `routes_local_models.py`, web `components/local-models/`, engine `satellite/mlx/`. Rules: the process address/secret are never stored or sent to the browser; `is_managed` providers never fall back to another provider; list only models tested with the agent (`local_models_catalog.py`). Tests: `server/tests/test_local_models.py`, `npm run test:local-models`.
+- Build: `satellite/scripts/build_standalone.sh` (runtime by `build_runtime.sh`, checked by `runtime_audit.py`: arm64, macOS 14, no Homebrew paths). Details: `docs/standalone-mac.md`.
+- Tests: `cd server && uv run pytest tests/test_standalone.py -q`; `cargo test --lib --features standalone`; web: `npm run test:edition`.
+
 ## Backup and restore (disaster recovery)
 
 - Gateway: `server/src/nexus_platform_server/backup/` (engine, destinations, retention, schedule, restore, boot, CLI), `routes_backup.py` (`/admin/backup/*` master only; `/auth/restore/*` only with zero users). Docs: `docs/backup-restore.md`; script: `scripts/restore.sh`.

@@ -128,5 +128,20 @@
   "err.restore_not_checked": "Confira o backup antes de restaurar.",
   "err.confirm_mismatch": "O nome da instalação não confere.",
   "err.invalid_upload": "Arquivo de backup ou de metadados inválido.",
-  "err.invalid_id": "Nome de destino inválido."
+  "err.invalid_id": "Nome de destino inválido.",
+  "err.not_enough_memory": "Este Mac não tem memória suficiente para esse modelo.",
+  "err.macos_too_old": "Modelos locais precisam do macOS 15 ou mais novo.",
+  "err.engine_missing": "O motor de modelos locais não está nesta instalação. Reinstale o Nexus.",
+  "err.download_running": "Outro modelo está sendo baixado. Espere terminar ou pause.",
+  "err.not_downloaded": "Os arquivos desse modelo não estão neste Mac. Baixe de novo em Sistema > Modelos.",
+  "err.no_space": "Não há espaço livre suficiente no disco.",
+  "err.download_failed": "O download falhou. Tente de novo: ele continua de onde parou.",
+  "err.not_a_model": "Essa pasta não tem um modelo MLX quantizado.",
+  "err.unsupported_model": "Esse tipo de modelo ainda não é suportado.",
+  "err.no_tokenizer": "Falta o arquivo tokenizer.json nesse modelo.",
+  "err.local_model_failed": "O modelo local não iniciou ou ainda está ocupado. Sua conversa não foi enviada a outro serviço.",
+  "err.managed_provider": "Este item é controlado pelo app. Use a seção “Modelos neste Mac”.",
+  "err.tool_test_unreachable": "Não foi possível falar com o provedor.",
+  "err.tool_test_upstream": "O provedor respondeu com erro {status}.",
+  "err.tool_test_inconclusive": "O modelo não concluiu o teste. Tente de novo."
 }

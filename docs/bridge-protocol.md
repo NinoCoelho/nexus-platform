@@ -49,6 +49,7 @@ Frames (`protocol_version = 1`):
 | frame | direction | own fields |
 |---|---|---|
 | `hello` | satellite→gateway | `device_id`, `app_version`, `os`, `capabilities: []` |
+| `device_info` | satellite→gateway | same fields as `hello`, sent when the allowed folders or the mode change while connected; no answer, no queued operations. An older gateway ignores it |
 | `hello_ack` | gateway→satellite | `supported_protocol_versions`, `min_app_version`, `pending_count`, `server_time` |
 | `catalog` | gateway→satellite | `catalog_version`, `tools: [{name, schema, mutable, timeout_ms_default}]` — tools enabled for THIS device (source of truth: gateway) |
 | `tool_call` | gateway→satellite | `call_id`, `tool`, `args`, `timeout_ms`, `mutable`, `ticket?` (§8) |

@@ -524,7 +524,7 @@ pub fn cli(args: &[String]) -> Option<i32> {
         Some("check") => {
             let want = args.get(2).filter(|a| !a.starts_with("--"));
             let settings = crate::config::Settings::load(&data_dir);
-            let paths = PathPolicy::new(&settings.allowed_dirs).with_deny(std::slice::from_ref(&data_dir));
+            let paths = PathPolicy::new(&settings.allowed_dirs).with_deny(&crate::config::protected_paths(&data_dir));
             let mut bad = false;
             for d in defs.iter().filter(|d| want.is_none_or(|w| *w == d.name)) {
                 match sample(d, &paths) {

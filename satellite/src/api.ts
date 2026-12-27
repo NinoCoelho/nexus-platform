@@ -92,7 +92,12 @@ export interface AppInfo {
   data_dir: string;
   logs_dir: string;
   platform: string;
+  /** app that ships and runs its own server */
+  standalone?: boolean;
 }
+
+/** Standalone app: state of the bundled server (src-tauri/src/local_gateway.rs). */
+export type LocalServer = { state: "starting" | "ready" } | { state: "failed"; code: string; detail: string };
 
 const inTauri = "__TAURI_INTERNALS__" in window;
 const params = new URLSearchParams(location.search);

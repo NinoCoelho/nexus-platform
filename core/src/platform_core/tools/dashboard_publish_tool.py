@@ -19,6 +19,7 @@ from typing import Any
 
 from ..agent.llm import ToolSpec
 from ..dashboards.snapshot import build_snapshot
+from ..edition import is_standalone
 
 _ACTIONS = [
     "list", "get", "create", "save", "add_widget", "update_widget", "remove_widget",
@@ -168,6 +169,12 @@ async def handle_dashboard_publish_manage_tool(
             res = await pub.refresh_now(did)
             return json.dumps({"ok": True, "id": did, "pushed": res["pushed"],
                                "updated_at": res["snapshot"]["updated_at"]})
+        if action == "publish" and is_standalone():
+            return json.dumps({
+                "ok": False,
+                "error": "not_in_standalone: this is the single-user Mac app, there is nobody to publish to. "
+                "The dashboard is saved; the user opens it on the Dashboards screen.",
+            })
         if action in ("publish", "unpublish"):
             pub = publisher_getter() if publisher_getter else None
             if pub is None:

@@ -23,6 +23,7 @@ import logging
 import os
 import shutil
 import subprocess
+import sys
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -97,7 +98,12 @@ def _set_enabled(enabled: bool) -> None:
 # ---------------------------------------------------------------------------
 
 def _git_available() -> bool:
-    return shutil.which("git") is not None
+    git = shutil.which("git")
+    if git == "/usr/bin/git" and sys.platform == "darwin":
+        # Apple's stub: without the Command Line Tools, running it pops up an installer
+        # dialog. `xcode-select -p` answers without the dialog.
+        return subprocess.run(["/usr/bin/xcode-select", "-p"], capture_output=True).returncode == 0
+    return git is not None
 
 
 def _run_git(*args: str, check: bool = True, env: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:

@@ -95,5 +95,18 @@
   "shell.approvals.sessionNote": "Aprobar permite acciones comunes en las apps permitidas por 15 min. Enter, saltos de línea, atajos y enviar/borrar/pagar siguen pidiendo.",
   "shell.approvals.errOffline": "El equipo está desconectado.",
   "shell.nav.handover": "Traspaso",
-  "shell.nav.collab": "Colaboración"
+  "shell.nav.collab": "Colaboración",
+  "shell.nav.system": "Sistema",
+  "shell.user.thisMac": "Este Mac",
+  "shell.welcome.title": "Te damos la bienvenida a Nexus",
+  "shell.welcome.lede": "Todo se ejecuta en este Mac. Tus datos solo salen de aquí hacia los servicios que conectes, como el proveedor del modelo.",
+  "shell.welcome.language": "Idioma",
+  "shell.welcome.model": "Elige un modelo",
+  "shell.welcome.modelHelp": "Descarga un modelo para usarlo en este Mac, o agrega un proveedor con tu clave de API. Puedes cambiarlo después en Sistema.",
+  "shell.welcome.accept": "He leído y acepto la",
+  "shell.welcome.license": "licencia de uso",
+  "shell.welcome.restore": "Restaurar una copia",
+  "shell.welcome.start": "Empezar",
+  "shell.model.noTools": "sin herramientas",
+  "shell.model.noToolsTitle": "En la última prueba este modelo ignoró las herramientas: el agente solo conversa"
 }
