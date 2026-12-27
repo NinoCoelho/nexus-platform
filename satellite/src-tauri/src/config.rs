@@ -388,9 +388,15 @@ mod tests {
         for f in ["jwt_secret", "platform.db", "notes.md"] {
             std::fs::write(home.join(f), "x").unwrap();
         }
-        let pol = crate::policy::PathPolicy::new(&["/"]).with_deny(&server_secrets(&home));
+        // "/" is the whole disk only on unix; on Windows it is just the current drive's root, and
+        // the temp home may live on another drive. The property under test is the same either way:
+        // broad access lets ordinary files through but the deny list still carves the secrets out.
+        let root = if cfg!(windows) { std::env::temp_dir() } else { PathBuf::from("/") };
+        let pol = crate::policy::PathPolicy::new(&[root.to_str().unwrap()])
+            .with_deny(&server_secrets(&home));
         let ok = |f: &str| pol.resolve(home.join(f).to_str().unwrap(), None).is_ok();
         assert!(ok("notes.md") && !ok("jwt_secret") && !ok("platform.db"));
+        #[cfg(unix)]
         assert!(pol.resolve("/usr/bin", None).is_ok());
         let _ = std::fs::remove_dir_all(&home);
     }
