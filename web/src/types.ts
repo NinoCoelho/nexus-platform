@@ -72,6 +72,8 @@ export type UsageRow = {
   calls: number;
   input_tokens: number | null;
   output_tokens: number | null;
+  /** Part of input_tokens read from the prompt cache; absent on an old gateway. */
+  cached_input_tokens?: number | null;
   cost_usd: number;
 };
 

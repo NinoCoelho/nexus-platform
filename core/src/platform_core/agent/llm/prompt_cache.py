@@ -145,3 +145,55 @@ def bedrock_system_and_tools(
         ],
         tools_out,
     )
+
+
+def _split_note(block: dict[str, Any]) -> tuple[dict[str, Any], str]:
+    """An encoded content block without the per-call note, and that note."""
+    from ...turn_note import split
+
+    if isinstance(block.get("text"), str):
+        body, note = split(block["text"])
+        return {**block, "text": body}, note
+    # A tool result: Anthropic nests under "content", Bedrock under "toolResult".
+    nested = block.get("toolResult")
+    holder = nested if isinstance(nested, dict) else block
+    content = holder.get("content")
+    if isinstance(content, str):
+        inner, note = split(content)
+    elif isinstance(content, list) and content and isinstance(content[-1], dict):
+        last, note = _split_note(content[-1])
+        # The note of a multipart result is a part of its own: leave no empty one behind.
+        inner = [*content[:-1], *([last] if last.get("text") != "" else [])]
+    else:
+        return block, ""
+    if not note:
+        return block, ""
+    holder = {**holder, "content": inner}
+    return ({**block, "toolResult": holder} if isinstance(nested, dict) else holder), note
+
+
+def mark_conversation(
+    messages: list[dict[str, Any]], *, bedrock: bool = False
+) -> list[dict[str, Any]]:
+    """Cache breakpoint at the end of the conversation, before the per-call note.
+
+    Without it every round of a tool loop pays for the whole conversation again: the tool and
+    system breakpoints cover only what precedes it.
+    """
+    if not messages or messages[-1].get("role") != "user":
+        return messages
+    content = messages[-1].get("content")
+    blocks = [{"type": "text", "text": content}] if isinstance(content, str) else list(content or [])
+    if not blocks:
+        return messages
+    last, note = _split_note(blocks[-1])
+    body = [*blocks[:-1], *([last] if last.get("text") != "" else [])]
+    if not body:  # nothing before the note: an empty block cannot carry a breakpoint
+        return messages
+    if bedrock:
+        body.append(dict(_BEDROCK_CACHE_POINT))
+    else:
+        body[-1] = {**body[-1], "cache_control": dict(_ANTHROPIC_CACHE_CONTROL)}
+    if note:
+        body.append({"text": note} if bedrock else {"type": "text", "text": note})
+    return [*messages[:-1], {**messages[-1], "content": body}]

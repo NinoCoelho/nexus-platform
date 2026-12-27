@@ -19,7 +19,7 @@ from loom.loop import Agent as LoomAgent
 from loom.loop import AgentConfig
 
 from ...skills.registry import SkillRegistry
-from ..prompt_builder import build_system_prompt
+from ..prompt_builder import _time_location_block, build_system_prompt
 from .compactor import NexusCompactor
 from .helpers import _AFFIRMATIVES, _NEGATIVES, DEFAULT_MAX_TOOL_ITERATIONS
 from .overflow import (
@@ -464,6 +464,7 @@ def build_loom_agent(
         from ..context import TURN_SURFACE
 
         quick = TURN_SURFACE.get() == "satellite-quick"
+        note = ""  # changes between calls: goes after the conversation
         ident = _TurnIdentity()
         if not quick:
             _lookup_session_identity(ident)
@@ -480,17 +481,21 @@ def build_loom_agent(
                 registry, home=home, language=language, project=ident.project,
                 coordinator=ident.coordinator, coordinator_guest=ident.coordinator_guest,
                 profile=_turn_profile(),
+                include_time=False,
             )
-        from ..context import CONTEXT_PRESSURE, TOOL_BUDGET_EXCEEDED
+            note = _time_location_block()
+        from ..context import CONTEXT_PRESSURE, TOOL_BUDGET_EXCEEDED, TURN_NOTE
         from .budget import BUDGET_EXCEEDED_HINT
 
         if TOOL_BUDGET_EXCEEDED.get(False):
-            sys_prompt += BUDGET_EXCEEDED_HINT
+            note += BUDGET_EXCEEDED_HINT
         # Live window pressure, refreshed at every tool-result boundary.
-        sys_prompt += CONTEXT_PRESSURE.get("")
+        note += CONTEXT_PRESSURE.get("")
         sys_prompt += ident.consult_directive
         sys_prompt = _fold_carried_context(messages, sys_prompt)
 
+        # The loop keeps what this hook returns as its history, so the note cannot go there.
+        TURN_NOTE.set(note)
         return [
             lt.ChatMessage(role=lt.Role.SYSTEM, content=sys_prompt),
             *[m for m in messages if m.role != lt.Role.SYSTEM],

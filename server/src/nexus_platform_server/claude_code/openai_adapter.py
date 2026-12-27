@@ -6,8 +6,12 @@
 """OpenAI chat-completions <-> Claude Code ``stream-json`` (pure functions, no I/O).
 
 The CLI takes one user message per run, so the conversation is rendered as tagged blocks, one
-content block per message. Blocks are append-only and deterministic: the next round repeats the
-same prefix, which is what lets the prompt cache hit.
+content block per message (one per run of tool results). Blocks are append-only and deterministic:
+the next round repeats the same prefix, which is what lets the prompt cache hit.
+
+The CLI adds its own environment block AFTER our content, with a path that differs on every run,
+and puts the only message breakpoint there. So the last conversation block carries a breakpoint of
+ours; without it nothing of the conversation is ever read from the cache.
 """
 
 from __future__ import annotations
@@ -18,6 +22,8 @@ import re
 from collections.abc import Iterable
 from dataclasses import dataclass, field
 from typing import Any
+
+from platform_core.turn_note import split as split_note
 
 MCP_SERVER = "nexus"
 _MCP_PREFIX = f"mcp__{MCP_SERVER}__"
@@ -119,6 +125,49 @@ def _render(message: dict[str, Any], aliases: dict[str, str]) -> list[dict[str, 
     return [{"type": "text", "text": rendered}, *images]
 
 
+def _conversation(messages: list[dict[str, Any]], aliases: dict[str, str]) -> list[dict[str, Any]]:
+    """Blocks of the whole conversation, cache breakpoint included."""
+    messages, note = _take_note(messages)
+    content: list[dict[str, Any]] = []
+    previous = None
+    for message in messages:
+        blocks = _render(message, aliases)
+        role = message.get("role")
+        if role == previous == "tool" and content[-1]["type"] == blocks[0]["type"] == "text":
+            # The API looks for a cached prefix only 20 blocks back: many parallel calls in one
+            # round would step over it.
+            content[-1] = {"type": "text", "text": content[-1]["text"] + "\n" + blocks[0]["text"]}
+            blocks = blocks[1:]
+        content += blocks
+        previous = role
+    if content:
+        content[-1] = {**content[-1], "cache_control": {"type": "ephemeral"}}
+    if note:
+        content += _render({"role": "system", "content": note}, aliases)
+    return content
+
+
+def _take_note(messages: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], str]:
+    """Pulls the per-call note (``platform_core.turn_note``) out of the last message."""
+    if not messages or messages[-1].get("role") not in ("user", "tool"):
+        return messages, ""
+    last = messages[-1]
+    content = last.get("content")
+    if isinstance(content, str):
+        body, note = split_note(content)
+        return [*messages[:-1], {**last, "content": body}], note
+    if isinstance(content, list) and content and isinstance(content[-1], dict):
+        body, note = split_note(str(content[-1].get("text") or ""))
+        if note:
+            parts = [*content[:-1], *([{**content[-1], "text": body}] if body else [])]
+            return [*messages[:-1], {**last, "content": parts}], note
+    return messages, ""
+
+
+def without_breakpoint(content: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    return [{k: v for k, v in block.items() if k != "cache_control"} for block in content]
+
+
 def _alias(name: str) -> str:
     """Names the API would refuse get a stable, valid stand-in."""
     if _NAME_OK.match(name):
@@ -176,7 +225,7 @@ def build_request(body: dict[str, Any]) -> ClaudeRequest:
     tools, aliases, reference = _tools(wanted)
     system = [_parts(m.get("content"))[0] for m in messages[:head]]
     system += [_FORMAT_NOTE, reference, _json_note(body.get("response_format"))]
-    content = [block for m in messages[head:] for block in _render(m, aliases)]
+    content = _conversation(messages[head:], aliases)
     effort = body.get("reasoning_effort")
     return ClaudeRequest(
         model=str(body.get("model") or "sonnet"),

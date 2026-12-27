@@ -193,11 +193,13 @@ class BedrockProvider(LLMProvider):
         from .prompt_cache import (
             bedrock_supports_cache,
             bedrock_system_and_tools,
+            mark_conversation,
             prompt_cache_enabled,
         )
 
         if prompt_cache_enabled() and bedrock_supports_cache(resolved_model):
             system, encoded_tools = bedrock_system_and_tools(system, encoded_tools)
+            kwargs["messages"] = mark_conversation(filtered, bedrock=True)
         elif system:
             from ..prompt_builder import strip_cache_marker
 
