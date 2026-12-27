@@ -38,6 +38,8 @@ export type ModelRow = {
   default_plan: boolean;
   default_execute: boolean;
   enabled: boolean;
+  /** Last tool test: false = the endpoint ignores tools; null = not tested. */
+  tools_ok: boolean | null;
   /** Context window in tokens (1024–10,000,000); null = unknown. */
   context_window: number | null;
   /** Window the worker uses: the registered one or the one estimated by the core (0 = unknown). */
@@ -128,6 +130,8 @@ export type UserModel = {
   /** Default for plan / execute mode (missing on old gateways = false). */
   default_plan?: boolean;
   default_execute?: boolean;
+  /** false = the last tool test showed that this model ignores tools. */
+  tools_ok?: boolean | null;
   /** Reasoning levels, if the gateway advertises them ([] = unsupported; missing = unknown). */
   reasoning_levels?: string[];
 };
@@ -184,6 +188,7 @@ function normalizeModel(row: Record<string, unknown>): ModelRow {
     default_plan: asBool(row.default_plan),
     default_execute: asBool(row.default_execute),
     enabled: asBool(row.enabled),
+    tools_ok: typeof row.tools_ok === "boolean" ? row.tools_ok : null,
     context_window:
       typeof row.context_window === "number" && Number.isFinite(row.context_window)
         ? row.context_window
@@ -203,6 +208,12 @@ function normalizeModel(row: Record<string, unknown>): ModelRow {
         : null,
     updated_at: typeof row.updated_at === "string" ? row.updated_at : null,
   };
+}
+
+/** Sends one dummy tool to the model and reports whether it called it (costs a few tokens). */
+export async function testModelTools(name: string): Promise<boolean> {
+  const r = await api<{ tools_ok: boolean }>("POST", `/admin/models/${encodeURIComponent(name)}/test-tools`);
+  return r.tools_ok;
 }
 
 /* ---- value suggestion (external catalog) ---------------------------------- */
@@ -334,6 +345,7 @@ export async function listModelCatalog(): Promise<ModelCatalog> {
       default: unknown;
       default_plan?: unknown;
       default_execute?: unknown;
+      tools_ok?: unknown;
       reasoning_levels?: unknown;
     }[];
     unconfigured?: unknown;
@@ -350,6 +362,7 @@ export async function listModelCatalog(): Promise<ModelCatalog> {
       default: Boolean(m.default),
       default_plan: Boolean(m.default_plan),
       default_execute: Boolean(m.default_execute),
+      tools_ok: typeof m.tools_ok === "boolean" ? m.tools_ok : null,
       ...(Array.isArray(m.reasoning_levels)
         ? { reasoning_levels: m.reasoning_levels.filter((x): x is string => typeof x === "string") }
         : {}),
@@ -543,7 +556,7 @@ export async function deleteProvider(id: string): Promise<void> {
 
 /** Provider model list, fetched SERVER-SIDE with its key
  * (POST /admin/providers/{id}/probe-models) — the key never reaches the browser.
- * 502 provider_unreachable (network) / upstream_error (invalid-key hint
+ * 503 provider_unreachable (network) / upstream_error (invalid-key hint
  * on upstream 401/403) / 422 without base_url. */
 export async function probeProviderModels(id: string): Promise<string[]> {
   return (await probeProviderDetails(id)).models;
@@ -673,7 +686,7 @@ export function describeProbeError(e: unknown): string {
   if (code === "upstream_error") {
     return serverMsg || t("api.err.probeRefused");
   }
-  if (code === "provider_unreachable" || e.status === 502) {
+  if (code === "provider_unreachable" || e.status === 502 || e.status === 503) {
     return serverMsg || t("api.err.probeUnreachable");
   }
   if (e.status === 422) {

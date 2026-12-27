@@ -17,7 +17,7 @@ import json
 import re
 import uuid
 from typing import Any
-from urllib.parse import quote, unquote, urlparse
+from urllib.parse import quote, urlparse
 
 from fastapi import APIRouter, Request
 from pydantic import BaseModel, Field
@@ -26,7 +26,7 @@ from .auth import Principal
 from .enterprise import ORG_OWNER
 from .enterprise_config import OidcConfig, SharepointConfig
 from .errors import ApiProblem
-from .graph import GraphClient, GraphError
+from .graph import GraphClient, GraphError, is_personal_site, valid_site_ref
 from .oidc import OidcError
 from .security import encrypt_secret
 
@@ -103,7 +103,7 @@ def _save_secret(request: Request, name: str, value: str) -> None:
     )
 
 
-def _suggested_redirect(request: Request) -> str:
+def _suggested_redirect(request: Request, path: str = "/auth/oidc/callback") -> str:
     """Redirect URI with the host the admin actually uses (Origin/Referer),
     not the one the gateway sees behind a proxy or the dev server."""
     origin = request.headers.get("origin", "")
@@ -112,7 +112,7 @@ def _suggested_redirect(request: Request) -> str:
         m = re.match(r"^(https?://[^/]+)", ref)
         origin = m.group(1) if m else ""
     base = origin or str(request.base_url)
-    return f"{base.rstrip('/')}/auth/oidc/callback"
+    return f"{base.rstrip('/')}{path}"
 
 
 def _oidc_view(ent: Any, cfg: OidcConfig, request: Request) -> dict[str, Any]:
@@ -191,9 +191,12 @@ def put_sharepoint(payload: SharepointPayload, request: Request) -> dict[str, An
     for site in payload.sites or ():
         _site_ref(site.strip())
     credential = payload.client_secret_credential or ent.sp_config().client_secret_credential
-    shared = {ent.oidc_config().client_secret_credential, ent.m365_config().client_secret_credential}
+    shared = {
+        ent.oidc_config().client_secret_credential, ent.m365_config().client_secret_credential,
+        ent.google_config().client_secret_credential,
+    }
     if payload.client_secret and credential in shared:
-        # writing it would overwrite the login / Microsoft 365 app secret
+        # writing it would overwrite the login / Microsoft 365 / Google app secret
         raise ApiProblem(409, "this secret belongs to another app setup", code="sharepoint_shared_secret")
     _apply(request, "sharepoint", payload, SharepointConfig, ent.sp_config())
     if not {"sites", "libraries", "site_libraries"}.isdisjoint(payload.model_fields_set):
@@ -462,15 +465,8 @@ async def check_oidc(request: Request) -> dict[str, Any]:
 # --- SharePoint: site discovery and setup checks ---------------------------------
 
 _SITE_LIMIT = 500
-_SITE_REF = re.compile(r"^[A-Za-z0-9.-]+(:/[^?#\\]+)?$")
-
-
 def _site_ref(site: str) -> str:
-    """``host`` or ``host:/sites/x``. The value goes into a Graph path: nothing that
-    could change which resource is read."""
-    decoded = unquote(site)
-    if (not _SITE_REF.match(site) or "?" in decoded or "#" in decoded or "\\" in decoded
-            or any(part in (".", "..") for part in decoded.split("/"))):
+    if not valid_site_ref(site):
         raise ApiProblem(422, "invalid site", code="sharepoint_site_invalid", params={"site": site})
     return site
 
@@ -493,11 +489,10 @@ def _graph_problem(exc: GraphError) -> ApiProblem:
 
 def _site_entry(info: dict[str, Any]) -> dict[str, str] | None:
     """Team/communication sites only: personal (OneDrive) sites are left out."""
+    if is_personal_site(info):
+        return None
     url = urlparse(str(info.get("webUrl") or ""))
     path = url.path.strip("/")
-    if (not url.netloc or info.get("isPersonalSite") or path.startswith("personal/")
-            or "-my.sharepoint." in url.netloc):
-        return None
     return {
         "site": f"{url.netloc}:/{path}" if path else url.netloc,
         "name": str(info.get("displayName") or info.get("name") or path or url.netloc),

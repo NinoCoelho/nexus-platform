@@ -258,3 +258,13 @@ def test_m365_event_route_accepts_dedupes_and_validates(ctx):
         assert c.post("/workflows/events/m365", json=bad).status_code == 422
     big = {**body, "idempotency_key": "mail:big", "payload": {"subject": "x" * 20000}}
     assert c.post("/workflows/events/m365", json=big).status_code == 413
+
+
+def test_google_event_route_has_its_own_events_and_kind(ctx):
+    c, _allowed, svc = ctx
+    body = {"event": "mail.received", "idempotency_key": "mail:" + "b" * 40, "payload": {"subject": "Hi"}}
+    assert c.post("/workflows/events/google", json=body).json() == {"ok": True, "duplicate": False}
+    assert c.post("/workflows/events/google", json=body).json()["duplicate"] is True
+    assert c.post("/workflows/events/m365", json=body).json()["duplicate"] is False  # separate key spaces
+    assert [e["kind"] for e in svc.store.pending_events()] == ["google.event", "m365.event"]
+    assert c.post("/workflows/events/google", json={**body, "event": "teams.message"}).status_code == 422

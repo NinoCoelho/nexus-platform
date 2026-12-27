@@ -3,6 +3,7 @@
 // See LICENSE for details.
 // Commercial use requires a separate license.
 
+import { isStandalone } from "../../edition";
 import "../../styles/backup.css";
 import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { api } from "../../api";
@@ -76,11 +77,12 @@ export function PasswordDialog({ title, message, confirmLabel, destructive, onSu
 }) {
   const { t } = useT();
   const [password, setPassword] = useState("");
+  const askPassword = !isStandalone(); // the local account has no password: this only confirms
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   async function submit(e?: FormEvent) {
     e?.preventDefault();
-    if (!password || busy) return;
+    if ((askPassword && !password) || busy) return;
     setBusy(true);
     setError("");
     try {
@@ -100,7 +102,7 @@ export function PasswordDialog({ title, message, confirmLabel, destructive, onSu
       actions={
         <>
           <Button variant="ghost" onClick={onClose}>{t("common.cancel")}</Button>
-          <Button variant={destructive ? "destructive" : "primary"} loading={busy} disabled={!password} onClick={() => void submit()}>
+          <Button variant={destructive ? "destructive" : "primary"} loading={busy} disabled={askPassword && !password} onClick={() => void submit()}>
             {confirmLabel}
           </Button>
         </>
@@ -108,9 +110,9 @@ export function PasswordDialog({ title, message, confirmLabel, destructive, onSu
     >
       <form className="bk-stack" onSubmit={(e) => void submit(e)}>
         {message && <p className="bk-note">{message}</p>}
-        <Field label={t("backup.yourPassword")}>
+        {askPassword && <Field label={t("backup.yourPassword")}>
           <input className="input" type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} />
-        </Field>
+        </Field>}
         {error && <p className="error">{error}</p>}
       </form>
     </Dialog>

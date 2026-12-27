@@ -673,6 +673,10 @@ class RelayHub:
             await self._send(ws, _frame("pending_dequeue", ops=ops))
         await self._send(ws, self._catalog_frame())
 
+    async def _on_device_info(self, device_id: str, frame: dict[str, Any], ws: WebSocket) -> None:
+        # Folders or mode changed while connected. Not a second `hello`: that one hands out queued ops.
+        self._persist_hello(device_id, frame)
+
     async def _on_sensors(self, device_id: str, frame: dict[str, Any], ws: WebSocket) -> None:
         self._persist_sensors(device_id, frame.get("sensors"))
 
@@ -692,6 +696,7 @@ class RelayHub:
         "confirm_remote_done": _on_confirm_remote_done,
         "ping": _on_ping,
         "hello": _on_hello,
+        "device_info": _on_device_info,
         "sensors": _on_sensors,
         "hook_event": _on_hook_event,
         "pong": _on_liveness,

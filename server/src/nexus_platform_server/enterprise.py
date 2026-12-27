@@ -24,8 +24,9 @@ import httpx
 from .auth import AuthService
 from .config import PlatformConfig
 from .db import PlatformStore
-from .enterprise_config import M365Config, OidcConfig, SharepointConfig, apply_overrides
+from .enterprise_config import GoogleConfig, M365Config, OidcConfig, SharepointConfig, apply_overrides
 from .enterprise_store import EnterpriseStore
+from .google import GoogleService
 from .graph import GraphClient, GraphError
 from .knowledge import Access, KnowledgeBase, KnowledgeIndex
 from .m365 import M365Service
@@ -57,6 +58,7 @@ class Enterprise:
         self.sharepoint = SharepointSync(self)
         setup_sync_log(config.data_dir / "logs")
         self.m365 = M365Service(self)
+        self.google = GoogleService(self)
         self._task: asyncio.Task | None = None
         self._started = time.monotonic()
         self.kb.reindex_all()
@@ -70,6 +72,9 @@ class Enterprise:
 
     def m365_config(self) -> M365Config:
         return apply_overrides(self.config.enterprise.m365, self.estore.get_setting("m365"))
+
+    def google_config(self) -> GoogleConfig:
+        return apply_overrides(self.config.enterprise.google, self.estore.get_setting("google"))
 
     def credential_value(self, name: str) -> str | None:
         """Value of an ORG credential by name — internal use by the control plane

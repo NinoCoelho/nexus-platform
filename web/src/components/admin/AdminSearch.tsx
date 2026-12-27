@@ -7,6 +7,7 @@
 // jumps straight to the spot, scrolling to and highlighting the field. The "/" shortcut focuses the search.
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import { shows } from "../../edition";
 import { useT } from "../../i18n";
 import { ADMIN_SEARCH_INDEX, norm, type AdminSearchEntry } from "./adminSearchIndex";
 
@@ -33,7 +34,7 @@ export default function AdminSearch({ onPick }: { onPick: (e: AdminSearchEntry) 
   const results = useMemo(() => {
     const words = norm(q).split(/\s+/).filter(Boolean);
     if (!words.length) return [];
-    return ADMIN_SEARCH_INDEX
+    return ADMIN_SEARCH_INDEX.filter((e) => shows("admin", e.tab))
       .map((e) => {
         const label = norm(t(e.label));
         const hay = [label, norm(t(e.group)), e.parent ? norm(t(e.parent)) : "", e.kw ? norm(t(e.kw)) : "", norm(e.extra ?? "")].join(" ");

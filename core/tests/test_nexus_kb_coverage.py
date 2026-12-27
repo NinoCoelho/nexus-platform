@@ -33,6 +33,7 @@ HOST_TOOLS = (
     "site_credentials", "skill_manage", "skills_list", "skill_view", "spawn_subagents",
     "web_search", "web_scrape", "edit_profile", "kb_search", "kb_read", "kb_propose",
     "m365_mail", "m365_calendar", "m365_sharepoint", "m365_teams", "m365_excel", "m365_tasks", "m365_people", "m365_meetings",
+    "gmail", "gcalendar", "gdrive", "gsheets", "gtasks", "gpeople", "gchat",
 )
 # Internal tools that are not agent-facing documentation material.
 IGNORED_TOOLS: frozenset[str] = frozenset()

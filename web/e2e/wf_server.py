@@ -12,6 +12,7 @@ from pathlib import Path
 from types import SimpleNamespace
 import uvicorn
 from fastapi import FastAPI
+from fastapi.responses import JSONResponse
 
 tmp = Path(tempfile.mkdtemp(prefix="wfe-"))
 vault = tmp / "vault"; vault.mkdir()
@@ -51,10 +52,22 @@ def tree(): return [{"path": f"inbox/n{i}.md", "type": "file", "size": 1, "mtime
 @app.get("/api/satellite/devices")
 def devices(): return []
 @app.get("/m365/browse/{what}")
-def m365_browse(what: str, item_id: str = ""):
+def m365_browse(what: str, item_id: str = "", q: str = ""):
+    if q == "down" and CALLS.count("m365-down") == 0:  # the first search fails, the retry works
+        CALLS.append("m365-down")
+        return JSONResponse({"detail": "x", "code": "m365_unavailable", "params": {"request_id": "req-1"}}, status_code=503)
+    if q == "off":
+        return JSONResponse({"detail": "x", "code": "m365_not_connected", "params": {}}, status_code=409)
     return {"sites": {"sites": [{"site_id": "S1", "name": "Legal", "link": "https://corp.sharepoint.com/sites/legal"}]},
             "drives": {"drives": [{"drive_id": "b!D1", "name": "Documents"}]}, "drive": {"name": "Documents"},
             "folders": {"folders": [] if item_id == "F2" else [{"item_id": "F2", "name": "2026"}] if item_id else [{"item_id": "F1", "name": "Contracts"}], "truncated": False}}[what]
+@app.get("/google/status")
+def google_status(): return {"accounts": [{"id": "1", "email": "ana@gmail.com"}, {"id": "2", "email": "ana@corp.com"}]}
+@app.get("/google/browse/{what}")
+def google_browse(what: str, account: str, drive_id: str = "me", folder_id: str = ""):
+    if what == "drives":
+        return {"shared_drives": [{"id": "SD1", "name": f"Team of {account}"}]}
+    return {"folders": [] if folder_id else [{"id": "G1", "name": "Contracts"}], "truncated": False}
 @app.get("/__calls")
 def calls(): return CALLS
 @app.put("/__seed/{name}")

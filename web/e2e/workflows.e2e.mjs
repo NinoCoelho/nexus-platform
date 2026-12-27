@@ -16,10 +16,10 @@ const seed = (name, yaml) => j(`/__seed/${name}`, { method: "PUT", headers: { "c
 const browser = await chromium.launch({ executablePath: CHROME, headless: true });
 const page = await (await browser.newContext({ locale: "en-US", viewport: { width: 1440, height: 860 } })).newPage();
 page.setDefaultTimeout(7000);
-const errs = [];
+const errs = [], expected = []; // expected: URLs a step makes fail on purpose
 page.on("pageerror", (e) => errs.push("pageerror: " + e.message));
-page.on("console", (m) => { if (m.type() === "error" && !/status of 404/.test(m.text())) errs.push("console: " + m.text()); });
-page.on("response", (r) => { if (r.status() >= 400 && !/favicon/.test(r.url())) errs.push(`http ${r.status()} ${r.url()}`); });
+page.on("console", (m) => { if (m.type() === "error" && !/status of (404|409|503)/.test(m.text())) errs.push("console: " + m.text()); });
+page.on("response", (r) => { if (r.status() >= 400 && !/favicon/.test(r.url()) && !expected.some((x) => x.test(r.url()))) errs.push(`http ${r.status()} ${r.url()}`); });
 let fails = 0;
 const step = async (name, fn) => {
   try { await fn(); console.log("ok  ", name); }
@@ -94,6 +94,20 @@ await step("SharePoint trigger: the picker fills library and folder", async () =
   const drawer = page.locator("aside.drawer");
   await drawer.getByRole("button", { name: "Choose…" }).click();
   const dlg = page.getByRole("dialog", { name: "Choose a library or folder" });
+  await dlg.getByRole("button", { name: /Legal/ }).waitFor(); // sites are listed before any search
+  const search = async (q) => { await dlg.getByRole("textbox").fill(q); await dlg.getByRole("button", { name: "Search", exact: true }).click(); };
+  expected.push(/browse\/sites\?q=(down|off)/);
+  await search("down");
+  await dlg.getByText("Microsoft 365 did not answer").waitFor();
+  await dlg.getByText("Microsoft reference: req-1").waitFor();
+  await page.screenshot({ path: `${OUT}/t5-error.png` });
+  await dlg.getByRole("button", { name: "Try again" }).click();
+  await dlg.getByRole("button", { name: /Legal/ }).waitFor();
+  await search("off");
+  await page.evaluate(() => window.addEventListener("nxp-open-settings", () => { window.__settings = true; }));
+  await dlg.getByRole("button", { name: "Open Settings" }).click();
+  if (!(await page.evaluate(() => window.__settings))) throw new Error("Open Settings did not ask the shell");
+  await drawer.getByRole("button", { name: "Choose…" }).click();
   await dlg.getByRole("textbox").fill("legal");
   await dlg.getByRole("button", { name: "Search", exact: true }).click();
   await dlg.getByRole("button", { name: /Legal/ }).click();
@@ -107,6 +121,24 @@ await step("SharePoint trigger: the picker fills library and folder", async () =
   const vals = await drawer.locator("input").evaluateAll((els) => els.map((e) => e.value));
   if (!vals.includes("b!D1") || !vals.includes("Contracts/2026")) throw new Error("fields: " + vals.join("|"));
   await page.screenshot({ path: `${OUT}/t5-drawer.png` });
+});
+
+await step("google file trigger: account, shared drive and folder picker", async () => {
+  await seed("gfiles", `id: gfiles\ntriggers: [{type: google, event: file.changed, account: ana@gmail.com, drive_id: me, folder: Old}]\nstages:\n  - {id: a, type: tool, tool: http_call, args: {url: "http://x"}}\n`);
+  await open("gfiles");
+  await page.locator(".wfx-node", { hasText: "file.changed" }).first().click();
+  const drawer = page.locator("aside.drawer");
+  await drawer.getByRole("button", { name: "Choose…" }).click();
+  const dlg = page.getByRole("dialog", { name: "Choose a drive or folder" });
+  await dlg.getByRole("button", { name: "Team of ana@gmail.com" }).click();
+  await dlg.getByRole("button", { name: "Contracts" }).click();
+  await dlg.getByText("No folders in here.").waitFor();
+  await page.screenshot({ path: `${OUT}/t6-google-picker.png` });
+  await dlg.getByRole("button", { name: "Watch this folder" }).click();
+  await dlg.waitFor({ state: "detached" });
+  const vals = await drawer.locator("input").evaluateAll((els) => els.map((e) => e.value));
+  if (!vals.includes("SD1") || !vals.includes("Contracts")) throw new Error("fields: " + vals.join("|"));
+  await page.screenshot({ path: `${OUT}/t6-google-drawer.png` });
 });
 
 console.log("page errors:", errs.length ? "\n" + errs.slice(0, 8).join("\n") : "none");

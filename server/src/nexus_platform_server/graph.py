@@ -14,17 +14,87 @@ org credential (write-only) resolved by the caller.
 from __future__ import annotations
 
 import asyncio
+import re
 import time
 from collections.abc import AsyncIterator, Awaitable, Callable
 from typing import Any
+from urllib.parse import quote, unquote, urlparse
 
 import httpx
+
+
+TRANSIENT = frozenset({429, 502, 503, 504})
+_ATTEMPTS = 3
+_RETRY_BUDGET_S = 15.0  # total wait of one read: somebody may be looking at a spinner
+_TOKEN_RE = re.compile(r"^[A-Za-z0-9_.\-]{1,80}$")
+_SITE_REF = re.compile(r"^[A-Za-z0-9.-]+(:/[^?#\\]+)?$")
 
 
 class GraphError(Exception):
     def __init__(self, message: str, status: int = 0) -> None:
         super().__init__(message)
         self.status = status
+
+
+def failure_info(resp: httpx.Response) -> tuple[str, str]:
+    """(Graph error code, request-id) of a failed response: the only parts of it that may be
+    logged or shown. The message can quote user data, so it never leaves here."""
+    try:
+        body = resp.json()
+        err = body.get("error") if isinstance(body, dict) else None
+        code = str(err.get("code") or "") if isinstance(err, dict) else ""
+    except ValueError:
+        code = ""
+    rid = resp.headers.get("request-id", "")
+    return (code if _TOKEN_RE.match(code) else ""), (rid if _TOKEN_RE.match(rid) else "")
+
+
+def valid_site_ref(site: str) -> bool:
+    """``host`` or ``host:/sites/x``. The value goes into a Graph path: nothing that
+    could change which resource is read."""
+    decoded = unquote(site)
+    return bool(_SITE_REF.match(site)) and not (
+        "?" in decoded or "#" in decoded or "\\" in decoded
+        or any(part in (".", "..") for part in decoded.split("/"))
+    )
+
+
+def is_personal_site(info: dict[str, Any]) -> bool:
+    """A user's OneDrive site (or one without a usable address): never listed as a site."""
+    url = urlparse(str(info.get("webUrl") or ""))
+    return bool(not url.netloc or info.get("isPersonalSite") or url.path.strip("/").startswith("personal/")
+                or "-my.sharepoint." in url.netloc)
+
+
+def site_ref_from_link(text: str) -> str:
+    """Site of a pasted SharePoint address (page, folder or sharing link) as ``host:/sites/x``;
+    "" when the text is not one."""
+    raw = text.strip()
+    try:
+        url = urlparse(raw if "://" in raw else f"https://{raw}")
+        host = (url.hostname or "").lower()
+    except ValueError:  # e.g. an unbalanced "["
+        return ""
+    if ".sharepoint." not in host or " " in host:
+        return ""
+    parts = [unquote(p) for p in url.path.split("/") if p]
+    if parts and re.fullmatch(r":[a-z]:", parts[0]):  # sharing link: /:f:/s/Legal/..., /:f:/r/sites/Legal/...
+        parts = parts[1:]
+        if parts and parts[0] == "r":
+            parts = parts[1:]
+        elif parts:
+            parts[0] = {"s": "sites", "t": "teams"}.get(parts[0], parts[0])
+    if len(parts) < 2 or parts[0].lower() not in ("sites", "teams"):
+        return host
+    ref = f"{host}:/{parts[0]}/{quote(parts[1], safe='')}"
+    return ref if valid_site_ref(ref) else ""
+
+
+def _retry_wait(resp: httpx.Response, attempt: int) -> float:
+    try:
+        return max(0.0, float(resp.headers["retry-after"]))
+    except (KeyError, ValueError):
+        return float(2**attempt)
 
 
 class GraphClient:
@@ -86,26 +156,30 @@ class GraphClient:
     ) -> httpx.Response:
         """`url` relative to the Graph base or absolute (nextLink/deltaLink).
 
-        ``retry_429`` (interactive callers only) waits ``Retry-After`` (capped) once.
+        Throttling and transient failures (``TRANSIENT``) are retried for reads only: every GET,
+        plus the POSTs that just query and say so with ``retry_429``. A write is never repeated.
+        ``Retry-After`` is honoured within ``_RETRY_BUDGET_S``; a longer one ends the attempts.
         """
         token = await self._ensure_token()
         full = url if url.startswith("http") else f"{self.base}{url}"
         if not full.startswith(self.base):
             raise GraphError("URL outside the configured Graph")  # forged nextLink
         hdrs = {**(headers or {}), "Authorization": f"Bearer {token}"}
-        for attempt in range(2 if retry_429 else 1):
+        attempts = _ATTEMPTS if retry_429 or method == "GET" else 1
+        waited = 0.0
+        for attempt in range(attempts):
             try:
                 resp = await self._http.request(
                     method, full, json=json, content=content, headers=hdrs, follow_redirects=False,
                 )
             except httpx.HTTPError as exc:
                 raise GraphError(f"Graph unreachable: {type(exc).__name__}") from exc
-            if resp.status_code != 429 or attempt:
+            if resp.status_code not in TRANSIENT or attempt == attempts - 1:
                 break
-            try:
-                wait = min(10.0, max(0.0, float(resp.headers.get("retry-after", "1"))))
-            except ValueError:
-                wait = 1.0
+            wait = _retry_wait(resp, attempt)
+            if waited + wait > _RETRY_BUDGET_S:
+                break
+            waited += wait
             await asyncio.sleep(wait)
         return resp
 

@@ -95,5 +95,18 @@
   "shell.approvals.sessionNote": "Approving allows ordinary actions in the allowed apps for 15 min. Enter, newlines in typed text, shortcuts and send/delete/pay still ask.",
   "shell.approvals.errOffline": "The computer is offline.",
   "shell.nav.handover": "Handover",
-  "shell.nav.collab": "Collaboration"
+  "shell.nav.collab": "Collaboration",
+  "shell.nav.system": "System",
+  "shell.user.thisMac": "This Mac",
+  "shell.welcome.title": "Welcome to Nexus",
+  "shell.welcome.lede": "Everything runs on this Mac. Your data only leaves it for the services you connect, such as the model provider.",
+  "shell.welcome.language": "Language",
+  "shell.welcome.model": "Choose a model",
+  "shell.welcome.modelHelp": "Download a model to use on this Mac, or add a provider with your API key. You can change this later in System.",
+  "shell.welcome.accept": "I have read and accept the",
+  "shell.welcome.license": "license",
+  "shell.welcome.restore": "Restore a backup",
+  "shell.welcome.start": "Start",
+  "shell.model.noTools": "no tools",
+  "shell.model.noToolsTitle": "In the last test this model ignored tools: the agent can only talk"
 }

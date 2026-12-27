@@ -30,6 +30,8 @@ import {
 } from "lucide-react";
 import { ApiError, api, getToken, setToken } from "./api";
 import type { Me } from "./types";
+import { isStandalone, setEdition, shows } from "./edition";
+import Welcome, { welcomePending } from "./screens/Welcome";
 import { setThemeSetting, useThemeEffect, useThemeSetting, type ThemeSetting } from "./styles/theme";
 import { SettingsDialog } from "./components/SettingsDialog";
 import { CommandPalette, useCommandPaletteShortcut } from "./components/CommandPalette";
@@ -53,8 +55,10 @@ import Admin from "./screens/Admin";
 import Sessions from "./screens/Sessions";
 import Knowledge from "./screens/Knowledge";
 import { OPEN_KB_EVENT } from "./components/kb/KbLink";
+import { OPEN_SETTINGS_EVENT } from "./settingsEvent";
 import { applyAccountLanguage, fmtCurrency, useT } from "./i18n";
 import { toast } from "./components/ui";
+import { googleErrorKey } from "./components/settings/sections/GoogleSection";
 import { m365ErrorKey } from "./components/settings/sections/M365Section";
 // Mind (graphs, heartbeat, dreams) is heavy: only downloaded on open.
 const Mente = lazy(() => import("./screens/Mente"));
@@ -155,11 +159,13 @@ function Shell() {
         setSatelliteAllowed(featureAllowed(c, "can_satellite"));
       })
       .catch(() => { setWorkflowsAllowed(false); setDashboardsAllowed(false); setSatelliteAllowed(false); });
-    api<{ grants: unknown[] }>("GET", "/api/handover/grants")
+    if (!isStandalone()) api<{ grants: unknown[] }>("GET", "/api/handover/grants")
       .then((r) => setHandoverCount(r.grants.length))
       .catch(() => setHandoverCount(0));
   }, [signedIn]);
   const [me, setMe] = useState<Me | null>(null);
+  const [welcome, setWelcome] = useState(false);
+  useEffect(() => { if (me) setWelcome(welcomePending()); }, [me]);
   const openCollab = useCallback(() => setView("collab"), []);
   const collab = useCollabNews(signedIn, me?.email ?? "", openCollab);
   // Account language (null = follow the browser) applies as soon as the profile arrives.
@@ -180,6 +186,11 @@ function Shell() {
   const suggestionCount = useSuggestionCount(me !== null, view);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  useEffect(() => {
+    const onOpen = () => setSettingsOpen(true);
+    window.addEventListener(OPEN_SETTINGS_EVENT, onOpen);
+    return () => window.removeEventListener(OPEN_SETTINGS_EVENT, onOpen);
+  }, []);
   // Platform version (master only): notice + update button next to the admin
   // nav item. Polling — including the restart window — lives in usePlatformVersion.
   const { info: versionInfo, requestUpdate } = usePlatformVersion();
@@ -248,17 +259,25 @@ function Shell() {
     setThemeSetting(resolvedTheme() === "dark" ? "light" : "dark");
   }, []);
 
-  // Return from the Microsoft 365 consent (gateway redirects to "/?m365=connected|m365_error=<code>").
+  // Return from a connector's consent (gateway redirects to "/?m365=connected|m365_error=<code>",
+  // same for google).
   useEffect(() => {
     const url = new URL(window.location.href);
-    const ok = url.searchParams.get("m365");
-    const err = url.searchParams.get("m365_error");
-    if (!ok && !err) return;
-    url.searchParams.delete("m365");
-    url.searchParams.delete("m365_error");
-    window.history.replaceState({}, "", url.pathname + url.search + url.hash);
-    if (ok === "connected") toast(t("settings.m365.justConnected"), "success");
-    else if (err) toast(t(m365ErrorKey(err)), "error");
+    let found = false;
+    for (const [name, okKey, errKey] of [
+      ["m365", "settings.m365.justConnected", m365ErrorKey],
+      ["google", "settings.google.justConnected", googleErrorKey],
+    ] as const) {
+      const ok = url.searchParams.get(name);
+      const err = url.searchParams.get(`${name}_error`);
+      if (!ok && !err) continue;
+      found = true;
+      url.searchParams.delete(name);
+      url.searchParams.delete(`${name}_error`);
+      if (ok === "connected") toast(t(okKey), "success");
+      else if (err) toast(t(errKey(err)), "error");
+    }
+    if (found) window.history.replaceState({}, "", url.pathname + url.search + url.hash);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -289,6 +308,7 @@ function Shell() {
           return api<Me>("GET", "/auth/me");
         })
         .then((profile) => {
+          setEdition(profile.edition);
           setMe(profile);
           setView("chat");
         })
@@ -316,6 +336,7 @@ function Shell() {
     }
     api<Me>("GET", "/auth/me")
       .then((profile) => {
+        setEdition(profile.edition);
         setMe(profile);
         // Direct link to an app (#/apps/<folder>) opens straight on the Apps screen.
         setView(window.location.hash.startsWith("#/apps") ? "apps" : "chat");
@@ -351,6 +372,12 @@ function Shell() {
   if (view === "auth")
     return <AuthScreen acceptToken={acceptToken} resetToken={resetToken} onAuthed={(profile) => { setMe(profile); setView("chat"); }} />;
 
+  if (welcome)
+    return <Welcome
+      onDone={() => setWelcome(false)}
+      onRestore={() => { window.location.hash = "#/admin/backup"; setView("admin"); setWelcome(false); }}
+    />;
+
   const meSafe = me!;
   const quota = meSafe.quota;
   const showQuota = quota && !quota.unlimited;
@@ -382,7 +409,7 @@ function Shell() {
           <span className="brand-word">nexus</span>
         </div>
         <nav>
-          {NAV.filter((item) => (item.id !== "workflows" || workflowsAllowed) && (item.id !== "dashboards" || dashboardsAllowed) && (item.id !== "handover" || handoverCount > 0)).map((item) => (
+          {NAV.filter((item) => shows("nav", item.id) && (item.id !== "workflows" || workflowsAllowed) && (item.id !== "dashboards" || dashboardsAllowed) && (item.id !== "handover" || handoverCount > 0)).map((item) => (
             <button
               key={item.id}
               className={`nav-item ${view === item.id ? "active" : ""}`}
@@ -400,17 +427,18 @@ function Shell() {
               <button
                 className={`nav-item ${view === "admin" ? "active" : ""}`}
                 onClick={() => setView("admin")}
-                title={collapsed ? t("shell.nav.admin") : undefined}
+                title={collapsed ? t(isStandalone() ? "shell.nav.system" : "shell.nav.admin") : undefined}
               >
                 <ShieldCheck size={16} />
-                <span>{t("shell.nav.admin")}</span>
+                <span>{t(isStandalone() ? "shell.nav.system" : "shell.nav.admin")}</span>
               </button>
-              <UpdateNotice
+              {/* the Mac app updates itself */}
+              {!isStandalone() && <UpdateNotice
                 info={versionInfo}
                 state={updateState}
                 collapsed={collapsed}
                 onStart={startUpdate}
-              />
+              />}
             </>
           )}
         </nav>
@@ -622,14 +650,15 @@ function UserMenu({
     };
   }, [open]);
   const quota = me.quota;
+  const name = isStandalone() ? t("shell.user.thisMac") : me.email; // the local account has no real e-mail
   return (
     <div className="user-menu" ref={ref}>
       {open && (
         <div className="user-pop" role="menu">
-          <div className="user-pop-head">
+          {!isStandalone() && <div className="user-pop-head">
             <span className="email">{me.email}</span>
             <span className="muted">{me.role === "master" ? t("shell.user.master") : t("shell.user.regular")}</span>
-          </div>
+          </div>}
           {quotaPct !== null && quota && (
             <div className="user-pop-quota">
               <div className="row">
@@ -664,9 +693,9 @@ function UserMenu({
           <button className="user-pop-item" role="menuitem" aria-label={t("shell.user.settings")} onClick={() => { setOpen(false); onSettings(); }}>
             <Settings size={15} /> {t("shell.user.settings")}
           </button>
-          <button className="user-pop-item" role="menuitem" onClick={onLogout}>
+          {!isStandalone() && <button className="user-pop-item" role="menuitem" onClick={onLogout}>
             <LogOut size={15} /> {t("shell.user.logout")}
-          </button>
+          </button>}
         </div>
       )}
       <button
@@ -674,11 +703,11 @@ function UserMenu({
         onClick={() => setOpen((v) => !v)}
         aria-haspopup="menu"
         aria-expanded={open}
-        title={collapsed ? me.email : undefined}
+        title={collapsed ? name : undefined}
       >
-        <span className="avatar">{me.email[0].toUpperCase()}</span>
+        <span className="avatar">{name[0].toUpperCase()}</span>
         <span className="user-meta">
-          <span className="email">{me.email}</span>
+          <span className="email">{name}</span>
           {quotaPct !== null && <span className="quota-line"><span style={{ width: `${quotaPct}%` }} /></span>}
         </span>
       </button>

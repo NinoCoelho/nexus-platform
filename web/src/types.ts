@@ -4,6 +4,8 @@
 // Commercial use requires a separate license.
 
 export type Me = {
+  /** "standalone" = single-user Mac app */
+  edition?: string;
   id: string;
   /** Idioma da interface gravado na conta (null/ausente = seguir o navegador). */
   language?: string | null;

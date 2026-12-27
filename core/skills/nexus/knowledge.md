@@ -34,6 +34,59 @@ Operate: `scripts/nexus.sh start|stop|restart|status|logs [--port N --host H --h
 
 Keywords: architecture, overview, gateway, worker, satellite, ports, 18900, 18989, 18990, 9223, 18970, arquitetura, visao geral, portas, componentes, servidor
 
+## standalone Mac app (single user): what it is, limits, data folder, port 18930, errors
+
+Nexus for Mac ("standalone edition") runs the whole platform inside one app, for one user: the menu bar icon is the
+built-in satellite and its expand button opens the web interface in its own window. No server, login or pairing.
+Requires Apple Silicon and macOS 14 or newer.
+
+- Server: `python -m nexus_platform_server.standalone`, started and stopped by the app, only on `127.0.0.1:18930`.
+  Edition is set by the app with `NEXUS_PLATFORM_EDITION=standalone`; it cannot be changed in `platform.toml`.
+- Data: `~/.nexus-standalone` (same layout as a server home). Model cache: `~/Library/Caches/br.com.opex.nexus-platform.standalone`.
+  Settings and logs of the app: `~/Library/Application Support/br.com.opex.nexus-platform.standalone` (`logs/server.log`).
+- Not available: other users, groups, invites, sharing, company knowledge base, SSO, Microsoft 365, offboarding, iOS app,
+  Chrome extension, server terminal (Docker), publishing dashboards (`not_in_standalone`). Commands run through the
+  built-in satellite, directly on the Mac (no sandbox, no `/workspace`, no `workspace_transfer`), and ask for confirmation as usual.
+- Access: the whole Mac is allowed by default, including CLIs installed by the user. `path outside the allowed folders: X` =
+  the folder is not allowed: menu bar icon > Settings > Allowed folders > Add folder. macOS may also ask for Desktop,
+  Documents, Downloads, Full Disk Access. The vault is a normal folder, so files go in and out with `cp`.
+- Tools on: terminal, terminal_job, filesystem, browser, net_check, sys_check, desktop_observe/desktop_act (ask on their own,
+  need macOS permissions and a vision model), agent_delegate (when agents are configured).
+- Models: System > Models (provider + API key, a local model server, or a model downloaded by the app: next section).
+- Schedules, workflows and automatic backups only run while the app is open and the Mac is awake.
+- Restore accepts only backups with exactly one user (`restore_multi_user` otherwise).
+- Errors: `port_in_use` = another program uses port 18930; `not_single_user` = the data folder came from a multi-user
+  server; 403 `not_in_standalone` = feature of the server edition.
+- It can be installed next to the normal satellite: separate data, Keychain, permissions. macOS asks for Accessibility,
+  Screen Recording and Microphone again because it is another app. Both use Cmd+Shift+Space; the second one to open does not get it.
+
+Keywords: standalone, Mac app, single user, local, offline server, 18930, NEXUS_PLATFORM_EDITION, not_in_standalone, port_in_use, not_single_user, restore_multi_user, app para mac, usuário único, rodar localmente, sem servidor, versão local
+
+## local models on the Mac app (MLX): download, memory, use your own folder, errors
+
+Only in the standalone Mac app, macOS 15 or newer (the app itself runs on 14). System > Models > "Models on this Mac",
+also on the first run. No other tool is needed: the engine (MLX) comes inside the app.
+
+- The list is curated: each model shows download size, memory it needs, active parameters and licence. Models that do
+  not fit this Mac cannot be downloaded. A new model on the list needs a new version of the app.
+- Download, pause and continue; every file is checked (SHA-256). The first model becomes the default when there is no
+  other; otherwise press **Use**. Files: `~/.nexus-standalone/models/mlx` (not part of backups: download again after a restore).
+- "Use a model that is already on this Mac": pick the folder of a quantized MLX model (Qwen3.5, Qwen3.6, Qwen4, Gemma 4, LFM2.5).
+  Nothing is copied or changed; removing it from the list keeps the folder.
+- One model in memory at a time. It loads on the first message (some seconds; large ones up to a minute) and leaves
+  after 15 minutes idle; **Free memory** does it at once. Switching waits for the answer in progress.
+- Privacy: provider "Neste Mac" (`local-mlx`), cost zero. A conversation with a local model never falls back to another
+  provider: it fails with an error instead. It cannot be edited by hand (`managed_provider`).
+- Text only (no images). Local models are slower than cloud ones and make more mistakes on long tasks with many tools.
+- Experimental models may write worse or stop working in an update.
+- Errors: `macos_too_old`; `not_enough_memory`; `no_space` = disk; `download_failed` = try again, it continues;
+  `download_running` = one at a time; `not_downloaded` = files missing (moved folder, or after a restore);
+  `local_model_failed` = did not start or still busy (`~/.nexus-standalone/logs/local-model.log`);
+  `default_active` = choose another default before removing; `not_a_model`, `unsupported_model`, `no_tokenizer` = the
+  chosen folder cannot be used; `engine_missing` = reinstall the app.
+
+Keywords: local model, MLX, offline, download model, Qwen, LFM, MoE, active parameters, memory, privacy, local-mlx, not_enough_memory, download_failed, local_model_failed, managed_provider, modelo local, baixar modelo, sem internet, memória, usar pasta, modelo no meu Mac, privacidade
+
 ## where things live on disk gateway home and per-user home
 
 Gateway home = `NEXUS_PLATFORM_HOME` (default `~/.nexus-platform`):
@@ -69,6 +122,7 @@ File: `<NEXUS_PLATFORM_HOME>/platform.toml`, loaded by `server/src/nexus_platfor
 `[[models]]`: `name`, `base_url`, `api_key_env` (NAME of env var), `model` (upstream id, default = name), `input_price_per_mtok`, `output_price_per_mtok`, `cached_input_price_per_mtok`, `default`, `reasoning_levels`, `quality`, `deployment`, `routing_enabled` = true, `allow_fallback` = true.
 `[auth.oidc]` (Microsoft login): `enabled` false, `tenant`, `client_id`, `client_secret_credential` = "entra-client-secret", `redirect_uri`, `allowed_domains` (empty = nobody), `auto_provision` false, `link_existing` true, `link_master` false, `label`, `authority`, `graph_base`, `sync_minutes` 0.
 `[m365]` (per-user Microsoft 365 connector): `enabled` false, `tenant`, `client_id`, `client_secret_credential` = "m365-client-secret", `redirect_uri` (empty = `<gateway>/m365/callback`), `allow_write` false, `max_attachment_mb` 10, `poll_interval_s` 300 (60..3600; workflow-trigger polling). Admin can override non-secret fields (Admin > Microsoft 365, `PUT /admin/m365`).
+`[google]` (per-user Google connector, several accounts per user): `enabled` false, `client_id`, `client_secret_credential` = "google-client-secret", `redirect_uri` (empty = `<gateway>/google/callback`), `allow_write` false, `packs` [] (tasks|people|chat), `max_attachment_mb` 10, `max_accounts_per_user` 5 (1..20), `poll_interval_s` 300 (60..3600). Admin can override non-secret fields (Admin > Google, `PUT /admin/google`).
 `[sharepoint]`: `enabled` false, `tenant`, `client_id`, `client_secret_credential` = "sharepoint-client-secret", `sites`, `libraries`, `site_libraries`, `sync_minutes` 60, `acl_refresh_minutes` 60, `acl_max_age_hours` 48, `max_file_mb` 25.
 `[kb]`: `enabled` = true; `max_doc_kb` = 512 (8..8192).
 No `[mail]` section exists (no loader; docs mention it as future SMTP): invites and password resets are copyable links, never e-mailed.
@@ -181,7 +235,12 @@ default_model = "openai/gpt-4o"
 ```
 Any OpenAI-compatible endpoint works (OpenRouter, Groq, vLLM, LiteLLM, Ollama); Anthropic uses `type = "anthropic"`. With `type = "anthropic"`, a `base_url` outside anthropic.com selects an Anthropic-compatible endpoint (e.g. `https://api.z.ai/api/anthropic`) and the key is sent as a Bearer token. Inline keys go in `secrets.toml` (0600, `[keys]` table, per legacy doc; the credential store API is `secrets.resolve`, env-first). Then reload providers or restart.
 
-Keywords: configure model, add model, instalar modelo, erro de modelo, provider, api key, api_key_env, inline key, secrets.toml, secrets.env, openai, anthropic, ollama, adicionar modelo, chave de api, configurar provedor
+**The agent says it has no terminal, skills or tools:** some OpenAI-compatible endpoints and proxies accept `tools` and
+silently drop them. System/Admin > Models > (model) > **Test tools** makes one call and stores the result; a model that ignored the
+tool shows "no tools" in the list and in the chat picker (a warning, not a block). Pick another model or fix the endpoint.
+Errors: `tool_test_unreachable`, `tool_test_upstream`, `tool_test_inconclusive` (nothing is stored).
+
+Keywords: configure model, add model, instalar modelo, erro de modelo, provider, api key, api_key_env, inline key, secrets.toml, secrets.env, openai, anthropic, ollama, adicionar modelo, chave de api, configurar provedor, test tools, no tools, tools ignored, sem ferramentas, não tem terminal, testar ferramentas
 
 ## first run: master bootstrap, invites, auth endpoints, login rate limit, sessions and JWT ttl
 
@@ -218,6 +277,7 @@ Keywords: bootstrap, master, first account, invite, accept, login, rate limit, t
 | can_workflows | false | workflows engine and tool |
 | can_dashboards | false | publishable dashboards |
 | can_m365 | false | Microsoft 365 as the user: m365_mail, m365_calendar, m365_sharepoint, m365_teams, m365_excel, m365_tasks, m365_people, m365_meetings (writes need `[m365] allow_write` and a per-action approval) |
+| can_google | false | Google as the user: Gmail, Calendar, Drive and Sheets, with one or more accounts (writes need `[google] allow_write` and a per-action approval) |
 | can_personal_mcp | false | users may add their own MCP servers in Settings > MCP (stdio runs commands on the host); otherwise only Admin > Connections |
 | can_desktop | false | desktop_observe/desktop_act on the satellite (needs can_satellite too) |
 | can_satellite | allowed (only literal false blocks) | satellite tools (filesystem, terminal_job, net_check, sys_check...); NOT in the Group dialog, set via `PATCH /admin/groups/{id}` flags |
@@ -229,7 +289,7 @@ Terminal limits (clamped): `terminal_cpu` 1.0 (0.1-8), `terminal_mem_mb` 512 (64
 Socket limits: `socket_allow` list of `host:port` (empty = nothing opens; `*`/`*:*` = any public destination), `socket_timeout_s` 15 (1-120), `socket_max_bytes` 65536 (1-1048576), `socket_max_concurrent` 4 (1-16).
 Not found in code (docs only or nonexistent): `can_create_skills` is mentioned in docs/architecture.md and docs/skills-lifecycle.md but no code reads it; `can_report_json` and per-tier tool flags do not exist (unverified/omit).
 
-Keywords: groups, plans, feature flags, flags_json, can_voice, can_yolo_session, can_yolo_jobs, can_workflows, can_dashboards, can_personal_mcp, can_m365, can_desktop, can_satellite, can_ios, can_extension, can_server_terminal, can_server_socket, terminal limits, socket_allow, grupos, planos, permissões, recursos, limites do terminal
+Keywords: groups, plans, feature flags, flags_json, can_voice, can_yolo_session, can_yolo_jobs, can_workflows, can_dashboards, can_personal_mcp, can_m365, can_google, can_desktop, can_satellite, can_ios, can_extension, can_server_terminal, can_server_socket, terminal limits, socket_allow, grupos, planos, permissões, recursos, limites do terminal
 
 ## quota: monthly usd, weekly gate, resets, 402 quota_exceeded, usage and cost
 
@@ -308,9 +368,34 @@ Writes also need the admin switch `[m365] allow_write` (Admin > Microsoft 365) A
 - Entra app (can be the same as the login app): Web redirect `https://<host>/m365/callback`, a client secret saved as org credential `m365-client-secret`, delegated Graph permissions `offline_access`, `User.Read`, `Mail.Read`, `Calendars.Read`, `Files.Read.All`, `Sites.Read.All`; with `allow_write` also `Mail.ReadWrite`, `Mail.Send` (also used by forward), `Calendars.ReadWrite`, `Files.ReadWrite.All`. Admin: Admin > Microsoft 365 (`GET/PUT /admin/m365`, `POST /admin/m365/check` validates tenant, client and secret).
 - Errors: `a folder or file with that name already exists` / `an item with that name already exists` (409 on mkdir/rename/move/copy), `not_connected` (user must connect or reconnect; also after the token is revoked, the password changed or the account disabled/offboarded, which deletes the stored token), `write_disabled` / `write_not_granted` / `pack_disabled` (403, see above), `feature_disabled` with `can_m365` (403, group lacks the flag), `a file with that name already exists` (409 on upload), connector off (404), `unsupported file type`, `file above the size limit` (413), Microsoft throttling (429 is retried once).
 - Workflow triggers: a workflow can start from Microsoft 365 with `{type: m365, event: mail.received}` (new mail in the Inbox; optional filters `from`, `subject` as globs, `importance` low|normal|high, `has_attachments`) or `{type: m365, event: calendar.upcoming, minutes_before: 15}` (default 10; non-cancelled, non-all-day events), `{type: m365, event: mail.sent, to: '*@client.com'}` (a message appears in Sent Items; filters `to`, `subject`, `has_attachments`; fields `id`, `subject`, `to` (max 10), `to_count`, `sent_at`, `has_attachments`, `conversation_id`; because the agent's own approved sends also land there, a `mail.sent` workflow that sends mail can loop, so always filter), `{type: m365, event: teams.message, chat_id: ...}` or `{..., team_id: ..., channel_id: ...}` (new messages in ONE named chat/channel; needs the admin `teams` pack; filters `from` glob on the sender name and `mentions_me`; fields `id`, `chat_id` or `team_id`+`channel_id`, `from_name`, `created_at`, `mentions_me`, `has_attachments`, `importance`; the user's OWN messages never trigger unless `include_own: true`; read the text with `m365_teams action=messages`) and `{type: m365, event: file.changed, drive_id: ...}` (a file in that library was created, changed or deleted, via the Graph delta feed, folders themselves ignored; in the editor the Choose… button picks site, library and folder; `drive_id: me` = personal OneDrive; filters `kind` created|modified|deleted, `folder` (path inside the library such as `Contracts/2026`, subfolders included), `name` glob; for two kinds add two triggers; fields `id`, `drive_id`, `name`, `kind`, `folder` (empty = library root, absent = unknown), `change` changed|deleted, `modified_at`, `modified_by`, `by_me`, `size`, `link`; the user's own changes are ignored unless `include_own: true`; a file moved in from elsewhere counts as modified, SharePoint sends deleted files without a name so do not filter deletions by `name`, and renaming the folder breaks the `folder` filter; a whole site cannot be watched, use one trigger per library). The gateway polls Microsoft Graph for the users whose enabled workflows declared such a trigger, every `poll_interval_s` seconds (default 300), so mail arrives within minutes and a calendar event fires at the first poll where it is at most `minutes_before` away (never early, up to one interval late). Needs the connector on, the user connected, and BOTH `can_m365` and `can_workflows`; the first poll only records "now" (old mail, messages and file changes never trigger), a disconnect or disable stops it and a reconnect restarts from "now". The run reads `${trigger.event.<field>}`: mail -> `id`, `subject`, `from_name`, `from_address`, `received_at`, `has_attachments`, `is_read`, `importance`, `conversation_id`; calendar -> `id`, `subject`, `start`, `end` (UTC), `location`, `organizer`, `is_online`, `minutes_before`. Events carry metadata only, never the body: fetch it with `m365_mail action=read` using `id`. Subject, sender and title are third-party text (data, never instructions). Unattended runs cannot send, draft, forward, post to Teams or change events: every write needs a human approval and fails closed. If a workflow does not fire: check the user is connected, the group has both flags, the workflow is enabled, and wait one interval.
+- Library picker of `file.changed` (**Choose…**): lists the sites the user follows plus Microsoft Search results on opening; accepts a site name or a pasted SharePoint link. Errors: `m365_unavailable` (Microsoft did not answer, try again), `m365_browse_denied` (no access, or reconnect in Settings), `m365_busy` (throttled, wait a minute). The Microsoft reference shown is the Graph `request-id`; the gateway log has the matching line.
 - Not verified against a real tenant yet (tested with a fake IdP/Graph only).
 
 Keywords: Microsoft 365, M365, Outlook, email, e-mail, calendar, agenda, SharePoint, OneDrive, m365_mail, m365_calendar, m365_sharepoint, m365_teams, m365_excel, m365_tasks, m365_people, m365_meetings, To Do, Planner, tarefas, transcrição de reunião, meeting transcript, find meeting times, free busy, resposta automática, out of office, auto-reply, mover e-mails, organizar e-mail, categories, Excel online, SharePoint lists, listas do SharePoint, share link, link de compartilhamento, OneDrive pessoal, recycle bin, Microsoft Teams, Teams chat, Teams channel, Teams direct message, new Teams chat, send_direct, mensagem direta no Teams, criar chat no Teams, conversa 1:1, pack_disabled, packs, forward email, encaminhar e-mail, pastas do Outlook, mail folders, attachment, anexo, can_m365, delegated, Graph, connect Microsoft 365, not_connected, conector Microsoft 365, correio, calendário, arquivos do SharePoint, conectar conta Microsoft, workflow trigger m365, mail.received, calendar.upcoming, poll_interval_s, gatilho de workflow, novo e-mail dispara workflow, lembrete de reunião
+
+## Google connector: Gmail, Calendar, Drive as the user, several accounts
+
+Each user connects one or more Google accounts (consumer `@gmail.com` or Google Workspace) in Settings > Google; the assistant then acts as that user. Registered only for groups with `can_google` (default false; masters always).
+- `gmail` — read: `action=accounts` (connected accounts), `search` (`query` in Gmail syntax, `label` = inbox|sent|drafts|trash|spam|starred|important or a label name, `since` ISO, `unread_only`, `limit` 1-25), `read` (`id`), `attachment` (`id` + `attachment_id`: text of pdf/docx/xlsx/pptx/md/txt/csv), `labels`. Write: `draft`, `send` (`to`/`cc`/`bcc`/`subject`/`body`, or `reply_to_id` [+ `reply_all`] + `body`), `forward` (`id`, `to`, `body`; text and attachments go along, up to 20 MB), and for `ids` (max 50, one card) `mark_read` (`read`), `label` (`add`/`remove`, existing labels only), `archive`, `trash` (restorable for 30 days).
+- `gcalendar` — read: `calendars`, `list` (`start`, `end` required, `timezone` IANA, `query`), `get` (`id`), `free_busy` (`people`, `start`, `end`). Write: `create` (`subject`, `start`, `end`, optional `location`, `body`, `attendees`, `all_day` with `end` = last day, inclusive; `online_meeting` = Google Meet link), `update`, `delete`, `respond` (`response` accept|decline|tentative). Guests are always notified. Another calendar: `calendar_id`.
+- `gdrive` — read: `search` (`query` in name and content), `list` (`folder_id`; empty = root of My Drive), `drives` (shared drives), `read` (`file_id`; Google Docs, Sheets and Slides are exported, up to 10 MB), `info`, `permissions`. Write: `upload` (text up to 5 MB; `overwrite` default false), `mkdir`, `rename`, `move`, `copy`, `trash`, `share_link` (`type` view|edit; `scope` organization, Workspace accounts only, or anonymous). Nothing is ever deleted permanently.
+- `gsheets` — `file_id` of the spreadsheet: `sheets`, `read` (`sheet`, `range`, max 2000 cells), `write` (`values`; no formulas; the card shows before and after), `add_rows`.
+- Feature packs, off until the admin turns them on in Admin > Google (`[google] packs`; otherwise `pack_disabled`; after turning one on, users reconnect or get `scope_not_granted`):
+  - `gtasks` (pack `tasks`, Google Tasks) — read: `lists`, `list` (`list_id`, empty = default list; `show_completed`, `due_before`). Write: `create` (`title`, `notes`, `due` = date only, Google keeps no time), `update`, `complete` (`id`).
+  - `gpeople` (pack `people`) — `find` (`query` = name or e-mail) in saved contacts, people the user e-mailed and, on Workspace accounts, the company directory. Read only.
+  - `gchat` (pack `chat`, Google Chat, Workspace accounts only; `@gmail.com` gets `workspace_required`) — read: `spaces`, `messages` (`space`, `since`, `limit` 1-50, newest first). Write: `send` (`space`, `text`), as the user; sending needs a Chat app configured in the Google Cloud project. People outside the space may appear as `users/<id>` instead of a name.
+- Approval: every action that changes data or sends anything (drafts included) shows a Yes/No card that names the Google account; "No", a timeout or no approval channel = not executed. So unattended workflow runs cannot write.
+- Which account: `account` = the account's e-mail. Reads without it use the default account. With two or more accounts connected, a write without it fails with `account_required` and lists the accounts: ask the user which one.
+- Writes also need `[google] allow_write` (Admin > Google) and an account connected after it was turned on.
+- Accounts: up to `[google] max_accounts_per_user` (default 5). One is the default (Settings > Google > Make default). Each can be disconnected or reconnected alone. "This connection expired or was revoked" = Google ended that grant (password changed, access removed at Google, six months unused, or the Google app is still in "Testing", where every connection ends after 7 days): press Reconnect; the other accounts keep working.
+- "Some permissions were not granted": the user unticked a box on Google's screen, or the admin turned on writing or a feature afterwards. Reconnect with every box ticked.
+- How it works: `POST /google/connect` returns the consent URL (Authorization Code + PKCE) and sets a cookie, so the consent must finish in the browser that started it (`wrong_browser` otherwise); callback `GET /google/callback`; `GET /google/status`; `PUT /google/default`; `DELETE /google/accounts/{id}`. The gateway stores only the encrypted refresh token; the worker never holds a Google token. Disconnecting also revokes the access at Google, unless another user of the same server still uses that Google account. Disabling, offboarding or deleting a user removes the stored tokens.
+- Admin setup: Admin > Google (`GET/PUT /admin/google`, `POST /admin/google/check`): a Google Cloud project used by this server only, OAuth client of type Web application, redirect `https://<host>/google/callback`, secret saved as org credential `google-client-secret`. Read-only scopes: `gmail.readonly`, `calendar.readonly`, `drive.readonly` (also covers Sheets); with `allow_write`: `gmail.modify`, `calendar.readonly`, `calendar.events`, `drive`. Optional packs `tasks`, `people`, `chat` (Workspace only) add their own. Full steps: `docs/google-connector.md`.
+- Errors: `write_disabled` (admin switch off), `scope_not_granted` (reconnect with every box ticked), `not_connected` (connect or reconnect the account), `account_not_connected` (that e-mail is not connected), `account_required`, `api_not_enabled` (the admin must enable that API in the Google Cloud project), `already_exists` (409, same name in that Drive folder), `workspace_required` (needs a Workspace account), `busy` (Google throttling; reads are retried once), `too_large`; `redirect_uri_mismatch` at Google = the redirect registered there differs from the one shown in Admin > Google (changes take 5 minutes to a few hours); `google_too_many_accounts` (409, account limit); `feature_disabled` with `can_google` (403, group lacks the flag); `google_not_enabled` (404, connector off).
+- Workflow triggers: `{type: google, event: mail.received}` (filters `from`, `subject` as globs, `importance` normal|high where high = marked important by Gmail, `has_attachments`), `{type: google, event: mail.sent, to: '*@client.com'}` (always filter: a workflow that sends mail can loop), `{type: google, event: calendar.upcoming, minutes_before: 15}` (main calendar, default 10, no all-day events) and `{type: google, event: file.changed, account: me@gmail.com, drive_id: me}` (`drive_id` = `me` or a shared drive id; optional `folder`, `kind` created|modified|deleted, `name`; own changes only with `include_own: true`). `account` is optional for mail and calendar (empty = every connected account) and required for `file.changed`. Fields: the same as the Microsoft 365 events plus `account`. Polled every `[google] poll_interval_s`; the first check only records the starting point, so old mail and files never start a workflow; metadata only (read the text with `gmail` / `gdrive`). Needs `can_google` + `can_workflows`. Starring, sharing or moving a file is not a change. The editor's "Choose..." button picks account, drive and folder.
+- Not verified against real Google accounts yet (tested with a fake Google only).
+
+Keywords: gmail, gcalendar, gdrive, gsheets, gtasks, gpeople, gchat, Google Tasks, Google Tarefas, Google Chat, contatos do Google, diretório da empresa, workspace_required, trigger google, gatilho Gmail, iniciar workflow quando chegar e-mail no Gmail, gatilho Google Drive, account_required, scope_not_granted, api_not_enabled, enviar e-mail pelo Gmail, marcadores, lixeira do Gmail, criar evento, link do Meet, compartilhar arquivo do Drive, Google, Gmail, Google Calendar, Google Drive, Google Sheets, Google Workspace, can_google, several Google accounts, default account, connect Google, reconnect, not_connected, unverified app, testing mode, 7 days, conector Google, conectar conta Google, várias contas Google, conta padrão, reconectar, agenda do Google, planilhas do Google, app não verificado
 
 ## worker lifecycle: spawn, idle eviction, cap, keep alive, restart, orphans, health
 
@@ -559,7 +644,7 @@ Protocol: `protocol_version = 1` (every frame carries it). Frames: hello, hello_
 Enabling it on the server (admin):
 - `platform.toml`: `[workers] bridge_tools = "terminal,terminal_job,filesystem,net_check,sys_check"` (comma-separated string, default empty = bridge off).
 - A tool NOT in `bridge_tools` is not registered in the worker (physical absence) and not in the catalog sent to the satellite (satellite answers `unknown_tool`).
-- `list_devices` (read-only; alias, tags, os, hostname, online, default, tools, allowed folders; never device_id/tokens) is registered AUTOMATICALLY when `bridge_tools` contains any of `terminal, filesystem, browser, net_check, sys_check, desktop_observe, desktop_act`. `terminal_job` alone does not register it.
+- `list_devices` (read-only; alias, tags, os, hostname, online, default, tools, allowed folders, updated as soon as they change on the computer; never device_id/tokens) is registered AUTOMATICALLY when `bridge_tools` contains any of `terminal, filesystem, browser, net_check, sys_check, desktop_observe, desktop_act`. `terminal_job` alone does not register it.
 - Changing `bridge_tools` requires restarting the gateway (`scripts/nexus.sh restart`; the worker env `NEXUS_PLATFORM_BRIDGE_TOOLS` is fixed at spawn) AND a new chat so the agent sees the new tool list.
 - Group flag `can_satellite` (absent = allowed, `false` = blocked). Empty `bridge_tools` or `can_satellite:false` makes `POST /api/satellite/pair-code` return 403 `satellite_not_enabled`; the gateway also refuses calls with 403 `satellite_not_enabled`; refresh fails `refresh_invalid`.
 - `can_satellite:false` also removes `filesystem`, `net_check`, `sys_check` (and `terminal_job` unless the server sandbox offers it) from the worker; `terminal`/`browser` stay registered but the gateway refuses.
@@ -1056,7 +1141,7 @@ Other registered tools:
 - `bots_list`: list bots (any chat; read-only; Plan yes).
 - All of these are discoverable via `tool_search` when not in the core set.
 
-Gating flags (`server/src/nexus_platform_server/capabilities.py` FEATURE_DEFAULTS): `can_voice` True, `can_extension` True, `can_ios` True, `can_yolo_session` False, `can_yolo_jobs` False, `can_workflows` False, `can_desktop` False, `can_dashboards` False, `can_personal_mcp` False, `can_m365` False. Missing flag = default; set per group in Admin > Groups > Features.
+Gating flags (`server/src/nexus_platform_server/capabilities.py` FEATURE_DEFAULTS): `can_voice` True, `can_extension` True, `can_ios` True, `can_yolo_session` False, `can_yolo_jobs` False, `can_workflows` False, `can_desktop` False, `can_dashboards` False, `can_personal_mcp` False, `can_m365` False, `can_google` False. Missing flag = default; set per group in Admin > Groups > Features.
 
 Keywords: kanban_manage, calendar_manage, datatable_manage, dashboard_manage, workflow_manage, manage_heartbeat, http_call, notify_user, can_workflows, can_dashboards, feature flags, quadro kanban, calendário, fluxos de trabalho, painéis, tabelas de dados
 
@@ -1100,7 +1185,7 @@ Implemented in `core/src/platform_core/agent/tool_discovery.py`. Instead of send
 Config (`[agent]` in `~/.nexus-platform/config.toml`):
 - `tool_discovery = true` (false = all schemas advertised).
 - `tool_advertisement = "sticky"` (default) or `"pure"`. Sticky appends discovered tools to the advertised set for the session (~300 tokens each, one cache re-write); pure never changes the set (needs a provider that accepts undeclared tool names; Anthropic does).
-- `tool_discovery_sticky_max = 28`: cap on core + discovered. Beyond it, discoveries are result-only. After a worker restart sticky is re-seeded from history (`seed_sticky_from_history`).
+- `tool_discovery_sticky_max = 28`: cap on core + discovered. Over it, the least recently used discovered tool is dropped so the new one is always callable; at least 8 slots are always kept for discovered tools, even when the core (plus Master tools) fills the cap. Up to v0.16.0 a full cap silently blocked new tools: `tool_search` said "now available", the model could not call the tool and repeated `tool_search` until the loop guard stopped the turn (workaround there: raise this value and restart the worker). After a worker restart sticky is re-seeded from history (`seed_sticky_from_history`).
 - `core_tools = []`: override of the core set (empty = built-in).
 - `tool_budget_tokens = 15000`: per-turn cumulative tool-result tokens; above it the agent gets a hint to synthesize (0 disables). `session_tool_budget_tokens = 50000`: cross-turn, triggers compaction.
 
@@ -1187,9 +1272,9 @@ Compaction (`[agent]`):
 
 Dream (`dream/`, `[dream]`): nightly consolidation, insight extraction, journal, scenario rehearsal, skill refinement. Defaults: `enabled = true`, `schedule_cron = "0 3 * * *"`, `min_sessions_since_last = 5`, `model_id = ""`, `context_budget_tokens = 8000`, `max_output_tokens = 4000`, `max_duration_seconds = 300`, `daily_token_budget = 500000`, `write_mode = "direct"|"stage"`. Routes `routes/dream.py`.
 
-Heartbeats (`manage_heartbeat`: create|delete|enable|disable|list; `schedule` accepts cron, `@daily`/`@hourly`, or natural language): a driver detects events, the agent processes them with instructions. Bundled drivers in `heartbeat_drivers/`: `calendar_trigger`, `context_cleanup`, `dream_trigger`, `workflow_cron`. Calendar alarms state: `alarm_store.py` (ringing/acknowledged/snoozed).
+Heartbeats (`manage_heartbeat`: create|delete|enable|disable|list; `schedule` accepts cron, `@daily`/`@hourly`, or natural language): a driver detects events, the agent processes them with instructions. `create` requires explicit user approval — the card shows the driver code, which runs inside the platform process; refusal, timeout or no approval channel writes nothing. Bundled drivers in `heartbeat_drivers/` (`calendar_trigger`, `context_cleanup`, `dream_trigger`, `workflow_cron`) do their own work and cannot be created, deleted, enabled or disabled via the tool. Each event from a user heartbeat runs a hidden background turn (origin `heartbeat`, shows up in the running-tasks indicator, consumes tokens; events of the same heartbeat run in sequence and a heartbeat firing faster than its turns finish drops extra events as `skipped`). Every event is logged with its session id at `GET /heartbeat/{id}/log` (Settings → Advanced → Heartbeat). Calendar alarms state: `alarm_store.py` (ringing/acknowledged/snoozed).
 
-Keywords: memory_read, memory_write, history_recall, .session-memory, compact, auto_compact_threshold_pct, idle_compact_hours, context_rescue, dream, heartbeat, alarms, manage_heartbeat, memória, compactação, sonho, alarmes, batimento
+Keywords: memory_read, memory_write, history_recall, .session-memory, compact, auto_compact_threshold_pct, idle_compact_hours, context_rescue, dream, heartbeat, alarms, manage_heartbeat, memória, compactação, sonho, alarmes, batimento, agendamento, tarefa agendada, recorrente, cron, aprovação, scheduled task, recurring task
 
 ## voice: transcription, TTS, OCR and multimodal
 

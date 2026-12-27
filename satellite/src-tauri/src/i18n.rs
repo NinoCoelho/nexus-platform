@@ -199,7 +199,11 @@ fn entry(key: &str, lang: Lang) -> Option<&'static str> {
 
 /// Texto sem variáveis. Chave ausente devolve a própria chave (nunca vazio).
 pub fn tr(lang: Lang, key: &str) -> String {
-    entry(key, lang).or_else(|| entry(key, Lang::En)).unwrap_or(key).to_string()
+    let s = entry(key, lang).or_else(|| entry(key, Lang::En)).unwrap_or(key);
+    if crate::flavor::STANDALONE {
+        return s.replace("Nexus Satélite", "Nexus").replace("Nexus Satellite", "Nexus");
+    }
+    s.to_string()
 }
 
 /// Texto com `{nome}` substituídos.

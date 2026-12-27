@@ -15,13 +15,17 @@ Authorization is Graph's own: the user's token can only reach what the user can.
 
 from __future__ import annotations
 
+import asyncio
+import logging
 import re
 from collections.abc import Awaitable, Callable
 from typing import Any
 from urllib.parse import quote
 
-from .graph import GraphClient, GraphError
+from .graph import GraphClient, GraphError, failure_info, is_personal_site, site_ref_from_link
 from .kb_extractors import SUPPORTED, ExtractError, extract_markdown
+
+log = logging.getLogger(__name__)
 
 MAX_TEXT_CHARS = 24_000
 _MAIL_SELECT = "id,subject,from,receivedDateTime,bodyPreview,isRead,hasAttachments,webLink,conversationId"
@@ -31,9 +35,13 @@ _ID_RE = re.compile(r"^[A-Za-z0-9_\-=+/.!,:$@ ]{1,2048}$")
 
 
 class OpError(Exception):
-    def __init__(self, message: str, status: int = 400) -> None:
+    """``graph_code``/``request_id`` identify the Graph failure behind it (for logs and support)."""
+
+    def __init__(self, message: str, status: int = 400, graph_code: str = "", request_id: str = "") -> None:
         super().__init__(message)
         self.status = status
+        self.graph_code = graph_code
+        self.request_id = request_id
 
 
 def _id(value: Any, field: str) -> str:
@@ -61,12 +69,12 @@ def _text(value: Any, cap: int = MAX_TEXT_CHARS) -> tuple[str, bool]:
 
 async def _get(graph: GraphClient, url: str, headers: dict[str, str] | None = None) -> dict[str, Any]:
     resp = await graph.request("GET", url, headers=headers, retry_429=True)
-    _check(resp.status_code)
+    _check(resp.status_code, resp)
     data = resp.json()
     return data if isinstance(data, dict) else {}
 
 
-def _check(status: int) -> None:
+def _check(status: int, resp: Any = None) -> None:
     if status in (200, 201, 202, 204):
         return
     msg = {
@@ -76,7 +84,8 @@ def _check(status: int) -> None:
         404: "not found (or no access)",
         429: "Microsoft 365 is throttling; try again shortly",
     }.get(status, f"Microsoft 365 error (HTTP {status})")
-    raise OpError(msg, 502 if status >= 500 else status)
+    code, request_id = failure_info(resp) if resp is not None else ("", "")
+    raise OpError(msg, 502 if status >= 500 else status, code, request_id)
 
 
 def _addr(entry: Any) -> dict[str, str]:
@@ -215,22 +224,66 @@ def _item(it: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+async def _search_hits(graph: GraphClient, entity: str, query: str, size: int) -> list[dict[str, Any]]:
+    body = {"requests": [{"entityTypes": [entity], "query": {"queryString": query}, "from": 0, "size": size}]}
+    resp = await graph.request("POST", "/search/query", json=body, retry_429=True)
+    _check(resp.status_code, resp)
+    return [hit for item in (resp.json() or {}).get("value", [])
+            for cont in item.get("hitsContainers", []) for hit in cont.get("hits", []) if hit.get("resource")]
+
+
 async def sp_search(graph: GraphClient, a: dict[str, Any]) -> dict[str, Any]:
     query = str(a.get("query") or "").strip()
     if not query:
         raise OpError("query is required")
-    body = {"requests": [{"entityTypes": ["driveItem"], "query": {"queryString": query[:300]},
-                          "from": 0, "size": _limit(a.get("limit"), 10, 25)}]}
-    resp = await graph.request("POST", "/search/query", json=body, retry_429=True)
-    _check(resp.status_code)
-    out: list[dict[str, Any]] = []
-    for resp_item in (resp.json() or {}).get("value", []):
-        for cont in resp_item.get("hitsContainers", []):
-            for hit in cont.get("hits", []):
-                res = hit.get("resource") or {}
-                if res:
-                    out.append({**_item(res), "summary": _text(hit.get("summary"), 300)[0]})
-    return {"results": out}
+    hits = await _search_hits(graph, "driveItem", query[:300], _limit(a.get("limit"), 10, 25))
+    return {"results": [{**_item(h["resource"]), "summary": _text(h.get("summary"), 300)[0]} for h in hits]}
+
+
+SITES_MAX = 50
+_SITE_SOURCE_TIMEOUT_S = 20.0
+
+
+async def _find_sites(graph: GraphClient, text: str) -> list[dict[str, Any]]:
+    """Sites the user can open: by name, by pasted link, or (no text) the ones they follow plus
+    what Microsoft Search returns. Graph's site endpoints fail on their own now and then, so each
+    source is independent: this only fails when all of them do."""
+    await graph._ensure_token()  # outside the timeouts: cancelling a refresh would lose the rotated token
+
+    async def by_name() -> list[dict[str, Any]]:
+        return (await _get(graph, f"/sites?search={quote(text, safe='')}")).get("value", [])
+
+    async def followed() -> list[dict[str, Any]]:
+        return (await _get(graph, "/me/followedSites")).get("value", [])
+
+    async def by_search() -> list[dict[str, Any]]:
+        hits = await _search_hits(graph, "site", text[:300] or "contentclass:STS_Site", SITES_MAX)
+        return [{**h["resource"], "id": h["resource"].get("id") or h.get("hitId")} for h in hits]
+
+    if ref := site_ref_from_link(text):
+        found = [await _get(graph, f"/sites/{ref}")]
+    else:
+        found, errors, answered = [], [], False
+        for name, source in (("search", by_name) if text else ("followed", followed), ("query", by_search)):
+            if text and found:
+                break  # the second source is the fallback of a search, a complement of the opening list
+            try:
+                found += await asyncio.wait_for(source(), _SITE_SOURCE_TIMEOUT_S)
+                answered = True
+            except (OpError, GraphError, TimeoutError) as exc:
+                errors.append(exc)
+                log.info("m365: site source %s failed: status=%s code=%s request-id=%s (%s)", name,
+                         getattr(exc, "status", 0), getattr(exc, "graph_code", "") or "-",
+                         getattr(exc, "request_id", "") or "-", type(exc).__name__)
+        if not answered:
+            first = errors[0]
+            raise OpError("Microsoft 365 took too long to answer", 502) if isinstance(first, TimeoutError) else first
+    sites: dict[str, dict[str, Any]] = {}
+    for s in found:
+        if s.get("id") and not is_personal_site(s):
+            sites.setdefault(str(s["id"]), {
+                "site_id": s["id"], "name": s.get("displayName") or s.get("name"), "link": s.get("webUrl")})
+    return list(sites.values())[:SITES_MAX]
 
 
 async def sp_list(graph: GraphClient, a: dict[str, Any]) -> dict[str, Any]:
@@ -240,15 +293,19 @@ async def sp_list(graph: GraphClient, a: dict[str, Any]) -> dict[str, Any]:
         data = await _get(graph, f"{_drive_path(a)}{where}/children?$top={top}")
         return {"items": [_item(i) for i in data.get("value", [])]}
     if a.get("site_id"):
-        data = await _get(graph, f"/sites/{_id(a['site_id'], 'site_id')}/drives?$select=id,name,webUrl")
+        url, drives = f"/sites/{_id(a['site_id'], 'site_id')}/drives?$select=id,name,webUrl", []
+        for _ in range(BROWSE_MAX_PAGES):
+            data = await _get(graph, url)
+            drives += data.get("value", [])
+            url = str(data.get("@odata.nextLink") or "")
+            if not url:
+                break
         return {"drives": [{"drive_id": d.get("id"), "name": d.get("name"), "link": d.get("webUrl")}
-                           for d in data.get("value", [])]}
+                           for d in drives]}
     q = str(a.get("site_search") or "").strip()
     if not q:
         raise OpError("give drive_id (+item_id), site_id or site_search")
-    data = await _get(graph, f"/sites?search={quote(q, safe='')}&$top={min(top, 25)}")
-    return {"sites": [{"site_id": s.get("id"), "name": s.get("displayName"), "link": s.get("webUrl")}
-                      for s in data.get("value", [])]}
+    return {"sites": (await _find_sites(graph, q))[:top]}
 
 
 BROWSE_MAX_PAGES = 10
@@ -257,9 +314,10 @@ BROWSE_MAX_PAGES = 10
 async def sp_browse(graph: GraphClient, what: str, a: dict[str, Any]) -> dict[str, Any]:
     """Library/folder picker of the web UI: names and ids only, never file names or content."""
     if what == "sites":
-        return await sp_list(graph, {"site_search": a.get("q"), "limit": 25})
+        return {"sites": await _find_sites(graph, str(a.get("q") or "").strip()[:200])}
     if what == "drives":
-        return await sp_list(graph, {"site_id": _id(a.get("site_id"), "site_id")})
+        _id(a.get("site_id"), "site_id")
+        return await sp_list(graph, {"site_id": a["site_id"]})
     drive = _drive_path(a)
     if what == "drive":
         d = await _get(graph, f"{drive}?$select=id,name,webUrl")

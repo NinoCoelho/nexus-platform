@@ -3,6 +3,7 @@
 // See LICENSE for details.
 // Commercial use requires a separate license.
 
+import { isStandalone } from "../edition";
 import { useCallback, useEffect, useMemo, useState, type ReactElement } from "react";
 import { api } from "../api";
 import { fetchSessionsOverview } from "../apiSessions";
@@ -168,7 +169,7 @@ export default function Vault({
   useEffect(() => { void refreshTree(); }, [refreshTree]);
   useEffect(() => {
     // the "Publish to KB" button only shows for those who can write to it (master / kb-editor)
-    api<{ can_write: boolean }>("GET", "/kb/tree").then((r) => setKbWritable(!!r.can_write)).catch(() => setKbWritable(false));
+    api<{ can_write: boolean }>("GET", "/kb/tree").then((r) => setKbWritable(!!r.can_write && !isStandalone())).catch(() => setKbWritable(false));
   }, []);
   useEffect(() => {
     api<{ tag: string; count: number }[]>("GET", "/api/vault/tags")
