@@ -487,7 +487,7 @@ def create_model(payload: ModelPayload, request: Request) -> dict[str, Any]:
     return _present(store, payload.name)
 
 
-@admin_router.patch("/models/{name}")
+@admin_router.patch("/models/{name:path}")
 def patch_model(name: str, payload: ModelPatch, request: Request) -> dict[str, Any]:
     _master(request)
     store = _store(request)
@@ -618,7 +618,7 @@ def _called_the_tool(data: Any) -> bool | None:
         return None
 
 
-@admin_router.post("/models/{name}/test-tools")
+@admin_router.post("/models/{name:path}/test-tools")
 async def test_model_tools(name: str, request: Request) -> dict[str, Any]:
     """Does this model really use tools? Stores and returns `tools_ok`; a failed or
     inconclusive call stores nothing."""
@@ -657,7 +657,7 @@ async def test_model_tools(name: str, request: Request) -> dict[str, Any]:
     return {"tools_ok": ok}
 
 
-@admin_router.delete("/models/{name}")
+@admin_router.delete("/models/{name:path}")
 def delete_model(name: str, request: Request) -> dict[str, Any]:
     _master(request)
     store = _store(request)
