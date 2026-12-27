@@ -179,7 +179,7 @@ context_window = 128000
 [agent]
 default_model = "openai/gpt-4o"
 ```
-Any OpenAI-compatible endpoint works (OpenRouter, Groq, vLLM, LiteLLM, Ollama); Anthropic uses `type = "anthropic"`. Inline keys go in `secrets.toml` (0600, `[keys]` table, per legacy doc; the credential store API is `secrets.resolve`, env-first). Then reload providers or restart.
+Any OpenAI-compatible endpoint works (OpenRouter, Groq, vLLM, LiteLLM, Ollama); Anthropic uses `type = "anthropic"`. With `type = "anthropic"`, a `base_url` outside anthropic.com selects an Anthropic-compatible endpoint (e.g. `https://api.z.ai/api/anthropic`) and the key is sent as a Bearer token. Inline keys go in `secrets.toml` (0600, `[keys]` table, per legacy doc; the credential store API is `secrets.resolve`, env-first). Then reload providers or restart.
 
 Keywords: configure model, add model, instalar modelo, erro de modelo, provider, api key, api_key_env, inline key, secrets.toml, secrets.env, openai, anthropic, ollama, adicionar modelo, chave de api, configurar provedor
 
