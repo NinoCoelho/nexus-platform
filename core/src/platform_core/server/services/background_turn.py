@@ -133,6 +133,25 @@ class TurnResult:
         return self.accumulated_text.strip()
 
 
+_NOTIFY_MODEL_ERRORS = frozenset({"workflow", "heartbeat", "vault_dispatch"})
+
+
+def _notify_model_error(session: Any, session_id: str, job_type: str, job_label: str | None, reason: str) -> None:
+    from .bot_messages import get_service
+
+    svc = get_service()
+    if svc is None:
+        return
+    try:
+        svc.deliver_failure(
+            what=job_label or job_type, reason=reason, run_session=session_id,
+            project_id=getattr(session, "project_id", None),
+            dedupe_key=f"model:{session_id}", since=started_at(session_id),
+        )
+    except Exception:  # noqa: BLE001 — a notice never breaks the run
+        log.exception("background turn: model error notice failed")
+
+
 async def run_background_turn(
     *,
     session_id: str,
@@ -209,6 +228,7 @@ async def run_background_turn(
                 log.exception("background turn: pre-turn persist failed")
 
         result = TurnResult(status="done")
+        model_error = ""
         try:
             async for event in agent_.run_turn_stream(
                 seed_message,
@@ -237,6 +257,8 @@ async def run_background_turn(
                                 t["result_preview"] = event.get("result_preview")
                                 t["result"] = event.get("result")
                                 break
+                elif etype == "error":
+                    model_error = str(event.get("detail") or event.get("reason") or "model error")
                 elif etype == "limit_reached":
                     result.limit_reached = True
                     result.error_kind = "iteration_limit"
@@ -294,6 +316,10 @@ async def run_background_turn(
                     )
                 except Exception:
                     log.exception("background turn: partial persist failed")
+        # A model error still ends the turn as "done": with nothing to show, the run
+        # did not do its job and the user has to hear about it.
+        if model_error and job_type in _NOTIFY_MODEL_ERRORS and not result.final_reply():
+            _notify_model_error(session, session_id, job_type, job_label, model_error)
         return result
     finally:
         _running[session_id] -= 1

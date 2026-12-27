@@ -189,3 +189,20 @@ def test_tool_is_advertised_only_to_background_runs():
         assert "deliver_message" in _surface_filtered({"deliver_message"})
     finally:
         UNATTENDED.reset(token)
+
+
+@pytest.mark.parametrize("job_type,told", [("workflow", True), ("dashboard_op", False)])
+async def test_a_model_error_with_no_reply_is_a_failure(store, svc, sent, monkeypatch, job_type, told):
+    class _Agent:
+        async def run_turn_stream(self, message, **kw):
+            yield {"type": "error", "detail": "model_not_found: nope"}
+            yield {"type": "done", "messages": [*kw["history"], ChatMessage(role=Role.USER, content=message)]}
+
+    monkeypatch.setattr(bot_messages, "_service", svc)
+    result = await background_turn.run_background_turn(
+        session_id="run9", seed_message="go", agent_=_Agent(), store=store,
+        history_override=[], job_type=job_type, job_label="workflow abc")
+    assert result.status == "done"  # the run's own outcome is left as it was
+    await svc.drain()
+    assert any(p.get("kind") == "bot_failure" for _, p in sent) is told
+

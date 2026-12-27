@@ -167,6 +167,7 @@ export async function call<T>(cmd: string, args?: Record<string, unknown>): Prom
     case "get_status": return mockStatus() as T;
     case "get_confirms": return mockConfirms() as T;
     case "get_activity": return mockActivity() as T;
+    case "notice_list": return [{ id: 1, kind: "bot_message", title: "Relatório semanal pronto", body: "3 contas vencem até sexta." }] as T;
     case "get_settings": return mockSettings() as T;
     case "get_identity": return { alias: "macbook-ana", profile: "interactive", credential: "rotating", signed: "enforced" } as T;
     case "app_info": return { version: "0.1.0", data_dir: "~/Library/Application Support/br.com.opex.nexus-platform.satellite", logs_dir: "…/logs", platform: "macos" } as T;
