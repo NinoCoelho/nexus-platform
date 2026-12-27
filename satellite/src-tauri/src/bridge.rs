@@ -148,6 +148,28 @@ pub async fn run(core: Arc<Core>) {
     }
 }
 
+/// What this computer tells the server about itself: in `hello`, and in `device_info` when it changes.
+pub fn describe(core: &Core) -> Value {
+    let settings = core.settings();
+    json!({
+        "device_id": settings.device_id.clone().unwrap_or_default(),
+        "app_version": APP_VERSION,
+        "os": crate::tools::os_label(),
+        "hostname": crate::tools::hostname(),
+        "mode": {"read_only": settings.read_only, "unattended": settings.unattended, "profile": settings.profile()},
+        "allowed_roots": core
+            .paths()
+            .roots()
+            .iter()
+            .map(|p| p.to_string_lossy().into_owned())
+            .collect::<Vec<_>>(),
+        "capabilities": if settings.edge { &[][..] } else { crate::tools::SUPPORTED_TOOLS },
+        "supported_protocol_versions": SUPPORTED_PROTOCOLS,
+        "jobs": core.jobs.hello_jobs(),
+        "sensors": crate::sensors::hello_list(&core.data_dir),
+    })
+}
+
 async fn session(core: &Arc<Core>, server: &str, token: &str) -> End {
     let url = crate::config::ws_url(server);
     let mut req = match url.as_str().into_client_request() {
@@ -185,28 +207,7 @@ async fn session(core: &Arc<Core>, server: &str, token: &str) -> End {
         let _ = sink.close().await;
     });
 
-    let settings = core.settings();
-    let hello = protocol::frame(
-        "hello",
-        json!({
-            "device_id": settings.device_id.clone().unwrap_or_default(),
-            "app_version": APP_VERSION,
-            "os": crate::tools::os_label(),
-            "hostname": crate::tools::hostname(),
-            "mode": {"read_only": settings.read_only, "unattended": settings.unattended, "profile": settings.profile()},
-            "allowed_roots": core
-                .paths()
-                .roots()
-                .iter()
-                .map(|p| p.to_string_lossy().into_owned())
-                .collect::<Vec<_>>(),
-            "capabilities": if settings.edge { &[][..] } else { crate::tools::SUPPORTED_TOOLS },
-            "supported_protocol_versions": SUPPORTED_PROTOCOLS,
-            "jobs": core.jobs.hello_jobs(),
-            "sensors": crate::sensors::hello_list(&core.data_dir),
-        }),
-    );
-    let _ = tx.send(hello);
+    let _ = tx.send(protocol::frame("hello", describe(core)));
 
     let mut tick = tokio::time::interval(Duration::from_secs(1));
     let mut last_ping = Instant::now() - PING_EVERY;
@@ -448,5 +449,26 @@ mod tests {
             let j = with_jitter(Duration::from_secs(8)).as_secs_f64();
             assert!((6.0..=10.0).contains(&j), "{j}");
         }
+    }
+
+    #[test]
+    fn folder_change_is_announced_while_connected() {
+        let dir = std::env::temp_dir().join(format!("nexus-announce-{}", uuid::Uuid::new_v4().simple()));
+        let allowed = dir.join("work");
+        std::fs::create_dir_all(&allowed).unwrap();
+        let settings = crate::config::Settings::default();
+        let core = Core::new(dir.join("data"), settings, Box::new(crate::config::MemoryStore::default()), true);
+        let (tx, mut rx) = mpsc::unbounded_channel::<String>();
+        core.set_out(Some(tx));
+        core.update_settings(|s| s.device_name = "Mac".into());
+        assert!(rx.try_recv().is_err(), "nothing the agent sees changed");
+        core.update_settings(|s| s.allowed_dirs.push(allowed.to_string_lossy().into_owned()));
+        let f: Value = serde_json::from_str(&rx.try_recv().expect("announced")).unwrap();
+        assert_eq!(f["type"], "device_info");
+        assert_eq!(f["allowed_roots"][0], allowed.canonicalize().unwrap().to_string_lossy().as_ref());
+        core.update_settings(|s| s.unattended = true);
+        let f: Value = serde_json::from_str(&rx.try_recv().expect("announced")).unwrap();
+        assert_eq!(f["mode"]["unattended"], true);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

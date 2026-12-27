@@ -48,6 +48,7 @@ from pydantic import BaseModel, Field
 from .auth import Principal
 from .db import PlatformStore
 from .errors import ApiProblem, edge_safe
+from .local_models import is_managed
 from .routes_models import _BASE_URL_PATTERN, _ENV_NAME_PATTERN
 from .security import encrypt_secret
 
@@ -176,6 +177,8 @@ def patch_provider(
     store = _store(request)
     if store.get_provider(provider_id) is None:
         raise ApiProblem(404, f"no such provider: {provider_id}", code="provider_not_found", params={"id": provider_id})
+    if is_managed(provider_id):
+        raise ApiProblem(409, "managed by the app: use the local models screen", code="managed_provider")
     patch = payload.model_dump(exclude_none=True)
     new_name = patch.get("name")
     if new_name is not None:
@@ -197,6 +200,8 @@ def delete_provider(provider_id: str, request: Request) -> dict[str, Any]:
     store = _store(request)
     if store.get_provider(provider_id) is None:
         raise ApiProblem(404, f"no such provider: {provider_id}", code="provider_not_found", params={"id": provider_id})
+    if is_managed(provider_id):
+        raise ApiProblem(409, "managed by the app: use the local models screen", code="managed_provider")
     if store.provider_in_use(provider_id):
         # No cascade: the admin decides what to do with the models first.
         return JSONResponse(

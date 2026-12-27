@@ -1,0 +1,13 @@
+--- a/mlx_lm/models/qwen4_exp/checkpoint.py
++++ b/mlx_lm/models/qwen4_exp/checkpoint.py
+@@ -166,6 +166,10 @@
+ 
+     for k in [k for k in out if k.endswith("ngram_embedding.weight_scale")]:
+         p, scale = k.removesuffix("weight_scale"), out.pop(k)
++        if f"{p}shards.0.scales" in out:  # already quantized: the scale is linear
++            for q in [q for q in out if q.startswith(p + "shards.") and q.endswith((".scales", ".biases"))]:
++                out[q] = (out[q] * scale).astype(out[q].dtype)
++            continue
+         n = sum(q.startswith(p + "shards.") and q.endswith(".weight") for q in out)
+         for i in range(n):
+             wk = f"{p}shards.{i}.weight"

@@ -43,7 +43,11 @@ def _platform(request: Request):
 def status(request: Request) -> dict[str, Any]:
     store = _platform(request).store
     count = store.count_users()
-    return {"users": count, "bootstrap_open": count == 0}
+    return {
+        "users": count,
+        "bootstrap_open": count == 0,
+        "edition": _platform(request).config.edition,
+    }
 
 
 @router.post("/bootstrap")
@@ -125,6 +129,7 @@ def me(request: Request) -> dict[str, Any]:
         "quota": quota,
         # i18n: None = follow the browser language
         "language": user.get("language"),
+        "edition": platform.config.edition,
     }
 
 

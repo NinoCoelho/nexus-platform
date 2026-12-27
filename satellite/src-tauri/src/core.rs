@@ -205,21 +205,25 @@ impl Core {
     }
 
     pub fn update_settings<F: FnOnce(&mut Settings)>(&self, f: F) -> Settings {
-        let snapshot = {
+        let (before, snapshot) = {
             let mut g = self.settings.write().expect("settings lock");
+            let before = g.clone();
             f(&mut g);
-            g.clone()
+            (before, g.clone())
         };
         if let Err(e) = snapshot.save(&self.data_dir) {
             crate::error!("could not save settings.json: {e}");
+        }
+        // The agent sees these through the server: tell it now, not at the next connection.
+        if before.announced() != snapshot.announced() {
+            self.send(crate::protocol::frame("device_info", crate::bridge::describe(self)));
         }
         self.emit(UiEvent::Status);
         snapshot
     }
 
     pub fn paths(&self) -> PathPolicy {
-        // the satellite's data folder (approvals, audit, policy) is never accessible to tools
-        PathPolicy::new(&self.settings().allowed_dirs).with_deny(&[self.data_dir.clone()])
+        PathPolicy::new(&self.settings().allowed_dirs).with_deny(&crate::config::protected_paths(&self.data_dir))
     }
 
     pub fn next_seq(&self) -> u64 {

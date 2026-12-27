@@ -108,6 +108,16 @@ class ModelsMixin(StoreBase):
             self._conn.commit()
         return True
 
+    def set_model_tools_ok(self, name: str, ok: bool | None) -> None:
+        """Result of the last tool test. OUTSIDE `upsert_model`, like the role defaults:
+        an edit must not erase it (the route clears it when the upstream changes)."""
+        with self.write_lock:
+            self._conn.execute(
+                "UPDATE models SET tools_ok = ? WHERE name = ?",
+                (None if ok is None else int(ok), name),
+            )
+            self._conn.commit()
+
     def list_models(self, enabled_only: bool = False) -> list[dict[str, Any]]:
         query = "SELECT * FROM models"
         if enabled_only:

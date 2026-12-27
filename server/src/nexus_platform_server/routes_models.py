@@ -59,6 +59,7 @@ from types import SimpleNamespace
 from typing import Any
 from urllib.parse import urlparse
 
+import httpx
 from fastapi import APIRouter, Request
 from pydantic import BaseModel, Field, field_validator
 
@@ -70,10 +71,14 @@ from .llm_proxy import (
     AUTO_MODEL,
     AUTOMATIC_STRATEGY,
     EXPLICIT_STRATEGIES,
+    _entry_from_row,
+    _upstream,
+    _upstream_headers,
     model_allowed,
     model_catalog,
     policy_preview,
 )
+from .local_models import LocalModelError, is_managed
 from .model_caps import (
     deployment_effective,
     normalize_deployment,
@@ -261,6 +266,11 @@ def _model_is_local(store: PlatformStore, model_row: dict[str, Any]) -> bool:
     )
 
 
+def _tools_ok(row: dict[str, Any]) -> bool | None:
+    value = row.get("tools_ok")
+    return None if value is None else bool(value)
+
+
 def _with_provider_names(
     store: PlatformStore, rows: list[dict[str, Any]]
 ) -> list[dict[str, Any]]:
@@ -276,6 +286,7 @@ def _with_provider_names(
         row["allow_fallback"] = bool(row.get("allow_fallback", 1))
         row["default_plan"] = bool(row.get("default_plan", 0))
         row["default_execute"] = bool(row.get("default_execute", 0))
+        row["tools_ok"] = _tools_ok(row)
         row["deployment_effective"] = deployment_effective(
             row.get("deployment"), bool(provider and provider["local"])
         )
@@ -442,6 +453,8 @@ def create_model(payload: ModelPayload, request: Request) -> dict[str, Any]:
     store = _store(request)
     _reject_reserved(payload.name)
     _require_provider(store, payload.provider_id)
+    if is_managed(payload.provider_id):
+        raise ApiProblem(409, "managed by the app: use the local models screen", code="managed_provider")
     if _find_model(store, payload.name) is not None:
         raise ApiProblem(409, "model already exists", code="model_exists")
     if (payload.default_plan or payload.default_execute) and not payload.enabled:
@@ -482,6 +495,10 @@ def patch_model(name: str, payload: ModelPatch, request: Request) -> dict[str, A
         raise ApiProblem(404, f"no such model: {name}", code="model_not_found",
                          params={"name": name})
     patch = payload.model_dump(exclude_none=True)
+    if is_managed(row.get("provider_id")) != is_managed(patch.get("provider_id", row.get("provider_id"))) or (
+        is_managed(row.get("provider_id")) and patch.get("upstream_model", row["upstream_model"]) != row["upstream_model"]
+    ):
+        raise ApiProblem(409, "managed by the app: use the local models screen", code="managed_provider")
     # context_window: EXPLICIT null clears (exclude_none would drop it);
     # absent keeps the current value.
     if "context_window" in payload.model_fields_set and payload.context_window is None:
@@ -549,11 +566,94 @@ def patch_model(name: str, payload: ModelPatch, request: Request) -> dict[str, A
         allow_fallback=bool(merged.get("allow_fallback")),
         cached_input_price=merged.get("cached_input_price"),
     )
+    if any(merged.get(k) != row.get(k) for k in ("upstream_model", "provider_id")):
+        store.set_model_tools_ok(name, None)  # another upstream: the old test says nothing
     for role, on in role_flags.items():
         if on and not merged["enabled"]:
             raise ApiProblem(409, "a disabled model cannot be the plan/execute default", code="default_role_disabled")
         store.set_model_role_default(name, role, bool(on))
     return _present(store, name)
+
+
+# --- tool test --------------------------------------------------------------------
+#
+# Some OpenAI-compatible endpoints accept `tools` and silently drop them. The agent then
+# says it has no terminal or skills, and nothing points at the model. One direct call (no
+# strategy, no fallback, not metered in usage) shows it.
+
+_TOOL_TEST_TIMEOUT = httpx.Timeout(connect=10.0, read=90.0, write=30.0, pool=30.0)
+_TOOL_TEST_BODY: dict[str, Any] = {
+    "messages": [
+        {"role": "user", "content": "Call the tool nexus_ping now, with value \"ok\". Do not answer in text."}
+    ],
+    "tools": [
+        {
+            "type": "function",
+            "function": {
+                "name": "nexus_ping",
+                "description": "Connection test. Has no effect.",
+                "parameters": {
+                    "type": "object",
+                    "properties": {"value": {"type": "string"}},
+                    "required": ["value"],
+                },
+            },
+        }
+    ],
+    "stream": False,
+    "max_tokens": 2048,
+}
+
+
+def _called_the_tool(data: Any) -> bool | None:
+    """None = inconclusive (cut off before it could answer, or not a chat completion)."""
+    try:
+        choice = data["choices"][0]
+        calls = choice["message"].get("tool_calls") or []
+        if any(c["function"]["name"] == "nexus_ping" for c in calls):
+            return True
+        return None if choice.get("finish_reason") == "length" else False
+    except (KeyError, IndexError, TypeError, AttributeError):
+        return None
+
+
+@admin_router.post("/models/{name}/test-tools")
+async def test_model_tools(name: str, request: Request) -> dict[str, Any]:
+    """Does this model really use tools? Stores and returns `tools_ok`; a failed or
+    inconclusive call stores nothing."""
+    _master(request)
+    platform = request.app.state.platform
+    row = _find_model(platform.store, name)
+    if row is None:
+        raise ApiProblem(404, f"no such model: {name}", code="model_not_found",
+                         params={"name": name})
+    entry = _entry_from_row(platform, row)
+    if entry is None:
+        raise ApiProblem(422, "provider is disabled", code="provider_disabled",
+                         params={"name": str(row.get("provider_id") or "")})
+    try:
+        base_url, token = await _upstream(platform, entry)
+        resp = await platform.upstream_client.post(
+            f"{base_url}/chat/completions",
+            json={**_TOOL_TEST_BODY, "model": entry.upstream_model},
+            headers=_upstream_headers(entry, token),
+            timeout=_TOOL_TEST_TIMEOUT,
+        )
+    except LocalModelError as exc:
+        raise ApiProblem(502, exc.message, code=exc.code) from exc
+    except httpx.HTTPError as exc:  # never echoes the URL or the key
+        raise ApiProblem(502, "provider could not be reached", code="tool_test_unreachable") from exc
+    if resp.status_code != 200:
+        raise ApiProblem(502, f"upstream returned HTTP {resp.status_code}", code="tool_test_upstream",
+                         params={"status": resp.status_code})
+    try:
+        ok = _called_the_tool(resp.json())
+    except ValueError:
+        ok = None
+    if ok is None:
+        raise ApiProblem(502, "the model did not finish the test", code="tool_test_inconclusive")
+    platform.store.set_model_tools_ok(name, ok)
+    return {"tools_ok": ok}
 
 
 @admin_router.delete("/models/{name}")
@@ -564,6 +664,8 @@ def delete_model(name: str, request: Request) -> dict[str, Any]:
     if row is None:
         raise ApiProblem(404, f"no such model: {name}", code="model_not_found",
                          params={"name": name})
+    if is_managed(row.get("provider_id")):
+        raise ApiProblem(409, "managed by the app: use the local models screen", code="managed_provider")
     if row["is_default"] and row["enabled"]:
         raise ApiProblem(409, "cannot delete the active default — promote another model first",
                          code="default_active")
@@ -729,6 +831,7 @@ def list_my_models(request: Request) -> dict[str, Any]:
             "default": bool(row["is_default"]),
             "default_plan": bool(row.get("default_plan", 0)),
             "default_execute": bool(row.get("default_execute", 0)),
+            "tools_ok": _tools_ok(row),
         }
         for row in model_catalog(platform)
         if row["enabled"] and model_allowed(plan, str(row["name"]))

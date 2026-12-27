@@ -16,6 +16,11 @@ pub mod cmdpolicy;
 pub mod config;
 pub mod core;
 pub mod dispatch;
+pub mod flavor;
+#[cfg(feature = "standalone")]
+pub mod local_gateway;
+#[cfg(feature = "standalone")]
+pub mod nexus_window;
 #[cfg(feature = "gui")]
 pub mod gui;
 #[cfg(feature = "gui")]

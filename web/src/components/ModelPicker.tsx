@@ -178,6 +178,7 @@ export function ModelPicker({
                 v: strategyPickerValue(id),
                 label: strategyLabel(id),
                 off: (catalog.unconfigured ?? []).includes(id),
+                noTools: false,
                 plan: false,
                 exec: false,
               })),
@@ -185,6 +186,7 @@ export function ModelPicker({
                 v: m.name,
                 label: m.name,
                 off: false,
+                noTools: m.tools_ok === false,
                 plan: !!m.default_plan,
                 exec: !!m.default_execute,
               })),
@@ -194,6 +196,9 @@ export function ModelPicker({
                   {o.label}
                   {o.plan && <span className="model-picker-tag">{t("shell.model.planCol")}</span>}
                   {o.exec && <span className="model-picker-tag">{t("shell.model.execCol")}</span>}
+                  {o.noTools && (
+                    <span className="model-picker-tag" title={t("shell.model.noToolsTitle")}>{t("shell.model.noTools")}</span>
+                  )}
                 </span>
                 {(["plan", "execute"] as const).map((role) => {
                   const cur = role === "plan" ? matrix.plan : matrix.execute;
@@ -285,6 +290,9 @@ export function ModelPicker({
                     )}
                     {m.name}
                     {m.default ? ` · ${t("shell.model.default")}` : ""}
+                    {m.tools_ok === false && (
+                      <span className="model-picker-tag" title={t("shell.model.noToolsTitle")}>{t("shell.model.noTools")}</span>
+                    )}
                   </button>
                 ))}
               </div>

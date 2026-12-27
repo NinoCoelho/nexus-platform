@@ -30,6 +30,7 @@ import {
   probeProviderDetails,
   QUALITY_AXES,
   REASONING_LEVELS,
+  testModelTools,
   type Deployment,
   type ModelPatch,
   type ModelQuality,
@@ -287,6 +288,8 @@ export function ModelDialog({
   // Draft from the catalog: fields marked "suggested" until the admin edits.
   const [suggested, setSuggested] = useState<SuggestedField[]>([]);
   const [suggestNote, setSuggestNote] = useState("");
+  const [toolTest, setToolTest] = useState<{ busy?: boolean; ok?: boolean; error?: string }>({});
+  const toolsOk = toolTest.ok ?? model?.tools_ok ?? null;
 
   // Re-syncs when the dialog opens for another model (or for creation).
   useEffect(() => {
@@ -302,6 +305,7 @@ export function ModelDialog({
       setConfirmDelete(false);
       setSuggested([]);
       setSuggestNote("");
+      setToolTest({});
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, model?.name]);
@@ -500,6 +504,17 @@ export function ModelDialog({
       setError(describeModelError(e));
     } finally {
       setSaving(false);
+    }
+  }
+
+  async function runToolTest() {
+    if (!model) return;
+    setToolTest({ busy: true });
+    try {
+      setToolTest({ ok: await testModelTools(model.name) });
+      onSaved();
+    } catch (e) {
+      setToolTest({ error: describeModelError(e) });
     }
   }
 
@@ -763,6 +778,33 @@ export function ModelDialog({
             {t("admin.providerDialog.enabled")}
           </label>
         </div>
+        {model && (
+          <section className="admin-dsec">
+            <h3>{t("admin.modelDialog.tools.heading")}</h3>
+            <p className="model-field-hint">{t("admin.modelDialog.tools.hint")}</p>
+            <div className="model-flags">
+              <Button
+                variant="secondary"
+                size="compact"
+                loading={!!toolTest.busy}
+                disabled={
+                  toolTest.busy ||
+                  form.upstream_model !== model.upstream_model ||
+                  form.provider_id !== (model.provider_id ?? "")
+                }
+                onClick={() => void runToolTest()}
+              >
+                {t("admin.modelDialog.tools.test")}
+              </Button>
+              <span role="status">
+                {toolTest.error ??
+                  (toolsOk === null
+                    ? t("admin.modelDialog.tools.untested")
+                    : t(toolsOk ? "admin.modelDialog.tools.ok" : "admin.modelDialog.tools.ignored"))}
+              </span>
+            </div>
+          </section>
+        )}
         <section className="admin-dsec">
         <h3>{t("admin.modelDialog.routingHeading")}</h3>
         <div className="model-form">

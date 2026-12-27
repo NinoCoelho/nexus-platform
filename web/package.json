@@ -13,6 +13,8 @@
     "check:i18n": "node scripts/check-i18n.mjs",
     "test:i18n": "node --test scripts/i18n.test.mjs",
     "test:chat": "node --test src/components/chat/consult.test.mjs src/components/chat/safeUrl.test.mjs src/api.test.mjs",
+    "test:local-models": "node --test src/components/local-models/model.test.mjs",
+    "test:edition": "node --test src/edition.test.mjs",
     "test:backup": "node --test src/components/backup/model.test.mjs",
     "test:branding": "node --test src/branding.test.mjs src/vaultLink.test.mjs",
     "test:canvas": "node --test src/components/workflows/canvasModel.test.mjs",

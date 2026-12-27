@@ -19,6 +19,7 @@ import { DashboardGrid, WidgetContent } from "./DashboardGrid";
 import EditorChat from "./EditorChat";
 import ImportWidgetDialog from "./ImportWidgetDialog";
 import PublishDialog from "./PublishDialog";
+import { isStandalone } from "../../edition";
 import WidgetDialog from "./WidgetDialog";
 import { REFRESH_VALUES, normDashboardRefresh, refreshKey } from "./refreshModel";
 import {
@@ -244,7 +245,7 @@ export default function DashboardEditor({ id, onBack }: { id: string; onBack: ()
             <Button size="compact" onClick={() => setWidgetDlg({ widget: null })}><Plus size={13} /> {t("dashboards.editor.addWidget")}</Button>
             <Button size="compact" onClick={() => setImportOpen(true)}><Download size={13} /> {t("dashboards.editor.import")}</Button>
           </>}
-          <Button variant="primary" size="compact" onClick={() => setPublishOpen(true)}><Share2 size={13} /> {t("dashboards.editor.publish")}</Button>
+          {!isStandalone() && <Button variant="primary" size="compact" onClick={() => setPublishOpen(true)}><Share2 size={13} /> {t("dashboards.editor.publish")}</Button>}
           <button type="button" className={`de-icon-btn${chatOpen ? " is-on" : ""}`} aria-pressed={chatOpen} aria-label={t("dashboards.chat.toggle")} title={t("dashboards.chat.toggle")} onClick={() => setChatOpen((v) => !v)}><MessageSquare size={14} /></button>
         </div>
       </header>

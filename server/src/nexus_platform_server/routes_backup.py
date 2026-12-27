@@ -311,7 +311,7 @@ def host_key(payload: HostPayload, request: Request) -> dict[str, str]:
 @admin_router.post("/kit")
 def create_kit(payload: KitPayload, request: Request) -> dict[str, str]:
     principal = _master(request)
-    request.app.state.platform.auth.reauthenticate(principal.user_id, payload.password)
+    _confirm_password(request, principal, payload.password)
     cfg = settings.load(_home(request))
     if cfg.age_recipient and not payload.rotate:
         raise ApiProblem(409, "a recovery kit already exists", code="kit_exists")
@@ -437,7 +437,7 @@ def delete_backup(
     dest_id: str, backup_id: str, payload: PasswordPayload, request: Request
 ) -> dict[str, bool]:
     principal = _master(request)
-    request.app.state.platform.auth.reauthenticate(principal.user_id, payload.password)
+    _confirm_password(request, principal, payload.password)
     dest = _open(request, dest_id)
     meta = _meta(dest, backup_id)
     with _errors():
@@ -462,7 +462,7 @@ def download(
     tasks: BackgroundTasks,
 ) -> FileResponse:
     principal = _master(request)
-    request.app.state.platform.auth.reauthenticate(principal.user_id, payload.password)
+    _confirm_password(request, principal, payload.password)
     dest = _open(request, dest_id)
     meta = _meta(dest, backup_id)
     folder = _home(request) / "run" / "downloads" / uuid.uuid4().hex
@@ -481,6 +481,13 @@ def download_meta(dest_id: str, backup_id: str, request: Request) -> dict[str, A
     _master(request)
     meta = _meta(_open(request, dest_id), backup_id)
     return {k: v for k, v in meta.items() if k not in engine._LISTING_FIELDS}
+
+
+def _confirm_password(request: Request, principal: Principal, password: str) -> None:
+    platform = request.app.state.platform
+    if platform.config.standalone:
+        return  # the local account has no password anyone knows; the app opened the session
+    platform.auth.reauthenticate(principal.user_id, password)
 
 
 # --- restore (shared by the Admin and the new-installation wizard) -----------
@@ -531,6 +538,9 @@ def _stage(request: Request, payload: StagePayload, setup: bool) -> dict[str, An
     with _errors():
         kit = metadata.RecoveryKit.parse(payload.kit)
     meta = _meta(dest, payload.backup_id)
+    if request.app.state.platform.config.standalone and meta.get("counts", {}).get("users") != 1:
+        # it would not start afterwards (standalone.ensure_local_user)
+        raise ApiProblem(400, "backup of a multi-user server", code="restore_multi_user")
     public_url = request.app.state.platform.config.public_url or ""
 
     def work(progress):
@@ -607,7 +617,7 @@ def apply_restore(
     payload: ApplyPayload, request: Request, tasks: BackgroundTasks
 ) -> dict[str, bool]:
     principal = _master(request)
-    request.app.state.platform.auth.reauthenticate(principal.user_id, payload.password)
+    _confirm_password(request, principal, payload.password)
     _apply(request, payload, _email(request, principal), tasks)
     return {"restarting": True}
 

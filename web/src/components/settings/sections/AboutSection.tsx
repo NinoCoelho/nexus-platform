@@ -5,6 +5,7 @@
 
 // About: platform version and your worker's engine version.
 
+import { isStandalone } from "../../../edition";
 import { useEffect, useState } from "react";
 
 import { api } from "../../../api";
@@ -30,12 +31,12 @@ export function AboutSection() {
       help={t("settings.about.help")}
     >
       <dl className="set-kv">
-        <dt>{t("settings.about.product")}</dt><dd>Nexus Platform</dd>
+        <dt>{t("settings.about.product")}</dt><dd>{isStandalone() ? "Nexus" : "Nexus Platform"}</dd>
         {check && (<><dt>{t("settings.about.engine")}</dt><dd>{check.current}</dd></>)}
         {check?.update_available && (<><dt>{t("settings.about.latest")}</dt><dd>{check.latest}</dd></>)}
-        {me?.email && (<><dt>{t("settings.about.account")}</dt><dd>{me.email}</dd></>)}
-        {me && (<><dt>{t("settings.about.role")}</dt><dd>{me.role}</dd></>)}
-        {me?.plan && (<><dt>{t("settings.about.plan")}</dt><dd>{me.plan}</dd></>)}
+        {!isStandalone() && me?.email && (<><dt>{t("settings.about.account")}</dt><dd>{me.email}</dd></>)}
+        {!isStandalone() && me && (<><dt>{t("settings.about.role")}</dt><dd>{me.role}</dd></>)}
+        {!isStandalone() && me?.plan && (<><dt>{t("settings.about.plan")}</dt><dd>{me.plan}</dd></>)}
       </dl>
     </SectionFrame>
   );

@@ -144,5 +144,20 @@
   "err.restore_not_checked": "Check the backup before restoring.",
   "err.confirm_mismatch": "The installation name does not match.",
   "err.invalid_upload": "Invalid backup or metadata file.",
-  "err.invalid_id": "Invalid destination name."
+  "err.invalid_id": "Invalid destination name.",
+  "err.not_enough_memory": "This Mac doesn't have enough memory for that model.",
+  "err.macos_too_old": "Local models need macOS 15 or newer.",
+  "err.engine_missing": "The local model engine is missing from this installation. Reinstall Nexus.",
+  "err.download_running": "Another model is being downloaded. Wait for it or pause it.",
+  "err.not_downloaded": "This model's files are not on this Mac. Download it again in System > Models.",
+  "err.no_space": "There isn't enough free disk space.",
+  "err.download_failed": "The download failed. Try again: it continues where it stopped.",
+  "err.not_a_model": "That folder has no quantized MLX model.",
+  "err.unsupported_model": "That type of model is not supported yet.",
+  "err.no_tokenizer": "That model has no tokenizer.json file.",
+  "err.local_model_failed": "The local model did not start or is still busy. Your conversation was not sent to another service.",
+  "err.managed_provider": "This item is managed by the app. Use the “Models on this Mac” section.",
+  "err.tool_test_unreachable": "The provider could not be reached.",
+  "err.tool_test_upstream": "The provider answered with error {status}.",
+  "err.tool_test_inconclusive": "The model did not finish the test. Try again."
 }

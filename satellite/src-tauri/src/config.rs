@@ -14,7 +14,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
-pub const KEYCHAIN_SERVICE: &str = "br.com.opex.nexus-platform.satellite";
+pub const KEYCHAIN_SERVICE: &str = crate::flavor::BUNDLE_ID;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(default)]
@@ -23,6 +23,8 @@ pub struct Settings {
     pub device_id: Option<String>,
     pub device_name: String,
     pub allowed_dirs: Vec<String>,
+    /// Standalone app: the whole-Mac default was already given (once: removing it later is respected).
+    pub local_access_applied: bool,
     /// Folders marked "Always in this folder" (they only dismiss the strict local confirmation).
     pub trusted_dirs: Vec<String>,
     pub confirm_live_mutable: bool,
@@ -74,6 +76,7 @@ impl Default for Settings {
             device_id: None,
             device_name: String::new(),
             allowed_dirs: vec![],
+            local_access_applied: false,
             trusted_dirs: vec![],
             confirm_live_mutable: true,
             unattended: false,
@@ -123,6 +126,26 @@ impl Settings {
         }
     }
 
+    /// Standalone app: the agent works on its owner's own Mac, so everything is reachable by default.
+    /// The first folder is where commands start: `home`, unless the owner already chose one.
+    pub fn apply_local_access(&mut self, home: &str) {
+        if self.local_access_applied {
+            return;
+        }
+        self.local_access_applied = true;
+        if self.allowed_dirs.is_empty() {
+            self.allowed_dirs.push(home.to_string());
+        }
+        if !self.allowed_dirs.iter().any(|d| d == "/") {
+            self.allowed_dirs.push("/".into());
+        }
+    }
+
+    /// The part of the settings that the server shows to the agent (`bridge::describe`).
+    pub fn announced(&self) -> (&[String], Profile, bool, bool) {
+        (&self.allowed_dirs, self.profile(), self.read_only, self.unattended)
+    }
+
     pub fn load(dir: &Path) -> Settings {
         std::fs::read_to_string(dir.join("settings.json"))
             .ok()
@@ -138,13 +161,37 @@ impl Settings {
     }
 }
 
+/// Data folder of the server that ships inside the standalone app.
+pub fn standalone_home() -> PathBuf {
+    std::env::var_os("NEXUS_STANDALONE_HOME").map(PathBuf::from).unwrap_or_else(|| {
+        std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default().join(".nexus-standalone")
+    })
+}
+
+/// Paths no file tool may touch, even inside an allowed folder: this app's own data (approvals,
+/// audit, policy) and, in the standalone app, the secrets of its server.
+pub fn protected_paths(data_dir: &Path) -> Vec<PathBuf> {
+    let mut out = vec![data_dir.to_path_buf()];
+    if crate::flavor::STANDALONE {
+        out.extend(server_secrets(&standalone_home()));
+    }
+    out
+}
+
+fn server_secrets(home: &Path) -> Vec<PathBuf> {
+    ["jwt_secret", "relay-signing.key", "platform.db", "platform.db-wal", "platform.db-shm"]
+        .iter()
+        .map(|f| home.join(f))
+        .collect()
+}
+
 pub fn default_data_dir() -> PathBuf {
     if let Some(p) = std::env::var_os("NEXUS_SATELLITE_DATA_DIR") {
         return PathBuf::from(p);
     }
     let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("."));
     if cfg!(target_os = "macos") {
-        home.join("Library/Application Support/br.com.opex.nexus-platform.satellite")
+        home.join("Library/Application Support").join(crate::flavor::BUNDLE_ID)
     } else {
         std::env::var_os("XDG_DATA_HOME")
             .map(PathBuf::from)
@@ -318,6 +365,41 @@ impl TokenStore for FileStore {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn local_access_is_given_once() {
+        let mut s = Settings::default();
+        assert!(s.allowed_dirs.is_empty(), "the paired satellite starts with no folder");
+        s.apply_local_access("/Users/ana");
+        assert_eq!(s.allowed_dirs, ["/Users/ana", "/"], "commands start in the home folder");
+        s.allowed_dirs.retain(|d| d != "/");
+        s.apply_local_access("/Users/ana");
+        assert_eq!(s.allowed_dirs, ["/Users/ana"], "the owner narrowed it");
+        let mut s = Settings { allowed_dirs: vec!["/work".into()], ..Settings::default() };
+        s.apply_local_access("/Users/ana");
+        assert_eq!(s.allowed_dirs, ["/work", "/"], "the chosen default folder stays first");
+        assert!(s.confirm_live_mutable && !s.unattended, "changes still ask");
+    }
+
+    #[test]
+    fn whole_disk_access_excludes_the_server_secrets() {
+        let home = std::env::temp_dir().join(format!("nexus-secrets-{}", uuid::Uuid::new_v4().simple()));
+        std::fs::create_dir_all(&home).unwrap();
+        for f in ["jwt_secret", "platform.db", "notes.md"] {
+            std::fs::write(home.join(f), "x").unwrap();
+        }
+        // "/" is the whole disk only on unix; on Windows it is just the current drive's root, and
+        // the temp home may live on another drive. The property under test is the same either way:
+        // broad access lets ordinary files through but the deny list still carves the secrets out.
+        let root = if cfg!(windows) { std::env::temp_dir() } else { PathBuf::from("/") };
+        let pol = crate::policy::PathPolicy::new(&[root.to_str().unwrap()])
+            .with_deny(&server_secrets(&home));
+        let ok = |f: &str| pol.resolve(home.join(f).to_str().unwrap(), None).is_ok();
+        assert!(ok("notes.md") && !ok("jwt_secret") && !ok("platform.db"));
+        #[cfg(unix)]
+        assert!(pol.resolve("/usr/bin", None).is_ok());
+        let _ = std::fs::remove_dir_all(&home);
+    }
 
     #[test]
     fn edge_profile_wins_over_the_others() {

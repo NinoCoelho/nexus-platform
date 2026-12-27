@@ -24,6 +24,7 @@ from .errors import BackupError
 
 log = logging.getLogger(__name__)
 
+RESTART_EXIT_CODE = 75  # standalone app: "relaunch me" (not a crash)
 PAUSE_FILE = "schedulers-paused"
 REPORT_FILE = "backup-restore-report.json"
 _PENDING = "pending.json"
@@ -122,4 +123,7 @@ class RefuseWhileRestarting:
 
 def reexec() -> None:
     """Replaces this process with a fresh gateway (same PID, same arguments)."""
+    if os.environ.get("NEXUS_PLATFORM_EDITION") == "standalone":
+        # the Mac app relaunches it: only the app can hand over a new launch secret
+        os._exit(RESTART_EXIT_CODE)
     os.execv(sys.executable, [sys.executable, *sys.orig_argv[1:]])

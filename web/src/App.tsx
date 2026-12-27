@@ -30,6 +30,8 @@ import {
 } from "lucide-react";
 import { ApiError, api, getToken, setToken } from "./api";
 import type { Me } from "./types";
+import { isStandalone, setEdition, shows } from "./edition";
+import Welcome, { welcomePending } from "./screens/Welcome";
 import { setThemeSetting, useThemeEffect, useThemeSetting, type ThemeSetting } from "./styles/theme";
 import { SettingsDialog } from "./components/SettingsDialog";
 import { CommandPalette, useCommandPaletteShortcut } from "./components/CommandPalette";
@@ -157,11 +159,13 @@ function Shell() {
         setSatelliteAllowed(featureAllowed(c, "can_satellite"));
       })
       .catch(() => { setWorkflowsAllowed(false); setDashboardsAllowed(false); setSatelliteAllowed(false); });
-    api<{ grants: unknown[] }>("GET", "/api/handover/grants")
+    if (!isStandalone()) api<{ grants: unknown[] }>("GET", "/api/handover/grants")
       .then((r) => setHandoverCount(r.grants.length))
       .catch(() => setHandoverCount(0));
   }, [signedIn]);
   const [me, setMe] = useState<Me | null>(null);
+  const [welcome, setWelcome] = useState(false);
+  useEffect(() => { if (me) setWelcome(welcomePending()); }, [me]);
   const openCollab = useCallback(() => setView("collab"), []);
   const collab = useCollabNews(signedIn, me?.email ?? "", openCollab);
   // Account language (null = follow the browser) applies as soon as the profile arrives.
@@ -304,6 +308,7 @@ function Shell() {
           return api<Me>("GET", "/auth/me");
         })
         .then((profile) => {
+          setEdition(profile.edition);
           setMe(profile);
           setView("chat");
         })
@@ -331,6 +336,7 @@ function Shell() {
     }
     api<Me>("GET", "/auth/me")
       .then((profile) => {
+        setEdition(profile.edition);
         setMe(profile);
         // Direct link to an app (#/apps/<folder>) opens straight on the Apps screen.
         setView(window.location.hash.startsWith("#/apps") ? "apps" : "chat");
@@ -366,6 +372,12 @@ function Shell() {
   if (view === "auth")
     return <AuthScreen acceptToken={acceptToken} resetToken={resetToken} onAuthed={(profile) => { setMe(profile); setView("chat"); }} />;
 
+  if (welcome)
+    return <Welcome
+      onDone={() => setWelcome(false)}
+      onRestore={() => { window.location.hash = "#/admin/backup"; setView("admin"); setWelcome(false); }}
+    />;
+
   const meSafe = me!;
   const quota = meSafe.quota;
   const showQuota = quota && !quota.unlimited;
@@ -397,7 +409,7 @@ function Shell() {
           <span className="brand-word">nexus</span>
         </div>
         <nav>
-          {NAV.filter((item) => (item.id !== "workflows" || workflowsAllowed) && (item.id !== "dashboards" || dashboardsAllowed) && (item.id !== "handover" || handoverCount > 0)).map((item) => (
+          {NAV.filter((item) => shows("nav", item.id) && (item.id !== "workflows" || workflowsAllowed) && (item.id !== "dashboards" || dashboardsAllowed) && (item.id !== "handover" || handoverCount > 0)).map((item) => (
             <button
               key={item.id}
               className={`nav-item ${view === item.id ? "active" : ""}`}
@@ -415,17 +427,18 @@ function Shell() {
               <button
                 className={`nav-item ${view === "admin" ? "active" : ""}`}
                 onClick={() => setView("admin")}
-                title={collapsed ? t("shell.nav.admin") : undefined}
+                title={collapsed ? t(isStandalone() ? "shell.nav.system" : "shell.nav.admin") : undefined}
               >
                 <ShieldCheck size={16} />
-                <span>{t("shell.nav.admin")}</span>
+                <span>{t(isStandalone() ? "shell.nav.system" : "shell.nav.admin")}</span>
               </button>
-              <UpdateNotice
+              {/* the Mac app updates itself */}
+              {!isStandalone() && <UpdateNotice
                 info={versionInfo}
                 state={updateState}
                 collapsed={collapsed}
                 onStart={startUpdate}
-              />
+              />}
             </>
           )}
         </nav>
@@ -637,14 +650,15 @@ function UserMenu({
     };
   }, [open]);
   const quota = me.quota;
+  const name = isStandalone() ? t("shell.user.thisMac") : me.email; // the local account has no real e-mail
   return (
     <div className="user-menu" ref={ref}>
       {open && (
         <div className="user-pop" role="menu">
-          <div className="user-pop-head">
+          {!isStandalone() && <div className="user-pop-head">
             <span className="email">{me.email}</span>
             <span className="muted">{me.role === "master" ? t("shell.user.master") : t("shell.user.regular")}</span>
-          </div>
+          </div>}
           {quotaPct !== null && quota && (
             <div className="user-pop-quota">
               <div className="row">
@@ -679,9 +693,9 @@ function UserMenu({
           <button className="user-pop-item" role="menuitem" aria-label={t("shell.user.settings")} onClick={() => { setOpen(false); onSettings(); }}>
             <Settings size={15} /> {t("shell.user.settings")}
           </button>
-          <button className="user-pop-item" role="menuitem" onClick={onLogout}>
+          {!isStandalone() && <button className="user-pop-item" role="menuitem" onClick={onLogout}>
             <LogOut size={15} /> {t("shell.user.logout")}
-          </button>
+          </button>}
         </div>
       )}
       <button
@@ -689,11 +703,11 @@ function UserMenu({
         onClick={() => setOpen((v) => !v)}
         aria-haspopup="menu"
         aria-expanded={open}
-        title={collapsed ? me.email : undefined}
+        title={collapsed ? name : undefined}
       >
-        <span className="avatar">{me.email[0].toUpperCase()}</span>
+        <span className="avatar">{name[0].toUpperCase()}</span>
         <span className="user-meta">
-          <span className="email">{me.email}</span>
+          <span className="email">{name}</span>
           {quotaPct !== null && <span className="quota-line"><span style={{ width: `${quotaPct}%` }} /></span>}
         </span>
       </button>

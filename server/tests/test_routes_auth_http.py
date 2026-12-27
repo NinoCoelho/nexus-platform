@@ -43,7 +43,7 @@ async def _invite(c, master_tok, email):
 
 
 async def test_status_then_bootstrap_closes(c):
-    assert (await c.get("/auth/status")).json() == {"users": 0, "bootstrap_open": True}
+    assert (await c.get("/auth/status")).json() == {"users": 0, "bootstrap_open": True, "edition": "server"}
     tok = await _bootstrap(c)
     assert (await c.get("/auth/status")).json()["bootstrap_open"] is False
     me = (await c.get("/auth/me", headers=_h(tok))).json()

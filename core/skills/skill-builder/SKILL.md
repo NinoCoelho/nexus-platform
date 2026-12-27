@@ -29,7 +29,7 @@ straight into a friendly UI.
 
 - **Receives**: from the wizard's first message, the user's ask, a primary candidate body and 0 or more related candidate bodies.
 - **Returns**: one new skill created with `skill_manage` (`derived_from` provenance), tested as in step 4, and a single reply line: `Built skill "<slug>"` (or `Failed: <reason>`). Nothing else is written; promotion to the corporate catalog is done by the user in the UI, never by this skill.
-- The synthesized frontmatter must be complete: `name`, `description` (with "Skip when..." if a neighbour skill exists), `type`, `role`, `platform: nexus`, `platform_version: "0.1"`, `nexus_status: stable`, `runs_on`, `nexus_authored_by: agent`. Choose `runs_on` deliberately: `any` (no machine work, or work that runs in the server sandbox), `device` (touches the user's files/apps via `terminal`, `browser` etc.), `server` (must run only on the server).
+- The synthesized frontmatter must be complete: `name`, `description` (with "Skip when..." if a neighbour skill exists), `type`, `role`, `platform: nexus`, `platform_version: "0.1"`, `nexus_status: stable`, `runs_on`, `nexus_authored_by: agent`. Choose `runs_on` deliberately: `any` (no machine work, or work that runs in the server sandbox), `device` (touches the user's files/apps via `terminal`, `browser` etc., including any CLI installed on their computer), `server` (must run only on the server).
 
 ## Procedure
 
