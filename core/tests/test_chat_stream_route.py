@@ -35,6 +35,7 @@ class _Scripted(LLMProvider):
     def __init__(self, text: str = "hello there", boom: bool = False) -> None:
         self.text = text
         self.boom = boom
+        self.sent: list = []  # messages of the last streamed call
 
     async def chat(self, messages, *, tools=None, model=None, max_tokens=None) -> ChatResponse:
         if self.boom:
@@ -42,6 +43,7 @@ class _Scripted(LLMProvider):
         return ChatResponse(content=self.text, stop_reason=StopReason.STOP)
 
     async def chat_stream(self, messages, *, tools=None, model=None, max_tokens=None) -> AsyncIterator[dict]:
+        self.sent = list(messages)
         if self.boom:
             raise RuntimeError("provider exploded")
         yield {"type": "delta", "text": self.text}
@@ -97,7 +99,8 @@ class _FakeRunner:
 
 
 async def test_simple_turn_event_order_and_new_session(env) -> None:
-    async with env["build"](_Scripted()) as ac:
+    provider = _Scripted()
+    async with env["build"](provider) as ac:
         res = await ac.post("/chat/stream", json={"message": "oi"})
     assert res.status_code == 200
     assert res.headers["content-type"].startswith("text/event-stream")
@@ -111,6 +114,9 @@ async def test_simple_turn_event_order_and_new_session(env) -> None:
     hist = env["sessions"].get(sid).history
     assert [m.role for m in hist][:2] == [Role.USER, Role.ASSISTANT]
     assert hist[0].content == "oi"
+    # The provider got the clock at the end of the conversation; the history did not keep it.
+    assert provider.sent[-1].content.startswith("oi\n\n<nexus-context>")
+    assert "Current time" not in provider.sent[0].content
     assert hist[1].content == "hello there"
 
 

@@ -24,8 +24,8 @@ from nexus_platform_server import routes_models, routes_providers
 from nexus_platform_server.auth import Principal
 from nexus_platform_server.claude_code import CLAUDE_CODE_BASE_URL, CLAUDE_CODE_HOST, ClaudeCodeTransport
 from nexus_platform_server.claude_code import mcp_stub
-from nexus_platform_server.claude_code.openai_adapter import build_request
-from nexus_platform_server.claude_code.runner import LocalClaudeExecutor, classify_failure
+from nexus_platform_server.claude_code.openai_adapter import build_request, without_breakpoint
+from nexus_platform_server.claude_code.runner import ClaudeCodeError, LocalClaudeExecutor, classify_failure
 from nexus_platform_server.db import PlatformStore
 from nexus_platform_server.errors import ApiProblem
 from nexus_platform_server.llm_proxy import _resolve_for_turn, _route_request, model_owned_by_other
@@ -147,10 +147,54 @@ def test_history_is_append_only_and_keeps_tool_ids() -> None:
         {"role": "tool", "tool_call_id": "c1", "content": "x.md"},
     ]
     second = build_request({"messages": messages, "tools": TOOLS})
-    assert second.content[: len(first.content)] == first.content  # prompt cache prefix
+    assert without_breakpoint(second.content)[:1] == without_breakpoint(first.content)
+    # The CLI appends a block of its own after ours: only this breakpoint caches the conversation.
+    assert "cache_control" in first.content[-1] and "cache_control" in second.content[-1]
+    assert "cache_control" not in second.content[0]
     assert second.system == first.system
     assert '<nexus:tool_call id="c1" name="vault_list">{"path":"a"}' in second.content[1]["text"]
     assert '<nexus:tool_result id="c1">\nx.md\n' in second.content[2]["text"]
+
+
+def test_the_per_call_note_stays_out_of_the_cached_part() -> None:
+    from platform_core import turn_note
+
+    note = f"{turn_note._OPEN}UTC 10:0%d{turn_note._CLOSE}"
+    call = {"role": "assistant", "content": None, "tool_calls": [
+        {"id": f"c{i}", "function": {"name": "vault_list", "arguments": "{}"}} for i in range(30)]}
+    results = [{"role": "tool", "tool_call_id": f"c{i}", "content": f"r{i}"} for i in range(30)]
+    first = build_request({"messages": [{"role": "user", "content": "oi" + note % 1}]})
+    results[-1]["content"] += note % 2
+    second = build_request({"messages": [{"role": "user", "content": "oi"}, call, *results]})
+    assert without_breakpoint(second.content)[:1] == without_breakpoint(first.content[:1])
+    for out in (first, second):
+        assert "cache_control" in out.content[-2] and "cache_control" not in out.content[-1]
+        assert "<nexus:system_note>" in out.content[-1]["text"] and "UTC 10:0" in out.content[-1]["text"]
+    assert len(second.content) == 4  # 30 results in one block: the cache lookback is 20 blocks
+    assert all(f'id="c{i}"' in second.content[2]["text"] for i in range(30))
+
+
+def test_a_cli_that_refuses_the_breakpoint_still_answers() -> None:
+    seen: list[bool] = []
+
+    class Picky:
+        async def run(self, req: Any) -> Any:
+            marked = any("cache_control" in b for b in req.content)
+            seen.append(marked)
+            if marked:
+                raise ClaudeCodeError(400, "claude_code_error", "A maximum of 4 blocks with cache_control")
+            yield {"type": "message_start", "message": {"id": "m", "usage": {"input_tokens": 1}}}
+
+        async def aclose(self) -> None: ...
+
+    async def go() -> None:
+        async with httpx.AsyncClient(transport=ClaudeCodeTransport(Picky())) as client:
+            for _ in range(2):
+                r = await client.post(f"{CLAUDE_CODE_BASE_URL}/chat/completions", json=HELLO)
+                assert r.status_code == 200
+
+    asyncio.run(go())
+    assert seen == [True, False, False]  # refused once, remembered
 
 
 def test_tool_result_cannot_forge_a_turn() -> None:

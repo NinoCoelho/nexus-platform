@@ -16,6 +16,8 @@ from typing import Any
 import loom.types as lt
 from loom.llm.base import LLMProvider as LoomLLMProvider
 
+from platform_core import turn_note
+from platform_core.agent.context import TURN_NOTE
 from platform_core.agent.llm import LLMProvider as NexusLLMProvider
 from platform_core.agent.llm.types import LLMTransportError, Role
 
@@ -68,6 +70,15 @@ def _watch_idle(
             await gen.aclose()
 
     return _inner()
+
+
+def with_turn_note(messages: list[lt.ChatMessage]) -> list[lt.ChatMessage]:
+    """The messages to send: a copy with the per-call note at the end of the conversation."""
+    note = TURN_NOTE.get("")
+    out, attached = turn_note.attach(messages, note)
+    if not attached and out and out[0].role == lt.Role.SYSTEM:
+        out[0] = out[0].model_copy(update={"content": f"{out[0].content}\n\n{note.strip()}"})
+    return out
 
 
 class _ToolStreamState:
@@ -267,7 +278,7 @@ class LoomProviderAdapter(LoomLLMProvider):
         tools: list[lt.ToolSpec] | None = None,
         model: str | None = None,
     ) -> lt.ChatResponse:
-        nexus_messages = self._restore_reasoning(messages)
+        nexus_messages = self._restore_reasoning(with_turn_note(messages))
         provider, upstream = self._resolve(model)
         max_toks = self._max_tokens_for(model) if self._max_tokens_for else 0
         log.warning(
@@ -306,7 +317,7 @@ class LoomProviderAdapter(LoomLLMProvider):
         tools: list[lt.ToolSpec] | None = None,
         model: str | None = None,
     ) -> AsyncIterator[lt.StreamEvent]:
-        nexus_messages = self._restore_reasoning(messages)
+        nexus_messages = self._restore_reasoning(with_turn_note(messages))
         tr = _ToolStreamState()
         self._last_reasoning_content = None
         accumulated_reasoning: list[str] = []

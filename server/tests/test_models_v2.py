@@ -159,6 +159,7 @@ def test_migration_from_legacy_schema(tmp_path: Path) -> None:
             "calls": 1,
             "input_tokens": 1,
             "output_tokens": 2,
+            "cached_input_tokens": 0,
             "cost_usd": pytest.approx(0.5),
         }
     ]
@@ -727,7 +728,7 @@ def test_admin_usage_models_route(tmp_path: Path) -> None:
 
     view = routes_models.usage_models(request, user_id=None)
     assert set(view["rows"][0]) == {
-        "model", "strategy", "calls", "input_tokens", "output_tokens", "cost_usd",
+        "model", "strategy", "calls", "input_tokens", "output_tokens", "cached_input_tokens", "cost_usd",
     }
     assert view == store.usage_by_model_strategy()
 

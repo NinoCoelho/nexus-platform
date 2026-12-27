@@ -174,6 +174,7 @@ class QuotaEngine:
         model: str = "",
         input_tokens: int = 0,
         output_tokens: int = 0,
+        cached_input_tokens: int = 0,
         session_id: str | None = None,
         call_ref: str | None = None,
         now: _dt.datetime | None = None,
@@ -196,6 +197,7 @@ class QuotaEngine:
             session_id=session_id,
             call_ref=call_ref,
             ts=now.isoformat(),  # engine clock (deterministic for windows)
+            cached_input_tokens=cached_input_tokens,
         )
 
     def release(self, user_id: str, est_usd: float, now: _dt.datetime | None = None) -> None:

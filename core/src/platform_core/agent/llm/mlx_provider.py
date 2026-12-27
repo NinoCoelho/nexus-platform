@@ -80,14 +80,6 @@ class MlxProvider(LLMProvider):
     ``local-*`` llama-server provider does.
     """
 
-    #: Set ``True`` so ``_builder`` can place the volatile prompt zone in a
-    #: trailing SYSTEM message instead of inlining it at the head, which is
-    #: what makes cross-turn prefix reuse possible. Gated per-provider because
-    #: the Anthropic encoder keeps only the *last* SYSTEM message, so moving
-    #: the zone unconditionally would let it replace the whole prompt there.
-    #: Until ``_builder`` honours this flag it is inert and harmless.
-    prefers_trailing_volatile_zone: bool = True
-
     def __init__(
         self,
         *,

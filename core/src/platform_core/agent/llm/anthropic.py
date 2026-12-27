@@ -297,10 +297,16 @@ class AnthropicProvider(LLMProvider):
 
         encoded_tools = [_encode_tool_anthropic(t) for t in tools] if tools else []
         system: Any = system_text
-        from .prompt_cache import anthropic_system_and_tools, prompt_cache_enabled
+        from .prompt_cache import (
+            anthropic_system_and_tools,
+            mark_conversation,
+            prompt_cache_enabled,
+        )
 
         if prompt_cache_enabled():
             system, encoded_tools = anthropic_system_and_tools(system_text, encoded_tools)
+            filtered = mark_conversation(filtered)
+            kwargs["messages"] = filtered
         elif system_text:
             from ..prompt_builder import strip_cache_marker
 
