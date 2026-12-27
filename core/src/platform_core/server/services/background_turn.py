@@ -26,6 +26,8 @@ a ``TurnResult`` and publishes a ``SessionEvent`` (default kind
 from __future__ import annotations
 
 import logging
+import time
+from collections import Counter
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
@@ -75,6 +77,20 @@ if TYPE_CHECKING:
     from ..session_store import SessionStore
 
 log = logging.getLogger(__name__)
+
+# Sessions with a background turn in flight (count: two may overlap). Like a chat turn, it
+# rewrites the history when it ends, so nobody else may write to the session meanwhile.
+_running: Counter[str] = Counter()
+_started: dict[str, float] = {}
+
+
+def is_running(session_id: str) -> bool:
+    return _running[session_id] > 0
+
+
+def started_at(session_id: str) -> float:
+    """When the run in flight began — sessions are reused across runs, per-run limits are not."""
+    return _started.get(session_id, 0.0)
 
 
 @dataclass
@@ -172,6 +188,9 @@ async def run_background_turn(
         session_id=session_id,
     )
     job.__enter__()
+    if not _running[session_id]:
+        _started[session_id] = time.time()
+    _running[session_id] += 1
     allowed_token = None
     try:
         session = store.get_or_create(session_id)
@@ -277,6 +296,10 @@ async def run_background_turn(
                     log.exception("background turn: partial persist failed")
         return result
     finally:
+        _running[session_id] -= 1
+        if _running[session_id] <= 0:
+            del _running[session_id]
+            _started.pop(session_id, None)
         if allowed_token is not None:
             ALLOWED_TOOLS.reset(allowed_token)
         TURN_MAX_ITERATIONS.reset(budget_token)

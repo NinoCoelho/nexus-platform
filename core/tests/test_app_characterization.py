@@ -132,13 +132,13 @@ _PREFIXES = ("_startup_", "_shutdown_", "_start_", "_setup_", "_notice_")
 _EXPECTED_ORDER = [
     "_startup_local_migration", "_setup_nexus_logging", "_startup_event_bus",
     "_start_vault_cache_listener", "_startup_tmp_dir_sweep", "_startup_vault_watcher",
-    "_startup_reconcile_cards", "_startup_local_llm", "_startup_ocr", "_startup_hitl_sweep",
+    "_startup_reconcile_cards", "_startup_local_llm", "_startup_ocr", "_startup_bot_messages", "_startup_hitl_sweep",
     "_startup_graphrag", "_notice_orphan_workflows", "start_workflows", "start_dashboards",
     "_startup_heartbeat_calendar", "_startup_mcp_manager", "_startup_mcp_server_mode",
     "_startup_context_window_discovery",
     "<yield>",
     "_shutdown_context_window_discovery", "_shutdown_vault_cache", "_shutdown_vault_watcher",
-    "_shutdown_heartbeat", "stop_workflows", "stop_dashboards", "_shutdown_local_llm",
+    "_shutdown_heartbeat", "stop_workflows", "stop_dashboards", "_shutdown_bot_messages", "_shutdown_local_llm",
     "_shutdown_ocr", "_shutdown_memory_store", "_shutdown_dream_store", "_shutdown_mcp",
     "_shutdown_browser", "agent_aclose",
 ]

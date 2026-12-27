@@ -245,6 +245,26 @@ def _sweep_hitl_store(store: Any) -> int:
     return re_published
 
 
+def _startup_bot_messages(sessions: Any) -> None:
+    from .services.bot_messages import BotMessages, set_service
+
+    try:
+        svc = BotMessages(sessions)
+        svc.start()
+        set_service(svc)
+    except Exception:
+        log.exception("bot messages: outbox not started")
+
+
+async def _shutdown_bot_messages() -> None:
+    from .services.bot_messages import get_service, set_service
+
+    svc = get_service()
+    if svc is not None:
+        set_service(None)
+        await svc.stop()
+
+
 def _startup_hitl_sweep(sessions: Any) -> None:
     try:
         re_published = _sweep_hitl_store(sessions)
@@ -886,6 +906,8 @@ _STARTUP_STEPS: tuple[tuple[str, Callable[[_LifespanCtx], Any]], ...] = (
     ("reconcile_cards", lambda c: _startup_reconcile_cards()),
     ("local_llm", lambda c: _startup_local_llm(c.mutable_state, c.agent)),
     ("ocr", lambda c: _startup_ocr()),
+    # before the sweep: it re-publishes parked questions, which are notices too
+    ("bot_messages", lambda c: _startup_bot_messages(c.sessions)),
     ("hitl_sweep", lambda c: _startup_hitl_sweep(c.sessions)),
     ("graphrag", lambda c: _startup_graphrag(c.graphrag_cfg, c.cfg)),
     ("orphan_workflows_notice", lambda c: _notice_orphan_workflows()),
@@ -901,6 +923,7 @@ _SHUTDOWN_STEPS: tuple[tuple[str, Callable[[_LifespanCtx], Any]], ...] = (
     ("heartbeat", lambda c: _shutdown_heartbeat(c.app)),
     ("workflows", lambda c: _step_stop_workflows(c)),
     ("dashboards", lambda c: _step_stop_dashboards(c)),
+    ("bot_messages", lambda c: _shutdown_bot_messages()),
     ("local_llm", lambda c: _shutdown_local_llm()),
     ("ocr", lambda c: _shutdown_ocr()),
     ("memory_store", lambda c: _shutdown_memory_store()),

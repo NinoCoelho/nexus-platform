@@ -467,6 +467,9 @@ def init_fts(loom_store: LoomSessionStore) -> None:
     # Compaction-archive search index (nexus.agent.loop.parts_index owns it;
     # created here so sweeps and searches never race its creation).
     db.executescript(_ARCHIVE_PARTS_SCHEMA)
+    from ..services.bot_messages import SCHEMA as _NOTICE_OUTBOX_SCHEMA
+
+    db.executescript(_NOTICE_OUTBOX_SCHEMA)
     _ensure_feedback_pinned_column(db)
     _ensure_hitl_columns(db)
     _ensure_subagent_columns(db)

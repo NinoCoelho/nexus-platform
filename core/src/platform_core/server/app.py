@@ -259,6 +259,9 @@ def _wire_session_tools(agent: Agent, sessions: SessionStore) -> None:
     from ..agent.notify_user_tool import NotifyUserHandler
 
     agent._notify_user_handler = NotifyUserHandler(session_store=sessions)
+    from ..agent.deliver_message_tool import DeliverMessageHandler
+
+    agent._handlers.deliver_message = DeliverMessageHandler(session_store=sessions)
     agent._sessions = sessions
 
     # fork_session creates a real child session, so the (sync, module-level)

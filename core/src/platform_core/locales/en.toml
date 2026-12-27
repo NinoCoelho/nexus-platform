@@ -57,3 +57,10 @@ bypass_confirm = "Delegate to `{agent}` with bypass-permission flags {flags}? Co
 prompt = "The agent hit its {iterations}-iteration limit for this turn. Continue where it left off (same context) or stop?"
 continue = "Continue"
 stop = "Stop"
+
+[notices]
+see_run = "See the run"
+failed_title = "Failed: {what}"
+failed_body = "The run did not finish. Reason: {reason}"
+needs_you = "{bot} needs you"
+gate_title = "Workflow waiting for approval: {name}"

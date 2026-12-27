@@ -13,6 +13,7 @@ only from vault_dispatch._dispatch_impl.
 from __future__ import annotations
 
 import asyncio
+import time
 import logging
 from typing import TYPE_CHECKING
 
@@ -119,6 +120,7 @@ async def run_background_agent_turn(
             max_iterations=card_iterations,
         )
 
+    run_started = time.time()
     chain_token = DISPATCH_CHAIN.set(DISPATCH_CHAIN.get() + (card_id,))
     try:
         result = await _turn(seed_message, f"Auto-run: {entity_kind or 'vault'}")
@@ -152,6 +154,10 @@ async def run_background_agent_turn(
                 f"Auto-retry {attempt}/{max_retries}: card",
             )
         new_status = result.status
+        if new_status == "failed" and entity_kind != "none":
+            _notify_failure(
+                store, session_id, entity_kind, card_path, card_id, result.error_note, run_started,
+            )
 
         try:
             if entity_kind == "none":
@@ -202,6 +208,27 @@ async def run_background_agent_turn(
                 log.exception("background dispatch: follow-up turn failed")
     finally:
         DISPATCH_CHAIN.reset(chain_token)
+
+
+def _notify_failure(
+    store: "SessionStore", session_id: str, entity_kind: str, path: str, item_id: str, reason: str,
+    since: float,
+) -> None:
+    """Tell the user a card/event run broke (retries already spent). Best-effort."""
+    from ..services.bot_messages import get_service
+
+    svc = get_service()
+    if svc is None:
+        return
+    try:
+        session = store.get(session_id)
+        svc.deliver_failure(
+            what=(session.title if session else "") or item_id, reason=reason,
+            run_session=session_id, project_id=session.project_id if session else None,
+            dedupe_key=f"failure:{entity_kind}:{path}:{item_id}", since=since,
+        )
+    except Exception:
+        log.exception("background dispatch: failure notice not queued")
 
 
 def _read_card_lane(card_path: str, card_id: str) -> str | None:

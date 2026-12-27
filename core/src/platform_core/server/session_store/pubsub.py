@@ -22,7 +22,7 @@ import asyncio
 import json
 import logging
 from collections import deque
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from threading import Lock
 from typing import Any
 
@@ -63,6 +63,8 @@ _GLOBAL_HITL_KINDS = frozenset({
     # than widening this set.
     "turn_started",
     "turn_settled",
+    # A message written into a chat outside any turn (services/bot_messages).
+    "chat_message",
 })
 
 # Cap per-subscriber SSE queues. A backgrounded/throttled browser tab stops
@@ -125,6 +127,8 @@ class PubSubMixin:
         # events/turn-stream routes). ``page`` fast-fail reads this — a
         # count of zero means no client can answer a page_request.
         self._panel_counts: dict[str, int] = {}
+        # Set by services/bot_messages: turns global events into on-screen notices.
+        self.notice_hook: Callable[[str, str, dict[str, Any]], None] | None = None
         # Subscribers to the cross-session HITL notifications channel.
         # Each queue receives ``(session_id, event)`` tuples for whitelisted
         # event kinds (see _GLOBAL_HITL_KINDS).
@@ -200,6 +204,11 @@ class PubSubMixin:
     # the publishing call site.
 
     def _on_global_hitl_event(self, session_id: str, event: SessionEvent) -> None:
+        if self.notice_hook is not None:
+            try:
+                self.notice_hook(session_id, event.kind, dict(event.data))
+            except Exception:  # noqa: BLE001 — a notice never breaks the publisher
+                log.exception("notice hook failed for kind=%s", event.kind)
         try:
             if event.kind == "user_request":
                 self._record_hitl_pending(session_id, event.data)

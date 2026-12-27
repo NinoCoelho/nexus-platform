@@ -129,7 +129,7 @@ def start_workflows(app: Any, agent: Any, sessions: Any) -> WorkflowService | No
         svc = WorkflowService(
             store, vault_root, tool_call=tool_call, agent_turn=agent_turn, mcp_call=mcp_call,
             allowed=lambda: host_policy.feature_allowed("can_workflows"),
-            on_gate=on_gate,
+            on_gate=on_gate, on_gate_closed=_notice_gate_closed, on_failed=_notice_failed,
         )
         set_service(svc)
         app.state.workflow_service = svc
@@ -149,9 +149,46 @@ def start_workflows(app: Any, agent: Any, sessions: Any) -> WorkflowService | No
         return None
 
 
+def _notice_failed(info: dict[str, Any]) -> None:
+    """A run broke: leave it in the master chat (workflows belong to no single bot)."""
+    from .services.bot_messages import get_service
+
+    svc = get_service()
+    if svc is not None:
+        svc.deliver_failure(
+            what=info["workflow_name"], reason=info["error"], run_session=info["session_id"],
+            project_id=None, dedupe_key=f"failure:workflow:{info['workflow_id']}",
+        )
+
+
+def _notice_gate_closed(run_id: str) -> None:
+    from .services.bot_messages import get_service
+
+    svc = get_service()
+    if svc is not None:
+        svc.resolve(f"gate:{run_id}")
+
+
+def _notice_gate(info: dict[str, Any]) -> None:
+    from .. import i18n
+    from .services.bot_messages import get_service
+
+    svc = get_service()
+    if svc is not None:
+        svc.ask(
+            key=f"gate:{info.get('run_id')}",
+            title=i18n.t("notices.gate_title", i18n.current_language(), name=info.get("workflow_name", "")),
+            prompt=str(info.get("prompt") or ""),
+            ref={"form": "gate", "run_id": info.get("run_id"), "workflow_id": info.get("workflow_id"),
+                 "stage_id": info.get("stage_id")},
+        )
+
+
 async def _notify_gate(sessions: Any, info: dict[str, Any]) -> None:
     """Tell the user a workflow is waiting for approval (in-app event + push)."""
     from .events import SessionEvent
+
+    _notice_gate(info)
 
     sessions.publish("__workflows__", SessionEvent(kind="workflow_gate", data={
         "session_id": "__workflows__", **info,

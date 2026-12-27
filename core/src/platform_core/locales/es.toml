@@ -56,3 +56,10 @@ bypass_confirm = "¿Delegar en `{agent}` con flags que omiten permisos {flags}? 
 prompt = "El agente alcanzó el límite de {iterations} iteraciones en este turno. ¿Continuar donde se quedó (mismo contexto) o detenerse?"
 continue = "Continuar"
 stop = "Detener"
+
+[notices]
+see_run = "Ver la ejecución"
+failed_title = "Falló: {what}"
+failed_body = "La ejecución no terminó. Motivo: {reason}"
+needs_you = "{bot} te necesita"
+gate_title = "Workflow esperando aprobación: {name}"
