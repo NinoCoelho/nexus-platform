@@ -65,11 +65,14 @@ class ProvidersMixin(StoreBase):
         local: bool,
         enabled: bool,
         api_key_enc: str | None = None,
+        kind: str = "openai_compat",
+        owner_user_id: str | None = None,
     ) -> None:
         with self.write_lock:
             self._conn.execute(
                 "INSERT INTO providers(id, name, base_url, api_key_env, local,"
-                " enabled, updated_at, api_key_enc) VALUES(?,?,?,?,?,?,?,?)",
+                " enabled, updated_at, api_key_enc, kind, owner_user_id)"
+                " VALUES(?,?,?,?,?,?,?,?,?,?)",
                 (
                     provider_id,
                     name,
@@ -79,6 +82,8 @@ class ProvidersMixin(StoreBase):
                     1 if enabled else 0,
                     _now_iso(),
                     api_key_enc,
+                    kind,
+                    owner_user_id,
                 ),
             )
             self._conn.commit()

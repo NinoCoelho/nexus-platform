@@ -73,6 +73,13 @@ fails when a registered tool, flag or config section is missing from the KB.
 - Web: `web/src/components/settings/sections/M365Section.tsx` (Settings > Microsoft 365), `components/admin/M365Section.tsx` (Admin > Company), flag in `GroupDialog.tsx`, OAuth return (`?m365=`/`?m365_error=`) handled in `App.tsx`. Setup and first-tenant checklist: `docs/m365-connector.md`.
 - Tests: `cd server && uv run pytest tests/test_m365.py tests/test_m365_ops.py tests/test_m365_poller.py -q`; `cd worker && uv run pytest tests/test_m365_tools.py -q`.
 
+## Claude Code provider (host CLI as a model)
+
+- Gateway: `server/src/nexus_platform_server/claude_code/` (`transport.py` = httpx transport mounted on `upstream_client` for the reserved host `claude-code.invalid`; `openai_adapter.py` pure translation; `runner.py` CLI process behind the `ClaudeExecutor` protocol, the seam for a future satellite executor; `mcp_stub.py` only lists tools). `providers.kind` / `providers.owner_user_id`; status in `routes_providers.py`.
+- Rules: only the unmodified `claude` binary with its own sign-in, never its tokens; the provider serves ONLY `owner_user_id` (Anthropic's terms forbid intermediating a plan for others), checked in `llm_proxy._route_request` and `/api/models`; `_entry_from_row` keeps it out of automatic routing and fallback; never `local`; the child gets an env allowlist (no gateway secrets, no `ANTHROPIC_API_KEY`).
+- Traps: `--safe-mode` drops our MCP server; the CLI truncates tool descriptions at ~2 KB (overflow goes to the system prompt); the rendered history must stay append-only or the prompt cache is lost; runner cleanup must stay synchronous (cancelled requests cannot await).
+- Tests: `cd server && uv run pytest tests/test_claude_code_provider.py -q` (fake CLI).
+
 ## Standalone Mac app (single-user edition)
 
 - Same code, two editions: `NEXUS_PLATFORM_EDITION=standalone` (env only). Gateway: `standalone.py` (process protocol, `harden()` policy, `StandaloneGuard`, the only user, worker keep-alive, backup tick) and `routes_local.py` (`/auth/local/*`, launch secret). Web: `web/src/edition.ts` (what is hidden) and `screens/Welcome.tsx`. App: cargo feature `standalone`, `tauri.standalone.conf.json`, `flavor.rs`, `local_gateway.rs`, `nexus_window.rs`.

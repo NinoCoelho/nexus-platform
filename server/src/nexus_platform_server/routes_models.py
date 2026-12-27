@@ -75,6 +75,7 @@ from .llm_proxy import (
     _upstream,
     _upstream_headers,
     model_allowed,
+    model_owned_by_other,
     model_catalog,
     policy_preview,
 )
@@ -834,7 +835,9 @@ def list_my_models(request: Request) -> dict[str, Any]:
             "tools_ok": _tools_ok(row),
         }
         for row in model_catalog(platform)
-        if row["enabled"] and model_allowed(plan, str(row["name"]))
+        if row["enabled"]
+        and model_allowed(plan, str(row["name"]))
+        and not model_owned_by_other(platform, row, principal.user_id)
     ]
     # Strategies without a usable model (not configured, model disabled,
     # local outside a local provider or outside the group gate): the selector

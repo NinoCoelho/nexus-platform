@@ -13,6 +13,9 @@
 // (Fernet) on the server and only leaves it to call the provider from inside.
 // Deleting a provider with linked models fails 409 provider_in_use — the
 // reason shows in the dialog local banner.
+//
+// A "Claude Code" provider has no URL or key: it runs the CLI installed on the gateway
+// host, so the dialog shows its install/sign-in state instead of those fields.
 
 import { useEffect, useState } from "react";
 import { useT } from "../../i18n";
@@ -23,9 +26,12 @@ import {
   deleteProvider,
   describeModelError,
   describeProbeError,
+  getClaudeCodeStatus,
   patchProvider,
   probeProviderModels,
   strategyLabel,
+  type ClaudeCodeStatus,
+  type ProviderKind,
   type ProviderRow,
   type ProviderWrite,
 } from "../../apiModels";
@@ -50,6 +56,7 @@ const ENV_RE = /^[A-Z][A-Z0-9_]*$/;
 const URL_RE = /^https?:\/\/\S+/;
 
 type FormState = {
+  kind: ProviderKind;
   name: string;
   base_url: string;
   api_key_env: string;
@@ -59,6 +66,7 @@ type FormState = {
 
 function formFrom(row: ProviderRow | null): FormState {
   return {
+    kind: row?.kind ?? "openai_compat",
     name: row?.name ?? "",
     base_url: row?.base_url ?? "",
     api_key_env: row?.api_key_env ?? "",
@@ -71,11 +79,58 @@ function formFrom(row: ProviderRow | null): FormState {
  * or remove — remove is an EXPLICIT action, never "empty field + save". */
 type KeyMode = "keep" | "replace" | "remove";
 
+function ClaudeCodeState() {
+  const { t } = useT();
+  const [status, setStatus] = useState<ClaudeCodeStatus | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+
+  useEffect(() => {
+    let live = true;
+    setStatus(null);
+    setFailed(false);
+    getClaudeCodeStatus().then(
+      (s) => live && setStatus(s),
+      () => live && setFailed(true),
+    );
+    return () => {
+      live = false;
+    };
+  }, [attempt]);
+
+  let text = t("admin.claudeCode.checking");
+  if (failed) text = t("admin.claudeCode.statusError");
+  else if (status && !status.installed) text = t("admin.claudeCode.notInstalled");
+  else if (status && !status.logged_in) text = t("admin.claudeCode.notSignedIn");
+  else if (status) text = t("admin.claudeCode.ready", { version: status.version ?? "?" });
+  const ready = status?.installed === true && status.logged_in;
+
+  return (
+    <div className="model-field model-span-2">
+      <span>{t("admin.claudeCode.state")}</span>
+      <div className="provider-key-row">
+        <span
+          className={status || failed ? `provider-test-result ${ready ? "ok" : "fail"}` : "muted"}
+          role="status"
+        >
+          {text}
+        </span>
+        {!ready && (status || failed) && (
+          <Button variant="secondary" size="compact" onClick={() => setAttempt((n) => n + 1)}>
+            {t("admin.claudeCode.recheck")}
+          </Button>
+        )}
+      </div>
+      <p className="model-field-hint">{t("admin.claudeCode.hint")}</p>
+    </div>
+  );
+}
+
 /** Builds the write body with the server key semantics (absent =
  * unchanged, "" = remove, value = encrypt and store): only sends api_key when
  * something was typed, or "" when the admin chose "Remove key". The typed
  * value goes exactly as is (no trim). */
-function payloadOf(form: FormState, apiKey: string, keyMode: KeyMode): ProviderWrite {
+function payloadOf(form: FormState, apiKey: string, keyMode: KeyMode, editing: boolean): ProviderWrite {
   const body: ProviderWrite = {
     name: form.name.trim(),
     base_url: form.base_url.trim(),
@@ -83,6 +138,10 @@ function payloadOf(form: FormState, apiKey: string, keyMode: KeyMode): ProviderW
     local: form.local,
     enabled: form.enabled,
   };
+  if (form.kind === "claude_code") {
+    // The server owns the URL and refuses a key; kind is fixed at creation.
+    return { ...body, base_url: undefined, api_key_env: undefined, local: false, ...(editing ? {} : { kind: form.kind }) };
+  }
   if (keyMode === "remove") body.api_key = "";
   else if (apiKey.length > 0) body.api_key = apiKey;
   return body;
@@ -129,7 +188,8 @@ export function ProviderDialog({
   }, [open, provider?.id]);
 
   const nameOk = form.name.trim().length > 0 && form.name.trim().length <= NAME_MAX;
-  const urlOk = URL_RE.test(form.base_url.trim());
+  const isClaude = form.kind === "claude_code";
+  const urlOk = isClaude || URL_RE.test(form.base_url.trim());
   // Env var became a legacy fallback — empty is valid (the configured key or the
   // absence of auth on local providers covers the rest).
   const envOk = form.api_key_env.trim() === "" || ENV_RE.test(form.api_key_env.trim());
@@ -144,7 +204,7 @@ export function ProviderDialog({
     setSaving(true);
     setError("");
     try {
-      const body = payloadOf(form, apiKey, keyMode);
+      const body = payloadOf(form, apiKey, keyMode, editing);
       if (editing && provider) {
         await patchProvider(provider.id, body);
       } else {
@@ -234,9 +294,27 @@ export function ProviderDialog({
       >
         {error && <div className="banner">{error}</div>}
         <p className="muted settings-help">
-          {t("admin.providerDialog.intro")}
+          {isClaude ? t("admin.claudeCode.intro") : t("admin.providerDialog.intro")}
         </p>
         <div className="model-form">
+          <label className="model-field">
+            <span>{t("admin.claudeCode.kind")}</span>
+            <select
+              value={form.kind}
+              disabled={editing}
+              onChange={(e) => {
+                const kind = e.target.value as ProviderKind;
+                setForm((prev) => ({
+                  ...prev,
+                  kind,
+                  name: kind === "claude_code" && !prev.name.trim() ? "Claude Code" : prev.name,
+                }));
+              }}
+            >
+              <option value="openai_compat">{t("admin.claudeCode.kindApi")}</option>
+              <option value="claude_code">Claude Code</option>
+            </select>
+          </label>
           <label className="model-field">
             <span>{t("admin.providerDialog.name")}</span>
             <input
@@ -249,6 +327,9 @@ export function ProviderDialog({
               <p className="model-field-hint">{t("admin.providerDialog.nameLocked")}</p>
             )}
           </label>
+          {isClaude && <ClaudeCodeState />}
+          {!isClaude && (
+          <>
           {/* div, not label: with buttons inside, clicking the label would trigger
               the first button (button is "labelable"). */}
           <div className="model-field">
@@ -326,16 +407,20 @@ export function ProviderDialog({
               {t("admin.providerDialog.envHint")}
             </p>
           </label>
+          </>
+          )}
         </div>
         <div className="model-flags">
-          <label>
-            <input
-              type="checkbox"
-              checked={form.local}
-              onChange={(e) => set("local", e.target.checked)}
-            />
-            {t("admin.providerDialog.local")}
-          </label>
+          {!isClaude && (
+            <label>
+              <input
+                type="checkbox"
+                checked={form.local}
+                onChange={(e) => set("local", e.target.checked)}
+              />
+              {t("admin.providerDialog.local")}
+            </label>
+          )}
           <label>
             <input
               type="checkbox"
@@ -345,9 +430,11 @@ export function ProviderDialog({
             {t("admin.providerDialog.enabled")}
           </label>
         </div>
-        <p className="model-field-hint">
-          {withStrong(t("admin.providerDialog.localHint", { strategy: SPLIT }), strategyLabel("local"))}
-        </p>
+        {!isClaude && (
+          <p className="model-field-hint">
+            {withStrong(t("admin.providerDialog.localHint", { strategy: SPLIT }), strategyLabel("local"))}
+          </p>
+        )}
       </Dialog>
 
       <ConfirmDialog

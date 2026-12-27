@@ -145,6 +145,7 @@
   "err.confirm_mismatch": "The installation name does not match.",
   "err.invalid_upload": "Invalid backup or metadata file.",
   "err.invalid_id": "Invalid destination name.",
+  "err.provider_url_reserved": "This base URL is reserved for the Claude Code provider type.",
   "err.not_enough_memory": "This Mac doesn't have enough memory for that model.",
   "err.macos_too_old": "Local models need macOS 15 or newer.",
   "err.engine_missing": "The local model engine is missing from this installation. Reinstall Nexus.",

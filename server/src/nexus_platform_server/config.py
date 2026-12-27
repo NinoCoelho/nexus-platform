@@ -156,6 +156,8 @@ class ModelEntry:
     routing_enabled: bool = True
     allow_fallback: bool = True
     cached_input_price_per_mtok: float | None = None
+    # Set = the model serves ONLY this user (claude_code providers use a personal sign-in).
+    owner_user_id: str = ""
 
 
 @dataclass
