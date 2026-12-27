@@ -10,12 +10,14 @@ import sys
 import time
 import urllib.error
 import urllib.request
+from collections import defaultdict, deque
 from pathlib import Path
 
 import httpx
 import pytest
 
 from conftest import make_config
+from nexus_platform_server import routes_extension as ext
 from nexus_platform_server.app import create_app
 from nexus_platform_server.backup import boot
 from nexus_platform_server.capabilities import feature_snapshot
@@ -70,7 +72,9 @@ async def test_wrong_secret_is_refused(tmp_path, expected, given):
         assert (await _session(c, given)).status_code == 403
 
 
-async def test_pair_code_pairs_a_satellite_once(tmp_path):
+async def test_pair_code_pairs_a_satellite_once(tmp_path, monkeypatch):
+    monkeypatch.setattr(ext, "_attempts", defaultdict(deque))  # the limiter is shared by the whole process
+    monkeypatch.setattr(ext, "_global_attempts", deque())
     async with _client(_app(tmp_path)) as c:
         head = {"X-Nexus-Local-Secret": SECRET}
         code = (await c.post("/auth/local/pair-code", headers=head)).json()["code"]

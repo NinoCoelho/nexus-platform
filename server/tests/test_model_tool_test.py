@@ -80,7 +80,7 @@ async def test_failures_store_nothing(tmp_path, response, code):
 
     async with aclosing(await _setup(tmp_path, up)) as c:
         r = await c.post("/admin/models/m/test-tools")
-        assert r.status_code == 502 and r.json()["code"] == code
+        assert r.status_code == 503 and r.json()["code"] == code  # 502 leaves as 503 (errors.edge_safe)
         assert await _stored(c) is None
 
 
