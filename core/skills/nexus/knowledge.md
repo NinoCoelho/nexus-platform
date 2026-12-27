@@ -233,7 +233,7 @@ context_window = 128000
 [agent]
 default_model = "openai/gpt-4o"
 ```
-Any OpenAI-compatible endpoint works (OpenRouter, Groq, vLLM, LiteLLM, Ollama); Anthropic uses `type = "anthropic"`. Inline keys go in `secrets.toml` (0600, `[keys]` table, per legacy doc; the credential store API is `secrets.resolve`, env-first). Then reload providers or restart.
+Any OpenAI-compatible endpoint works (OpenRouter, Groq, vLLM, LiteLLM, Ollama); Anthropic uses `type = "anthropic"`. With `type = "anthropic"`, a `base_url` outside anthropic.com selects an Anthropic-compatible endpoint (e.g. `https://api.z.ai/api/anthropic`) and the key is sent as a Bearer token. Inline keys go in `secrets.toml` (0600, `[keys]` table, per legacy doc; the credential store API is `secrets.resolve`, env-first). Then reload providers or restart.
 
 **The agent says it has no terminal, skills or tools:** some OpenAI-compatible endpoints and proxies accept `tools` and
 silently drop them. System/Admin > Models > (model) > **Test tools** makes one call and stores the result; a model that ignored the

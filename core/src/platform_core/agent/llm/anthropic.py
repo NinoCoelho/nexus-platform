@@ -11,6 +11,7 @@ import json
 import logging
 from collections.abc import AsyncIterator
 from typing import Any
+from urllib.parse import urlsplit
 
 from loom.types import Role, ToolSpec, Usage
 
@@ -162,6 +163,18 @@ def _usage_from_anthropic(raw: Any) -> Usage:
     )
 
 
+def _custom_endpoint(base_url: str) -> str:
+    """Normalized ``base_url`` of an Anthropic-compatible third party, or "" for Anthropic itself.
+
+    The SDK appends ``/v1/messages``, so a trailing ``/v1`` is dropped.
+    """
+    url = (base_url or "").strip().rstrip("/").removesuffix("/v1")
+    host = (urlsplit(url).hostname or "").lower()
+    if not host or host == "anthropic.com" or host.endswith(".anthropic.com"):
+        return ""
+    return url
+
+
 class AnthropicProvider(LLMProvider):
     """Anthropic native adapter using the anthropic SDK.
 
@@ -173,6 +186,10 @@ class AnthropicProvider(LLMProvider):
       beta header. Used by Claude Pro / Max sessions claimed from
       ``claude-code``'s local credential store. Requires the SDK's
       ``auth_token`` parameter (anthropic >= 0.40).
+
+    ``base_url`` points ``api_key`` at an Anthropic-compatible third party
+    (Z.AI, LiteLLM, ...). The key then goes as ``Authorization: Bearer``, the
+    convention of those endpoints, and never with Anthropic's OAuth beta header.
     """
 
     # Beta flag the Anthropic API requires when authenticating with an
@@ -206,6 +223,7 @@ class AnthropicProvider(LLMProvider):
         self,
         *,
         api_key: str = "",
+        base_url: str = "",
         oauth_access_token: str = "",
         model: str = "",
         temperature: float = 0.0,
@@ -225,6 +243,11 @@ class AnthropicProvider(LLMProvider):
                 auth_token=oauth_access_token,
                 default_headers=headers,
             )
+        elif endpoint := _custom_endpoint(base_url):
+            self._client = anthropic.AsyncAnthropic(auth_token=api_key, base_url=endpoint)
+            # The SDK falls back to ANTHROPIC_API_KEY from the environment; that
+            # key belongs to Anthropic and must not reach a third party.
+            self._client.api_key = None
         else:
             self._client = anthropic.AsyncAnthropic(api_key=api_key)
         self._model = model
