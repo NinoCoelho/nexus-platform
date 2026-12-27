@@ -18,6 +18,8 @@ from loom.tools.registry import ToolRegistry
 
 from platform_core.agent.llm import ToolSpec
 
+from platform_core.edition import is_standalone
+
 log = logging.getLogger(__name__)
 
 if TYPE_CHECKING:
@@ -189,6 +191,9 @@ def _register_acp_and_workspace_tools(registry: ToolRegistry, ctx: _RegistryCont
             return await acp_call(args.get("agent_id", ""), args.get("message", ""))
 
         registry.register(_SimpleToolHandler(ACP_CALL_TOOL, _acp_call))
+
+    if is_standalone():
+        return  # no sandbox: the terminal and the vault are on the same Mac
 
     async def _workspace_transfer(args: dict) -> str:
         return handle_workspace_transfer(args)
@@ -763,6 +768,13 @@ _EXEC_ALIAS_HINT = (
 )
 
 
+_EXEC_ALIAS_HINT_LOCAL = (
+    "Tool {name!r} doesn't exist in Nexus. To run code or create any file on this Mac, call "
+    "`terminal` (e.g. command=\"python3 -c '...'\"). For text in the vault, use `vault_write`. "
+    "Retry the original intent using one of these tools."
+)
+
+
 def _install_unknown_tool_helper(registry: ToolRegistry) -> None:
     """Convert hallucinated exec-tool names into a recovery hint.
 
@@ -778,7 +790,8 @@ def _install_unknown_tool_helper(registry: ToolRegistry) -> None:
     async def dispatch(name: str, args: dict) -> ToolResult:
         if name not in registry._handlers and name in _EXEC_ALIASES:
             log.info("exec-alias tool call %r redirected to terminal hint", name)
-            return ToolResult(text=_EXEC_ALIAS_HINT.format(name=name), is_error=True)
+            hint = _EXEC_ALIAS_HINT_LOCAL if is_standalone() else _EXEC_ALIAS_HINT
+            return ToolResult(text=hint.format(name=name), is_error=True)
         return await wrapped_dispatch(name, args)
 
     registry.dispatch = dispatch  # type: ignore[method-assign]

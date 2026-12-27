@@ -73,6 +73,12 @@ def build_worker_env(
         env["NEXUS_PLATFORM_M365"] = "1"
     else:
         env.pop("NEXUS_PLATFORM_M365", None)
+    if user.get("role") == "master" or flag_allowed(
+        store.get_plan(str(user.get("plan_id") or "")), "can_google"
+    ):
+        env["NEXUS_PLATFORM_GOOGLE"] = "1"
+    else:
+        env.pop("NEXUS_PLATFORM_GOOGLE", None)
     _apply_capabilities(env, config, store, user_id, user, satellite_status)
     _apply_credentials(env, config, store, user_id)
     _apply_connections(env, config, store, user_id)

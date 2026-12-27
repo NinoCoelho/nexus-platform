@@ -44,6 +44,9 @@ _PREFIX_PATTERNS = [
     r"ghr_[A-Za-z0-9]{10,}",            # GitHub refresh token
     r"xox[baprs]-[A-Za-z0-9-]{10,}",    # Slack tokens
     r"AIza[A-Za-z0-9_-]{30,}",          # Google API keys
+    r"ya29\.[A-Za-z0-9_-]{20,}",        # Google OAuth access tokens
+    r"GOCSPX-[A-Za-z0-9_-]{20,}",       # Google OAuth client secrets
+    r"1//0[A-Za-z0-9_-]{30,}",          # Google OAuth refresh tokens
     r"pplx-[A-Za-z0-9]{10,}",           # Perplexity
     r"fal_[A-Za-z0-9_-]{10,}",          # Fal.ai
     r"fc-[A-Za-z0-9]{10,}",             # Firecrawl

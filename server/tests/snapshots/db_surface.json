@@ -1018,6 +1018,14 @@
     "1",
     "0",
     "0"
+   ],
+   [
+    "20",
+    "tools_ok",
+    "INTEGER",
+    "0",
+    "None",
+    "0"
    ]
   ],
   "offboard_audit": [
@@ -3310,7 +3318,7 @@
    "table",
    "models",
    "models",
-   "CREATE TABLE models(\n  name TEXT PRIMARY KEY, base_url TEXT, api_key_env TEXT, upstream_model TEXT,\n  input_price REAL, output_price REAL, is_default INTEGER, enabled INTEGER,\n  updated_at TEXT, provider_id TEXT,\n  context_window INTEGER, vision INTEGER NOT NULL DEFAULT 0,\n  reasoning_levels TEXT NOT NULL DEFAULT '[]', quality TEXT NOT NULL DEFAULT '{}',\n  deployment TEXT NOT NULL DEFAULT '', routing_enabled INTEGER NOT NULL DEFAULT 1,\n  allow_fallback INTEGER NOT NULL DEFAULT 1, cached_input_price REAL\n, default_plan INTEGER NOT NULL DEFAULT 0, default_execute INTEGER NOT NULL DEFAULT 0)"
+   "CREATE TABLE models(\n  name TEXT PRIMARY KEY, base_url TEXT, api_key_env TEXT, upstream_model TEXT,\n  input_price REAL, output_price REAL, is_default INTEGER, enabled INTEGER,\n  updated_at TEXT, provider_id TEXT,\n  context_window INTEGER, vision INTEGER NOT NULL DEFAULT 0,\n  reasoning_levels TEXT NOT NULL DEFAULT '[]', quality TEXT NOT NULL DEFAULT '{}',\n  deployment TEXT NOT NULL DEFAULT '', routing_enabled INTEGER NOT NULL DEFAULT 1,\n  allow_fallback INTEGER NOT NULL DEFAULT 1, cached_input_price REAL\n, default_plan INTEGER NOT NULL DEFAULT 0, default_execute INTEGER NOT NULL DEFAULT 0, tools_ok INTEGER)"
   ],
   [
    "table",
@@ -3677,6 +3685,7 @@
   "set_group_skill": "(self, group_id: 'str', skill: 'str', enabled: 'bool') -> 'None'",
   "set_model_provider": "(self, name: 'str', provider_id: 'str | None') -> 'bool'",
   "set_model_role_default": "(self, name: 'str', role: 'str', on: 'bool') -> 'bool'",
+  "set_model_tools_ok": "(self, name: 'str', ok: 'bool | None') -> 'None'",
   "set_org_skill_access": "(self, skill: 'str', groups: 'list[str]') -> 'None'",
   "set_pairing_consumed_device": "(self, code_hash: 'str', device_id: 'str') -> 'None'",
   "set_pending_op_status": "(self, op_id: 'str', status: 'str', result: 'str | None' = None) -> 'None'",

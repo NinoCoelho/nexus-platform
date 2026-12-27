@@ -115,6 +115,7 @@ from .escalation import (
     retry_class,
     should_skip,
 )
+from .local_models import LocalModelError, is_managed
 from .model_caps import REASONING_LEVELS, deployment_effective, load_levels, load_quality
 from .classifier import (
     ClassifierResult,
@@ -1420,7 +1421,8 @@ def _plan_ladder(t: _Turn) -> list[Attempt]:
     # on our own would break the pin (retry and configured fallback remain).
     # The pool is only ranked if there is budget.
     platform = t.platform
-    local_only = t.strategy == "local"
+    # A conversation with the model of this Mac never continues on another provider's servers.
+    local_only = t.strategy == "local" or is_managed(t.entry.provider_id)
     max_total = int(getattr(platform.config, "max_total_attempts", DEFAULT_MAX_TOTAL))
     return plan_attempts(
         t.entry,
@@ -1643,6 +1645,19 @@ def _attempt_reasoning(
     )
 
 
+async def _upstream(platform: Any, entry: ModelEntry) -> tuple[str, str | None]:
+    """Address and key for one attempt. The local model's change at every start of its process,
+    so they are asked for, never stored."""
+    if is_managed(entry.provider_id):
+        return await platform.local_models.endpoint(entry.upstream_model)
+    return entry.base_url, upstream_auth_token(platform, entry)
+
+
+def _local_failure(exc: LocalModelError) -> httpx.Response:
+    # 424: not in retry_class, so nothing is retried and the message reaches the user
+    return httpx.Response(424, json={"error": {"code": exc.code, "message": exc.message}})
+
+
 async def _post_once(
     client: httpx.AsyncClient,
     platform: Any,
@@ -1655,10 +1670,14 @@ async def _post_once(
     belong to another provider, with another key. `res` = reasoning resolved
     for THIS attempt (patch applied to the body)."""
     payload = {**body, **(res.payload_patch if res else {}), "model": entry.upstream_model}
-    headers = _upstream_headers(entry, upstream_auth_token(platform, entry))
+    try:
+        base_url, token = await _upstream(platform, entry)
+    except LocalModelError as exc:
+        return "http", _local_failure(exc)
+    headers = _upstream_headers(entry, token)
     try:
         resp = await client.post(
-            f"{entry.base_url}/chat/completions", json=payload, headers=headers
+            f"{base_url}/chat/completions", json=payload, headers=headers
         )
     except Exception:
         return "transport", None
@@ -1680,15 +1699,21 @@ async def _open_once(
     With `ttft_s` > 0 the headers AND the first body chunk must arrive within
     that budget, else ("ttft", None): the first chunk is read here and handed
     back through _PrefetchedStream."""
+    try:
+        base_url, token = await _upstream(platform, entry)
+    except LocalModelError as exc:
+        return "http", _local_failure(exc)
+    if is_managed(entry.provider_id):
+        ttft_s = 0.0  # loading the model and reading a long prompt are not a stalled provider
     req = client.build_request(
         "POST",
-        f"{entry.base_url}/chat/completions",
+        f"{base_url}/chat/completions",
         json={
             **body,
             **(res.payload_patch if res else {}),
             "model": entry.upstream_model,
         },
-        headers=_upstream_headers(entry, upstream_auth_token(platform, entry)),
+        headers=_upstream_headers(entry, token),
         timeout=httpx.Timeout(connect=10.0, read=None, write=60.0, pool=60.0),
     )
     started = time.monotonic()

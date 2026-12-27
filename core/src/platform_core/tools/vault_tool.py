@@ -12,6 +12,7 @@ from typing import Any, Callable
 
 from .. import vault as _vault_mod
 from ..agent.llm import ToolSpec
+from ..edition import by_edition
 
 _SESSION_PREFIX = "sessions/"
 
@@ -59,8 +60,10 @@ VAULT_LIST_TOOL = ToolSpec(
     description=(
         "List files and folders in the vault (or a subdirectory). "
         "Use this to discover valid paths before calling `vault_read`, `vault_write`, "
-        "`vault_csv`, or `datatable_manage`. User attachments live in `uploads/`; the "
-        "`terminal` sandbox cannot see the vault, so read them with `vault_*` tools."
+        "`vault_csv`, or `datatable_manage`. User attachments live in `uploads/`"
+        + by_edition(
+            "; the `terminal` sandbox cannot see the vault, so read them with `vault_*` tools.", "."
+        )
     ),
     parameters={
         "type": "object",
@@ -95,8 +98,10 @@ VAULT_READ_TOOL = ToolSpec(
         "size). Pass `member` to read one text member, or `extract=true` to unpack "
         "everything into the vault (`dest`, default `uploads/<zip-name>/`) so "
         "`vault_read`/`skill_manage` can use the files. Other binaries "
-        "(pdf/xlsx/docx) are not readable here; use the `markitdown` skill. The "
-        "`terminal` sandbox cannot see the vault, so never try to unzip there."
+        "(pdf/xlsx/docx) are not readable here; use the `markitdown` skill."
+        + by_edition(
+            " The `terminal` sandbox cannot see the vault, so never try to unzip there.", ""
+        )
     ),
     parameters={
         "type": "object",
@@ -138,9 +143,13 @@ VAULT_READ_TOOL = ToolSpec(
 VAULT_WRITE_TOOL = ToolSpec(
     name="vault_write",
     description=(
-        "Write (create or overwrite) a text file in the vault (server-side; the "
-        "sandboxed `terminal` cannot see the vault — to move binaries built in the "
-        "sandbox into it use `workspace_transfer`).\n\n"
+        "Write (create or overwrite) a text file in the vault "
+        + by_edition(
+            "(server-side; the sandboxed `terminal` cannot see the vault — to move binaries "
+            "built in the sandbox into it use `workspace_transfer`).",
+            "(for other files, use `cp` in `terminal`).",
+        )
+        + "\n\n"
         "Safe usage pattern:\n"
         "- Before overwriting an existing path, call `vault_read` with `head=20` to "
         "verify content and confirm you intend to overwrite.\n"

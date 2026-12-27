@@ -31,6 +31,8 @@ gui = [
     "dep:whisper-rs",
 ]
 custom-protocol = ["tauri/custom-protocol"]
+# Standalone Mac app: ships and runs its own server. Build with satellite/scripts/build_standalone.sh
+standalone = ["gui"]
 # Without `gui`: pure CLI binary (same --headless, no Tauri/wry/WebKit linked).
 # Built for servers (EL9 etc.) where webkit2gtk-4.1 does not exist:
 #   cargo build --release --no-default-features

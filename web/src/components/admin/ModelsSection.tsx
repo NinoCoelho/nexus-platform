@@ -222,6 +222,12 @@ export default function ModelsSection() {
                       {t("admin.models.badge.notAuto")}
                     </span>
                   )}
+                  {m.tools_ok === false && (
+                    <>
+                      {" "}
+                      <Badge tone="warning">{t("admin.models.badge.noTools")}</Badge>
+                    </>
+                  )}
                   {m.vision && (
                     <span className="model-vision" title={t("admin.models.visionTitle")}>
                       {t("admin.models.badge.vision")}

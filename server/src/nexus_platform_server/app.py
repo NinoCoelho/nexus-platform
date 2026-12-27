@@ -31,6 +31,7 @@ from .claude_code import CLAUDE_CODE_HOST, ClaudeCodeTransport
 from .config import PlatformConfig
 from .db import PlatformStore
 from .llm_proxy import router as llm_proxy_router
+from .local_models import LocalModels
 from .proxy import router as api_proxy_router
 from .quota import QuotaEngine
 from .relay import RelayHub, router as relay_router
@@ -46,9 +47,11 @@ from .routes_settings import router as settings_router
 from .routes_quota import router as quota_router
 from .routes_socket import admin_router as socket_admin_router
 from .enterprise import Enterprise
+from .google_poller import GooglePoller
 from .m365_poller import M365Poller
 from .routes_identity import router as identity_admin_router
 from .routes_kb import router as kb_router
+from .routes_google import router as google_router
 from .routes_m365 import router as m365_router
 from .routes_oidc import router as oidc_router
 from .routes_terminal import admin_router as terminal_admin_router
@@ -90,6 +93,7 @@ from .routes_offboarding import admin_router as offboarding_admin_router
 from .routes_offboarding import user_router as handover_router
 from .routes_meeting import router as meeting_router
 from .routes_voice import router as voice_router
+from .standalone import StandaloneGuard, background, ensure_local_user
 from .supervisor import OffboardedUserError, WorkerSupervisor
 
 
@@ -149,16 +153,23 @@ def create_app(config: PlatformConfig | None = None) -> FastAPI:
 
     relay_hub.set_hook_forwarder(_forward_hook)
 
-    async def _deliver_m365(user_id: str, body: dict[str, Any]) -> int:
-        """Poller → owner's worker (``/workflows/events/m365``). Never wakes an offboarded one."""
-        try:
-            handle = await supervisor.ensure(user_id)
-        except OffboardedUserError:
-            return 403
-        resp = await handle.client.post("/workflows/events/m365", json=body, timeout=15.0)
-        return int(resp.status_code)
+    def _deliver_to(path: str):
+        """Poller → owner's worker (``/workflows/events/<source>``). Never wakes an offboarded one."""
 
-    m365_poller = M365Poller(enterprise, _deliver_m365)
+        async def deliver(user_id: str, body: dict[str, Any]) -> int:
+            try:
+                handle = await supervisor.ensure(user_id)
+            except OffboardedUserError:
+                return 403
+            resp = await handle.client.post(path, json=body, timeout=15.0)
+            return int(resp.status_code)
+
+        return deliver
+
+    pollers = (
+        M365Poller(enterprise, _deliver_to("/workflows/events/m365")),
+        GooglePoller(enterprise, _deliver_to("/workflows/events/google")),
+    )
     claude_code = ClaudeCodeTransport()  # the host's own CLI, behind a reserved host name
     upstream_client = httpx.AsyncClient(
         timeout=httpx.Timeout(600.0), mounts={f"all://{CLAUDE_CODE_HOST}": claude_code}
@@ -183,11 +194,14 @@ def create_app(config: PlatformConfig | None = None) -> FastAPI:
                         await terminal_sandbox.sweep()
 
             sweep_task = asyncio.create_task(_terminal_sweep())
-        poll_task = asyncio.create_task(m365_poller.run_forever())
+        poll_tasks = [asyncio.create_task(p.run_forever()) for p in pollers]
+        if config.standalone:
+            poll_tasks.append(asyncio.create_task(background(_app.state.platform)))
         try:
             yield
         finally:
-            poll_task.cancel()
+            for task in poll_tasks:
+                task.cancel()
             if sweep_task is not None:
                 sweep_task.cancel()
             if terminal_sandbox is not None:
@@ -195,6 +209,8 @@ def create_app(config: PlatformConfig | None = None) -> FastAPI:
                     await terminal_sandbox.shutdown()
             await enterprise.stop()
             await supervisor.shutdown()
+            if _app.state.platform.local_models is not None:
+                await _app.state.platform.local_models.shutdown()
             await upstream_client.aclose()
 
     app = FastAPI(
@@ -218,7 +234,11 @@ def create_app(config: PlatformConfig | None = None) -> FastAPI:
         claude_code=claude_code,
         push_sender=NullPushSender(),  # APNs sending off by default
         ext_hub=ExtensionHub(),
+        local_secret=None,  # standalone app only (standalone.main)
+        local_models=LocalModels(config.data_dir, store) if config.standalone else None,
     )
+    if config.standalone:
+        ensure_local_user(app.state.platform)
     app.state.backup_jobs = Jobs()
     app.state.restarting = False
     app.state.home_lock = home_lock
@@ -235,6 +255,13 @@ def create_app(config: PlatformConfig | None = None) -> FastAPI:
             "workers": len(supervisor.status()),
         }
 
+    if config.standalone:
+        from .routes_local import router as local_router
+        from .routes_local_models import router as local_models_router
+
+        app.add_middleware(StandaloneGuard)
+        app.include_router(local_router)  # /auth/local/* — the Mac app opens its own session
+        app.include_router(local_models_router)
     app.include_router(auth_router)
     app.include_router(admin_router)
     app.include_router(backup_admin_router)  # /admin/backup/*
@@ -271,6 +298,7 @@ def create_app(config: PlatformConfig | None = None) -> FastAPI:
     app.include_router(oidc_router)  # /auth/oidc/* — login Entra ID
     app.include_router(identity_admin_router)  # /admin/identity, /admin/sharepoint
     app.include_router(kb_router)  # /kb/*, /internal/kb/*
+    app.include_router(google_router)  # /google/*, /admin/google — before the catch-all
     app.include_router(m365_router)  # /m365/*, /admin/m365 (+ /internal/m365/*) — before the catch-all
     app.include_router(llm_proxy_router)
     app.include_router(relay_router)

@@ -1,0 +1,13 @@
+/* Models that run on this Mac (components/local-models). */
+.local-models ul { list-style: none; margin: var(--space-3) 0 0; padding: 0; border: 1px solid var(--border); border-radius: 8px; }
+.local-models li, .local-model-link { display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); padding: var(--space-3) var(--space-4); }
+.local-models li + li { border-top: 1px solid var(--border); }
+.local-models li.unfit .local-model-text { opacity: 0.6; }
+.local-models p { margin: 4px 0 0; font-size: var(--text-sm); overflow-wrap: anywhere; }
+.local-models .badge { margin-left: 4px; }
+.local-model-text { flex: 1; min-width: 0; }
+.local-model-actions { display: flex; gap: var(--space-2); flex-wrap: wrap; justify-content: flex-end; }
+.local-model-progress { display: flex; align-items: center; gap: var(--space-3); margin-top: 6px; font-size: var(--text-sm); font-variant-numeric: tabular-nums; }
+.local-model-progress progress { flex: 1; max-width: 320px; }
+.local-models a { color: inherit; text-decoration: underline; }
+.local-model-progress progress { accent-color: var(--accent); }

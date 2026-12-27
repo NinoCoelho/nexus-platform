@@ -591,3 +591,60 @@ async def test_browse_sites_accepts_a_pasted_link(tmp_path: Path) -> None:
         r = await c.get("/m365/browse/sites", params={"q": "https://c.sharepoint.com/sites/Legal/Shared%20Documents/x.docx?web=1"})
     assert r.json()["sites"][0]["site_id"] == "S4"
     assert any(u.endswith("/sites/c.sharepoint.com:/sites/Legal") for u in graph.seen)
+
+
+async def test_oversized_mail_never_blocks_the_next_ones(tmp_path: Path) -> None:
+    app, graph, uid, poller, delivered, clock, _ = await _env(tmp_path)
+    estore = app.state.platform.enterprise.estore
+    estore.m365_set_wants(uid, [{"event": "mail.received"}])
+    await poller.poll_all()
+    clock.now += dt.timedelta(minutes=5)
+    graph.mail = [_mail("huge", clock.now - dt.timedelta(minutes=2), subject="é" * 5000),
+                  _mail("next", clock.now - dt.timedelta(minutes=1))]
+    tried: list[dict[str, Any]] = []
+
+    async def too_large(_uid: str, body: dict[str, Any]) -> int:
+        tried.append(body["payload"])
+        return 413  # permanent: retrying the same event can never succeed
+
+    poller._deliver = too_large
+    await poller.poll_all()
+    assert [p["id"] for p in tried] == ["huge", "next"] and len(tried[0]["subject"]) == 300
+    await poller.poll_all()
+    assert len(tried) == 2
+
+
+async def test_turning_one_trigger_off_and_on_does_not_replay(tmp_path: Path) -> None:
+    app, graph, uid, poller, delivered, clock, _ = await _env(tmp_path)
+    estore = app.state.platform.enterprise.estore
+    mail, sent = {"event": "mail.received"}, {"event": "mail.sent"}
+    estore.m365_set_wants(uid, [mail, sent])
+    await poller.poll_all()
+    estore.m365_set_wants(uid, [sent])  # the user turns off only the received-mail workflow
+    clock.now += dt.timedelta(hours=2)
+    graph.mail = [_mail("while-off", clock.now - dt.timedelta(minutes=10))]
+    graph.sent = [_sent("s1", clock.now)]
+    await poller.poll_all()
+    estore.m365_set_wants(uid, [mail, sent])
+    await poller.poll_all()
+    assert [b["payload"]["id"] for _u, b in delivered] == ["s1"]  # and the other feed is untouched
+    clock.now += dt.timedelta(minutes=5)
+    graph.mail.append(_mail("after", clock.now))
+    await poller.poll_all()
+    assert [b["payload"]["id"] for _u, b in delivered] == ["s1", "after"]
+
+
+async def test_every_resource_still_wanted_keeps_its_cursor(tmp_path: Path) -> None:
+    app, _, uid, _, _, _, _ = await _env(tmp_path)
+    estore = app.state.platform.enterprise.estore
+    wants = {
+        "mail": {"event": "mail.received"}, "mail_sent": {"event": "mail.sent"},
+        "calendar": {"event": "calendar.upcoming", "minutes_before": 10}, "files:D1": {"event": "file.changed", "drive_id": "D1"},
+        "teams:chat:C1": {"event": "teams.message", "chat_id": "C1"},
+        "teams:channel:T1:H1": {"event": "teams.message", "team_id": "T1", "channel_id": "H1"},
+    }
+    for resource in wants:
+        estore.m365_put_cursor(uid, resource, {"t": "x"})
+    estore.m365_put_cursor(uid, "files:OTHER", {"t": "x"})
+    estore.m365_set_wants(uid, list(wants.values()))
+    assert all(estore.m365_get_cursor(uid, r) for r in wants) and estore.m365_get_cursor(uid, "files:OTHER") is None

@@ -1,0 +1,12 @@
+{
+  "productName": "Nexus",
+  "version": "0.2.2",
+  "identifier": "br.com.opex.nexus-platform.standalone",
+  "build": { "features": ["standalone"] },
+  "bundle": {
+    "shortDescription": "Nexus on your Mac",
+    "category": "Productivity",
+    "macOS": { "minimumSystemVersion": "14.0" }
+  },
+  "plugins": { "deep-link": { "desktop": { "schemes": [] } } }
+}

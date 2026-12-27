@@ -284,7 +284,8 @@ def build_registry(cfg: NexusConfig) -> ProviderRegistry:
 
         if provider_type == "anthropic":
             provider = AnthropicProvider(
-                api_key=api_key, model="", temperature=cfg.agent.temperature,
+                api_key=api_key, base_url=pcfg.base_url or "",
+                model="", temperature=cfg.agent.temperature,
                 anti_repeat_threshold=cfg.agent.anti_repeat_threshold,
             )
         elif pcfg.base_url:

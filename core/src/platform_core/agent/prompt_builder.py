@@ -19,6 +19,7 @@ import re
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from ..edition import is_standalone
 from ..skills.availability import Availability as SkillAvailability
 from ..skills.registry import SkillRegistry
 from ..home import vault_root
@@ -42,6 +43,41 @@ _MEMORY_PREVIEW_BYTES = 500
 _MEMORY_TOP_N = 5
 
 _migrated = False
+
+
+# The sentences of IDENTITY that describe the server sandbox, and what replaces them in the
+# standalone Mac app. IDENTITY itself is not a template: the server prompt stays byte-identical.
+_WHERE_SERVER = (
+    "`sandbox: true` (server sandbox, `/workspace`) is the default "
+    "until the user connects their computer (satellite); then `terminal` runs "
+    "there and uses the real local paths. Never assume a path — read `executed_on`. "
+)
+_WHERE_LOCAL = (
+    "This is the Nexus app on the user's own Mac: `terminal` and `filesystem` act directly on "
+    "it, with its real files and every CLI installed there (look in `/Applications`, "
+    "`/opt/homebrew/bin`, `~/.local/bin`). There is no sandbox and no `/workspace`. Never say you "
+    "have no access before trying. If a folder is refused (`outside the allowed folders`), "
+    "tell the user to add it in the menu bar icon > Settings. "
+)
+_FILES_SERVER = (
+    "The sandbox cannot see the vault, and `vault_*` / `http_call save_to` always "
+    "act on the server's vault, never on the sandbox. To move a file between them "
+    "(e.g. a pptx/xlsx/pdf you built) use `workspace_transfer`; never improvise "
+    "bridges through `http_call` or headers, and never poll for a file that no "
+    "tool is going to create. "
+)
+_FILES_LOCAL = (
+    "The vault is a folder on this Mac: `{vault}`. Write text notes with `vault_write` (it also "
+    "updates search); copy any other file in or out with `cp` in `terminal`. Never poll for a "
+    "file that no tool is going to create. "
+)
+
+
+def _local_identity(text: str) -> str:
+    files = _FILES_LOCAL.format(vault=vault_root())
+    if _WHERE_SERVER in text:
+        return text.replace(_WHERE_SERVER, _WHERE_LOCAL).replace(_FILES_SERVER, files)
+    return f"{text.strip()}\n\n{_WHERE_LOCAL}{files}"  # the minimal prompt does not mention either
 
 
 def _memory_dir() -> Path:
@@ -945,7 +981,10 @@ def build_system_prompt(
     # skills or credentials change, so it is the cacheable prefix. Anything
     # that varies per session, per project, or per minute must go in the
     # volatile zone below, or the cache never hits.
-    parts = [(IDENTITY_MINIMAL if minimal else IDENTITY).strip(), ""]
+    identity = IDENTITY_MINIMAL if minimal else IDENTITY
+    if is_standalone():
+        identity = _local_identity(identity)
+    parts = [identity.strip(), ""]
 
     if minimal:
         # ~265 tokens of worked examples for a tool the model can read the

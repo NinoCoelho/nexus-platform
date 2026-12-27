@@ -15,8 +15,9 @@ import { VoiceCall } from "./voice-call.ts";
 import { MeetingCall } from "./meeting-call.ts";
 import { classifyMeetingError, elapsedLabel, meetingContext, type Artifact } from "./meeting.ts";
 import { classifyVoiceError } from "./voice.ts";
+import { keepScroll } from "./scroll.ts";
 import { cmdMatches, parseCommand, applyPick, botLabel, botMatches, fileInsert, pickTrigger, route, type Bot } from "./route.ts";
-import { call, on, mockMode, type Activity, type AppInfo, type Confirm, type AwayStatus, type DesktopPerms, type Identity, type PolicyStatus, type ScriptsData, type Settings, type SttStatus, type Status } from "./api";
+import { call, on, mockMode, type Activity, type AppInfo, type Confirm, type AwayStatus, type DesktopPerms, type Identity, type LocalServer, type PolicyStatus, type ScriptsData, type Settings, type SttStatus, type Status } from "./api";
 import { Channel } from "@tauri-apps/api/core";
 
 type View = "chat" | "status" | "confirm" | "activity" | "settings";
@@ -47,6 +48,8 @@ const state = {
   preview: {} as Record<string, string>,
   info: null as AppInfo | null,
   link: null as string | null,
+  /** standalone app: the server that ships inside it */
+  local: { state: "starting" } as LocalServer,
   form: { server: "", code: "", error: "", busy: false },
   confirmUnpair: false,
   wiz: { step: Number(new URLSearchParams(location.search).get("step") ?? 0) },
@@ -98,6 +101,20 @@ function pairView(): string {
     </form></main>`;
 }
 
+const standalone = (): boolean => !!state.info?.standalone;
+const LOCAL_ERRORS = new Set(["port_in_use", "not_single_user"]);
+
+/** Standalone app before its server is up: nothing to pair, only to wait (or a reason it failed). */
+function localServerView(): string {
+  const l = state.local;
+  if (l.state !== "failed") {
+    return `<main><h1>${esc(t("local.starting.title"))}</h1><p class="lede">${esc(t("local.starting.lede"))}</p></main>`;
+  }
+  const why = LOCAL_ERRORS.has(l.code) ? t(`local.failed.${l.code}` as Key) : t("local.failed.other");
+  return `<main><h1>${esc(t("local.failed.title"))}</h1><p class="lede">${esc(why)}</p>
+    <p class="small muted selectable">${esc(l.detail)}</p></main>`;
+}
+
 function statusView(s: Status): string {
   const n = s.awaiting_confirmation;
   const lat = s.latency_ms == null ? "—" : `${s.latency_ms} ms`;
@@ -116,7 +133,7 @@ function statusView(s: Status): string {
     </dl>
     <div class="actions">
       <button class="btn" data-act="pause">${esc(s.state === "paused" ? t("status.resume") : t("status.pause"))}</button>
-      ${state.confirmUnpair
+      ${standalone() ? "" : state.confirmUnpair
         ? `<span class="muted small">${esc(t("status.unpairHint"))}</span> <button class="btn danger" data-act="unpair-yes">${esc(t("status.unpairYes"))}</button> <button class="link" data-act="unpair-no">${esc(t("status.unpairNo"))}</button>`
         : `<button class="link danger" data-act="unpair">${esc(t("status.unpair"))}</button>`}
     </div></main>`;
@@ -147,10 +164,13 @@ function activityView(): string {
       <span class="tag ${esc(a.outcome)}">${esc(outcomeLabel(a.outcome))} · ${esc(dur(a.duration_ms))}</span></div>`).join("")}</div></main>`;
 }
 
+/** `/` is how the standalone app stores "everything". */
+const dirLabel = (d: string): string => (d === "/" ? t("local.wholeMac") : d);
+
 /** Folder list; in the allowed-folders list the first is the default (where commands run without `cwd`). */
 function dirList(list: string[], act: string, empty: string, withDefault: boolean): string {
   if (!list.length) return empty ? `<p class="hint">${esc(empty)}</p>` : "";
-  return `<ul class="list">${list.map((d, i) => `<li><span class="mono selectable" title="${esc(d)}">${esc(d)}</span>
+  return `<ul class="list">${list.map((d, i) => `<li><span class="mono selectable" title="${esc(d)}">${esc(dirLabel(d))}</span>
     ${withDefault ? (i === 0 ? `<span class="pill">${esc(t("settings.default"))}</span>` : `<button class="link" data-act="default-dir" data-path="${esc(d)}">${esc(t("settings.makeDefault"))}</button>`) : ""}
     <button class="link danger" data-act="${act}" data-path="${esc(d)}">${esc(t("settings.remove"))}</button></li>`).join("")}</ul>`;
 }
@@ -160,7 +180,7 @@ function settingsView(st: Settings): string {
   const tog = (id: string, on: boolean, label: string, hint: string) => `<div class="row"><div class="v"><div>${esc(label)}</div><p class="hint">${esc(hint)}</p></div><button class="toggle end" role="switch" aria-checked="${on}" aria-label="${esc(label)}" data-toggle="${id}"></button></div>`;
   return `<main><h1>${esc(t("settings.title"))}</h1>
     <h2>${esc(t("settings.dirs"))}</h2>
-    <p class="hint" style="margin-bottom:8px">${esc(t("settings.dirsHelp"))}</p>
+    <p class="hint" style="margin-bottom:8px">${esc(t(standalone() ? "local.dirsHelp" : "settings.dirsHelp"))}</p>
     ${dirs(st.allowed_dirs, "rm-dir", t("settings.dirsEmpty"))}
     <div class="actions" style="margin-top:14px"><button class="btn" data-act="add-dir">${esc(t("settings.addDir"))}</button></div>
     <h2>${esc(t("settings.security"))}</h2>
@@ -190,7 +210,7 @@ function sttBlock(st: Settings): string {
   const dl = state.sttDl;
   const mb = Math.round(s.model.size / 1e6);
   let right: string;
-  if (dl && "pct" in dl) right = `<span class="muted">${esc(t("settings.stt.downloading", { pct: String(dl.pct) }))}</span>`;
+  if (dl && "pct" in dl) right = `<span class="muted" id="stt-pct">${esc(t("settings.stt.downloading", { pct: String(dl.pct) }))}</span>`;
   else if (s.model.installed) right = `<span class="muted">${esc(t("settings.stt.installed"))}</span> <button class="link danger" data-act="stt-remove">${esc(t("settings.stt.remove"))}</button>`;
   else right = `<span class="muted">${esc(t("settings.stt.missing"))}</span> <button class="link" data-act="stt-download">${esc(t("settings.stt.download"))}</button>`;
   const err = dl && "err" in dl ? `<p class="hint">${esc(t("settings.stt.err", { detail: dl.err }))}</p>` : "";
@@ -246,11 +266,11 @@ function wizardView(st: Settings): string {
     body = `<h1>${esc(t("wiz.welcome.title"))}</h1><p class="lede">${esc(t("wiz.welcome.lede"))}</p>
       <ul class="points"><li>${rich("wiz.welcome.b1")}</li><li>${rich("wiz.welcome.b2")}</li><li>${rich("wiz.welcome.b3")}</li></ul>`;
   } else if (i === 1) {
-    body = `<h1>${esc(t("wiz.dir.title"))}</h1><p class="lede">${esc(t("wiz.dir.lede"))}</p>
+    body = `<h1>${esc(t(standalone() ? "local.wiz.title" : "wiz.dir.title"))}</h1><p class="lede">${esc(t(standalone() ? "local.wiz.lede" : "wiz.dir.lede"))}</p>
       ${dirList(st.allowed_dirs, "rm-dir", "", true)}
       ${st.allowed_dirs.length ? "" : `<div class="notice">${esc(t("wiz.dir.empty"))}</div>`}
       <div class="actions" style="margin-top:14px"><button class="btn ${st.allowed_dirs.length ? "" : "primary"}" data-act="add-dir">${esc(t("settings.addDir"))}</button></div>
-      <p class="hint" style="margin-top:14px">${esc(t("wiz.dir.tip"))}</p>`;
+      <p class="hint" style="margin-top:14px">${esc(t(standalone() ? "local.wiz.tip" : "wiz.dir.tip"))}</p>`;
   } else if (i === 2) {
     body = `<h1>${esc(t("wiz.confirm.title"))}</h1><p class="lede">${esc(t("wiz.confirm.lede"))}</p>
       <div style="margin-top:10px">${tog("confirm_live", st.confirm_live_mutable, t("wiz.confirm.on"), t("wiz.confirm.onHint"))}</div>
@@ -263,7 +283,7 @@ function wizardView(st: Settings): string {
     const yn = (b: boolean) => t(b ? "wiz.done.yes" : "wiz.done.no");
     body = `<h1>${esc(t("wiz.done.title"))}</h1><p class="lede">${esc(t("wiz.done.lede"))}</p>
       <dl style="margin-top:14px">
-        <div class="row"><dt>${esc(t("wiz.done.dirs"))}</dt><dd class="selectable">${st.allowed_dirs.length ? st.allowed_dirs.map((d) => `<div class="mono">${esc(d)}</div>`).join("") : `<span class="muted">${esc(t("wiz.done.dirsNone"))}</span>`}</dd></div>
+        <div class="row"><dt>${esc(t("wiz.done.dirs"))}</dt><dd class="selectable">${st.allowed_dirs.length ? st.allowed_dirs.map((d) => `<div class="mono">${esc(dirLabel(d))}</div>`).join("") : `<span class="muted">${esc(t("wiz.done.dirsNone"))}</span>`}</dd></div>
         <div class="row"><dt>${esc(t("wiz.done.confirm"))}</dt><dd>${esc(t(st.confirm_live_mutable ? "wiz.done.confirmOn" : "wiz.done.confirmOff"))}</dd></div>
         <div class="row"><dt>${esc(t("wiz.done.name"))}</dt><dd>${esc(st.device_name || "—")}</dd></div>
         <div class="row"><dt>${esc(t("wiz.done.autostart"))}</dt><dd>${esc(yn(st.autostart))}</dd></div>
@@ -305,7 +325,7 @@ function render(): void {
   const caret = focus?.selectionStart ?? null;
   const msgsEl = document.getElementById("chat-msgs");
   const atBottom = !msgsEl || msgsEl.scrollHeight - msgsEl.scrollTop - msgsEl.clientHeight < 40;
-  const keepScroll = msgsEl?.scrollTop ?? 0;
+  const msgsTop = msgsEl?.scrollTop ?? 0;
   const unpaired = s.state === "unpaired";
   const n = s.awaiting_confirmation;
   const dot = STATE_DOT[s.state];
@@ -313,7 +333,7 @@ function render(): void {
   const nav = unpaired || wizard ? "" : `<nav>${(["chat", "status", "confirm", "activity", "settings"] as View[])
     .map((v) => `<button data-view="${v}" ${state.view === v ? 'aria-current="page"' : ""}>${esc(t(`nav.${v}` as Key))}${v === "confirm" && n > 0 ? `<span class="badge">${n}</span>` : ""}</button>`).join("")}</nav>`;
   let body = "";
-  if (unpaired) body = pairView();
+  if (unpaired) body = standalone() ? localServerView() : pairView();
   else if (wizard) body = wizardView(state.settings);
   else if (state.view === "chat") body = chatView();
   else if (state.view === "confirm") body = confirmView();
@@ -331,12 +351,16 @@ function render(): void {
     <span class="sp"></span>
     <button class="link" data-act="panel-logs">${esc(t("panel.logs"))}</button>
     <button class="link" data-act="panel-quit">${esc(t("panel.quit"))}</button></footer>`;
-  app.innerHTML = `<div class="page"><header class="masthead"><span class="wordmark"><span class="dot ${dot}"></span>${esc(t("brand"))}</span>${nav}</header>${body}${foot}</div>`;
+  const restoreScroll = keepScroll(app);
+  app.innerHTML = `<div class="page"><header class="masthead"><span class="wordmark"><span class="dot ${dot}"></span>${esc(standalone() ? "Nexus" : t("brand"))}</span>${nav}</header>${body}${foot}</div>`;
   document.body.classList.toggle("win", state.expanded);
   pushDock();
-  if (same) app.querySelector("main")?.setAttribute("style", "animation:none");
+  if (same) {
+    app.querySelector("main")?.setAttribute("style", "animation:none");
+    restoreScroll();
+  }
   const m2 = document.getElementById("chat-msgs");
-  if (m2) m2.scrollTop = atBottom ? m2.scrollHeight : keepScroll;
+  if (m2) m2.scrollTop = atBottom ? m2.scrollHeight : msgsTop;
   if (focusName) {
     const el = app.querySelector<HTMLInputElement>(`input[name="${focusName}"], textarea[name="${focusName}"]`);
     if (el) { el.focus(); if (caret != null) el.setSelectionRange(caret, caret); }
@@ -716,7 +740,7 @@ function chatIconsHtml(): string {
     // The mute sits right next to the call/meeting buttons while one is live: it is the control you reach for first.
     micLive() ? iconBtn("voice-mute", t(micMuted() ? "voice.unmute" : "voice.mute"), micMuted() ? IC.micOff : IC.mic, micMuted() ? "danger" : "", ` aria-pressed="${micMuted()}"`) : "",
     iconBtn("chat-new", t("chat.new"), IC.plus),
-    iconBtn("chat-expand", t(state.expanded ? "chat.hint.collapse" : "chat.hint.expand"), state.expanded ? IC.collapse : IC.expand),
+    standalone() ? iconBtn("nexus-open", t("chat.hint.openNexus"), IC.expand) : iconBtn("chat-expand", t(state.expanded ? "chat.hint.collapse" : "chat.hint.expand"), state.expanded ? IC.collapse : IC.expand),
     c.busy ? iconBtn("chat-stop", t("chat.hint.stop"), IC.stop, "stop") : "",
     `<button class="cicon send" id="chat-send" type="submit" data-tip="${esc(t("chat.hint.send"))}" aria-label="${esc(t("chat.send"))}">${IC.send}</button>`,
   ].join("");
@@ -895,6 +919,9 @@ async function act(name: string, el: HTMLElement): Promise<void> {
       return;
     }
     case "chat-stop": await stopChat(); return;
+    case "nexus-open":
+      try { await call("open_nexus_window"); } catch (e) { state.chat.msgs.push({ role: "t", text: t("local.openFailed", { e: String(e) }) }); patchChat(); }
+      return;
     case "chat-expand": state.expanded = await call<boolean>("panel_expand", { on: !state.expanded }).catch(() => state.expanded); render(); return;
     case "chat-new": await call("pointchat_new_quick"); state.chat.msgs = []; state.chat.pick = null; render(); return;
     case "chat-pick": choosePick(Number(el.dataset.i)); return;
@@ -932,8 +959,17 @@ async function act(name: string, el: HTMLElement): Promise<void> {
       render();
       const ch = new Channel<{ type: string; done?: number; total?: number; text?: string }>();
       ch.onmessage = (m) => {
-        if (m.type === "progress" && m.total) state.sttDl = { pct: Math.floor(((m.done ?? 0) * 100) / m.total) };
-        else if (m.type === "error") state.sttDl = { err: m.text ?? "" };
+        if (m.type === "progress") {
+          // many per second: only the number changes, the screen is not redrawn
+          if (!m.total) return;
+          const pct = Math.floor(((m.done ?? 0) * 100) / m.total);
+          state.sttDl = { pct };
+          const el = document.getElementById("stt-pct");
+          const text = t("settings.stt.downloading", { pct: String(pct) });
+          if (el && el.textContent !== text) el.textContent = text;
+          return;
+        }
+        if (m.type === "error") state.sttDl = { err: m.text ?? "" };
         else if (m.type === "done") state.sttDl = null;
         if (state.view === "settings") render();
       };
@@ -1078,11 +1114,13 @@ on<string>("dock-action", (a) => {
   else if (a === "stop") void (meetingOn() ? state.meeting?.stop() : voiceOn() ? state.voice?.stop() : state.chat.busy ? stopChat() : undefined);
 });
 on<Activity>("activity", (a) => { state.activity = [a, ...state.activity].slice(0, 100); if (state.view === "activity") render(); });
+on<LocalServer>("local-server", (l) => { state.local = l; render(); });
 on<{ server: string }>("pair_link", (p) => { state.link = p.server; render(); });
 
 setLanguage(null); // until settings arrive: device language
 void (async () => {
   state.info = await call<AppInfo>("app_info");
+  if (standalone()) state.local = await call<LocalServer>("local_server_state");
   state.expanded = await call<boolean>("panel_is_expanded").catch(() => false);
   await refresh();
   loadBots();

@@ -236,6 +236,99 @@ class M365Config:
         )
 
 
+_G = "https://www.googleapis.com/auth/"
+
+
+@dataclass(frozen=True)
+class GoogleConfig:
+    """[google] — per-user (delegated) Google connector: Gmail, Calendar, Drive, Sheets.
+
+    A user may connect several Google accounts. Refresh tokens live encrypted on the
+    gateway; the worker never sees them. ``allow_write`` swaps the read-only scopes for the
+    read/write ones (every write is still approved by the human in the worker).
+    """
+
+    enabled: bool = False
+    client_id: str = ""
+    client_secret_credential: str = "google-client-secret"  # NAME of the org credential
+    redirect_uri: str = ""  # empty = <gateway base>/google/callback
+    allow_write: bool = False
+    max_attachment_mb: int = 10
+    poll_interval_s: int = 300  # workflow triggers
+    max_accounts_per_user: int = 5
+    packs: tuple[str, ...] = ()  # optional feature packs the admin turned on (see PACKS)
+    auth_url: str = "https://accounts.google.com/o/oauth2/v2/auth"
+    token_url: str = "https://oauth2.googleapis.com/token"
+    revoke_url: str = "https://oauth2.googleapis.com/revoke"
+    userinfo_url: str = "https://openidconnect.googleapis.com/v1/userinfo"
+
+    IDENTITY_SCOPES = ("openid", "email", "profile")
+    # The Drive scopes also authorise the Sheets API: no separate spreadsheets scope.
+    READ_SCOPES = (f"{_G}gmail.readonly", f"{_G}calendar.readonly", f"{_G}drive.readonly")
+    # gmail.modify and drive include their read-only versions; calendar.events does not cover
+    # the calendar list and free/busy, so calendar.readonly stays.
+    WRITE_SCOPES = (f"{_G}gmail.modify", f"{_G}calendar.readonly", f"{_G}calendar.events", f"{_G}drive")
+    PACKS = {  # pack -> (scopes when read-only, scopes when writes are allowed)
+        "tasks": ((f"{_G}tasks.readonly",), (f"{_G}tasks",)),
+        "people": (
+            (f"{_G}contacts.readonly", f"{_G}contacts.other.readonly", f"{_G}directory.readonly"),
+            (f"{_G}contacts.readonly", f"{_G}contacts.other.readonly", f"{_G}directory.readonly"),
+        ),
+        # Google Workspace accounts only
+        "chat": (
+            (f"{_G}chat.spaces.readonly", f"{_G}chat.messages.readonly", f"{_G}chat.memberships.readonly"),
+            (f"{_G}chat.spaces.readonly", f"{_G}chat.messages.readonly", f"{_G}chat.memberships.readonly",
+             f"{_G}chat.messages.create"),
+        ),
+    }
+
+    @property
+    def active_packs(self) -> tuple[str, ...]:
+        return tuple(p for p in self.packs if p in self.PACKS)
+
+    @property
+    def ready(self) -> bool:
+        return bool(self.enabled and self.client_id)
+
+    @property
+    def api_scopes(self) -> tuple[str, ...]:
+        """What the current configuration needs, without the identity scopes."""
+        out = list(self.WRITE_SCOPES if self.allow_write else self.READ_SCOPES)
+        for pack in self.active_packs:
+            out += self.PACKS[pack][1 if self.allow_write else 0]
+        return tuple(out)
+
+    @property
+    def scopes(self) -> tuple[str, ...]:
+        return self.IDENTITY_SCOPES + self.api_scopes
+
+    @classmethod
+    def from_raw(cls, raw: Any) -> "GoogleConfig":
+        if not isinstance(raw, dict):
+            return cls()
+        d = cls()
+        packs = raw.get("packs")
+        return cls(
+            enabled=raw.get("enabled", False) is True,
+            client_id=str(raw.get("client_id", "") or "").strip(),
+            client_secret_credential=str(
+                raw.get("client_secret_credential") or d.client_secret_credential
+            ).strip(),
+            redirect_uri=str(raw.get("redirect_uri", "") or "").strip(),
+            allow_write=raw.get("allow_write", False) is True,
+            max_attachment_mb=_int(raw.get("max_attachment_mb"), d.max_attachment_mb, 1, 100),
+            poll_interval_s=_int(raw.get("poll_interval_s"), d.poll_interval_s, 60, 3600),
+            max_accounts_per_user=_int(raw.get("max_accounts_per_user"), d.max_accounts_per_user, 1, 20),
+            packs=tuple(dict.fromkeys(
+                str(p) for p in (packs if isinstance(packs, (list, tuple)) else []) if str(p) in cls.PACKS
+            )),
+            auth_url=str(raw.get("auth_url") or d.auth_url),
+            token_url=str(raw.get("token_url") or d.token_url),
+            revoke_url=str(raw.get("revoke_url") or d.revoke_url),
+            userinfo_url=str(raw.get("userinfo_url") or d.userinfo_url),
+        )
+
+
 @dataclass(frozen=True)
 class KbConfig:
     """[kb] — global Knowledge Base."""
@@ -259,6 +352,7 @@ class EnterpriseConfig:
     sharepoint: SharepointConfig = field(default_factory=SharepointConfig)
     kb: KbConfig = field(default_factory=KbConfig)
     m365: M365Config = field(default_factory=M365Config)
+    google: GoogleConfig = field(default_factory=GoogleConfig)
 
     @classmethod
     def from_toml(cls, raw: dict[str, Any]) -> "EnterpriseConfig":
@@ -268,6 +362,7 @@ class EnterpriseConfig:
             sharepoint=SharepointConfig.from_raw(raw.get("sharepoint")),
             kb=KbConfig.from_raw(raw.get("kb")),
             m365=M365Config.from_raw(raw.get("m365")),
+            google=GoogleConfig.from_raw(raw.get("google")),
         )
 
 

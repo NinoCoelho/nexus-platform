@@ -207,6 +207,27 @@ async def test_sensors_announced_in_hello_and_updated_by_frame(tmp_path: Path):
         server.should_exit = True
 
 
+async def test_device_info_updates_folders_without_a_new_handshake(tmp_path: Path):
+    app, server, _ = await _serve(tmp_path)
+    try:
+        uid = _user(app, None)
+        _pair(app, uid, "dev-a", "Laptop", online=True)
+        hub = app.state.platform.relay_hub
+        sent: list = []
+
+        async def _send(ws, frame):
+            sent.append(frame)
+
+        hub._send = _send  # type: ignore[method-assign]
+        frame = {"protocol_version": 1, "type": "device_info", "allowed_roots": ["/Users/me"], "mode": {"unattended": True}}
+        await hub.handle_incoming("dev-a", json.dumps(frame), SimpleNamespace())
+        (d,) = hub.describe_devices(uid)
+        assert d["allowed_roots"] == ["/Users/me"] and d["unattended"] is True
+        assert sent == []  # no hello_ack and no queued operations
+    finally:
+        server.should_exit = True
+
+
 async def test_profile_rules_alias_unique_default_exclusive(tmp_path: Path):
     app, server, _ = await _serve(tmp_path)
     try:

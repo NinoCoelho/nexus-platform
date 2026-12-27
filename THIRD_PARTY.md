@@ -55,6 +55,9 @@ Ideas studied and reimplemented (no code copied, per `THIRD_PARTY_NOTICES.md`) f
 | Piper voice `en_GB-northern_english_male-medium` | CC-BY-SA 4.0 (dataset OpenSLR 83) — attribution and ShareAlike apply | huggingface.co/rhasspy/piper-voices |
 | Piper voice `pt_BR-faber-medium` | CC0 (dataset); fine-tuned from a Hi-Fi TTS voice | huggingface.co/rhasspy/piper-voices |
 | spaCy `en_core_web_sm` 3.8.0 / `pt_core_news_sm` 3.8.0 | MIT / CC BY-SA 4.0 | Explosion — github.com/explosion/spacy-models |
+| Qwen3.5 4B / 9B, Qwen4 35B-A3B (MLX conversions; standalone Mac app, downloaded on request) | Apache-2.0 | Alibaba Cloud (Qwen); conversions by mlx-community — huggingface.co/mlx-community |
+| Gemma 4 26B-A4B (MLX conversion; standalone Mac app, downloaded on request) | Apache-2.0 | Google; conversion by mlx-community — huggingface.co/mlx-community |
+| LFM2.5 8B-A1B (MLX; standalone Mac app, downloaded on request) | LFM Open License v1.0 — commercial use not covered for entities with annual revenue of US$ 10 million or more | Liquid AI — huggingface.co/LiquidAI |
 
 Other Piper voices selectable by users carry their own licences (some non-commercial).
 
@@ -117,6 +120,16 @@ Versions per `uv.lock`. Licenses are the package-declared ones; all copyright no
 Per-skill optional Python packages (not installed by default; see audit §2.3): torch, diffusers, Pillow, openpyxl, python-docx, markitdown, ifcopenshell (LGPL-3.0), ezdxf, **pymupdf (AGPL-3.0 — not bundled)**, rapidocr-onnxruntime, pdf2image, pytesseract, python-pptx, webrtcvad, demucs, scrapling.
 
 Transitive Python packages (~127): 100% listed in `uv.lock`; their licenses (MIT, BSD, Apache-2.0, PSF, ISC and the MPL/LGPL items above) are in each package's `dist-info/licenses`.
+
+#### MLX engine of the standalone Mac app (`satellite/mlx/requirements.txt`, not in `uv.lock`)
+| Package | Version | License | Copyright holder | Source |
+|---|---|---|---|---|
+| mlx, mlx-metal | 0.33.0 | MIT | Apple Inc. | https://pypi.org/project/mlx/ |
+| mlx-lm | 0.32.2, plus commit c5e2f287 with `satellite/mlx/quantized-ngram.patch` | MIT | Apple Inc. | https://github.com/ml-explore/mlx-lm |
+| transformers | 5.27.1 | Apache-2.0 | The Hugging Face team | https://pypi.org/project/transformers/ |
+
+Their dependencies are under MIT, BSD, Apache-2.0, ISC, PSF-2.0, CNRI-Python and MPL-2.0 (tqdm, unmodified). The license
+files travel with each package in `Resources/platform/mlx`.
 
 ### 2.5 Direct dependencies — npm (`web`, `admin`, `satellite`)
 | Package | Version | License | Copyright holder | Source |

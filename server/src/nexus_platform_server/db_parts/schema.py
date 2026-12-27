@@ -356,6 +356,8 @@ def apply_schema(store: StoreBase) -> None:
     self._ensure_column("models", "routing_enabled", "INTEGER NOT NULL DEFAULT 1")
     self._ensure_column("models", "allow_fallback", "INTEGER NOT NULL DEFAULT 1")
     self._ensure_column("models", "cached_input_price", "REAL")
+    # last "test tools": 1 = the model called the tool, 0 = ignored it, NULL = not tested
+    self._ensure_column("models", "tools_ok", "INTEGER")
     # i18n: UI language chosen by the user (NULL = follow the browser)
     self._ensure_column("users", "language", "TEXT")
     self._ensure_column("usage_events", "strategy", "TEXT NOT NULL DEFAULT ''")

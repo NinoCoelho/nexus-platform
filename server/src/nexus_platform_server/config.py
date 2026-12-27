@@ -212,8 +212,25 @@ class PlatformConfig:
     # [auth.oidc] / [sharepoint] / [kb] — Fase 5 (enterprise_config.py)
     enterprise: EnterpriseConfig = field(default_factory=EnterpriseConfig)
 
+    # "server" or "standalone" (single-user Mac app). Env only (NEXUS_PLATFORM_EDITION): it
+    # belongs to the process, so a restored platform.toml can never change it.
+    edition: str = "server"
+
+    @property
+    def standalone(self) -> bool:
+        return self.edition == "standalone"
+
     @classmethod
     def load(cls) -> "PlatformConfig":
+        config = cls._load()
+        if os.environ.get("NEXUS_PLATFORM_EDITION") == "standalone":
+            from .standalone import harden
+
+            return harden(config)
+        return config
+
+    @classmethod
+    def _load(cls) -> "PlatformConfig":
         data_dir = Path(
             os.environ.get("NEXUS_PLATFORM_HOME", "~/.nexus-platform")
         ).expanduser()

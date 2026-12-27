@@ -7,6 +7,7 @@
 // assigned — people with editor access to the file's shared folder (the gateway applies the same
 // rule on save) and the user's own bots. Free text is not accepted; entries are an e-mail
 // (person) or "bot:<handle>" (bot).
+import { isStandalone } from "../../edition";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { X } from "lucide-react";
 import { api } from "../../api";
@@ -49,6 +50,7 @@ export function AssigneePicker({ value, onChange, path, maxBots, label }: Props)
 
   // People: refetch (debounced) as the query or the file changes; a stale answer never wins.
   useEffect(() => {
+    if (isStandalone()) return; // nobody else here: bots only
     const mine = ++seq.current;
     const h = window.setTimeout(() => {
       const url = `/api/shared-assignable?path=${encodeURIComponent(path)}&q=${encodeURIComponent(q.trim())}`;

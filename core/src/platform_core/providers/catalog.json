@@ -432,6 +432,37 @@
     "docs_url": "https://docs.z.ai/devpack/overview"
   },
   {
+    "id": "zai-anthropic",
+    "display_name": "Z.AI (Anthropic-compatible)",
+    "category": "open",
+    "runtime_kind": "anthropic",
+    "base_url": "https://api.z.ai/api/anthropic",
+    "env_var_names": ["ZAI_API_KEY"],
+    "auth_methods": [
+      {
+        "id": "api",
+        "label": "API key",
+        "priority": 100,
+        "prompts": [
+          {
+            "name": "ZAI_API_KEY",
+            "label": "API key",
+            "kind": "password",
+            "secret": true,
+            "required": true,
+            "help": "Z.AI API key. Coding Plan quota is limited by Z.AI's terms to its officially supported tools.",
+            "help_url": "https://z.ai/manage-apikey/apikey-list"
+          }
+        ]
+      }
+    ],
+    "default_models": [
+      {"id": "glm-5.3", "capabilities": ["chat", "tools", "reasoning"]},
+      {"id": "glm-5.3-flash", "capabilities": ["chat", "tools", "reasoning", "vision"]}
+    ],
+    "docs_url": "https://docs.z.ai/devpack/overview"
+  },
+  {
     "id": "moonshot",
     "display_name": "Moonshot (Kimi)",
     "category": "open",

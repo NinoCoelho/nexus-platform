@@ -81,7 +81,11 @@ pub fn input_access_allowed() -> bool {
 /// Message when macOS denies mouse/keyboard. The typical case is the toggle being on in Settings but
 /// useless: the permission applies to the binary's SIGNATURE, and an app reinstalled/recompiled
 /// without a stable signature is, to macOS, a different program.
-pub const INPUT_DENIED_HINT: &str = "no Accessibility permission for this app. In System Settings > Privacy & Security > Accessibility, remove 'Nexus Satélite' with the − button and add it again (or run: tccutil reset Accessibility br.com.opex.nexus-platform.satellite), turn it on and reopen the Satellite";
+pub const INPUT_DENIED_HINT: &str = if crate::flavor::STANDALONE {
+    "no Accessibility permission for this app. In System Settings > Privacy & Security > Accessibility, remove 'Nexus' with the − button and add it again (or run: tccutil reset Accessibility br.com.opex.nexus-platform.standalone), turn it on and reopen Nexus"
+} else {
+    "no Accessibility permission for this app. In System Settings > Privacy & Security > Accessibility, remove 'Nexus Satélite' with the − button and add it again (or run: tccutil reset Accessibility br.com.opex.nexus-platform.satellite), turn it on and reopen the Satellite"
+};
 
 /// Windows: without per-monitor DPI awareness, `xcap` (physical pixels) and `enigo` (virtualized
 /// coordinates) disagree on screens with scale ≠ 100% and the click lands outside. Requests PER_MONITOR_V2
@@ -172,6 +176,7 @@ fn observe(args: &Value) -> ToolResult {
         .filter(|w| !w.is_minimized().unwrap_or(false))
         .filter(|w| w.height().unwrap_or(0) >= 100 && w.width().unwrap_or(0) >= 100)
         .filter(|w| !w.app_name().unwrap_or_default().to_lowercase().contains("nexus-satellite"))
+        .filter(|w| w.pid().map_or(true, |p| p != std::process::id())) // whatever this app is called
         .map(|w| {
             let (x, y) = (w.x().unwrap_or(0), w.y().unwrap_or(0));
             let (ww, wh) = (w.width().unwrap_or(0), w.height().unwrap_or(0));
@@ -224,7 +229,7 @@ fn observe(_args: &Value) -> ToolResult {
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 fn permission_hint(raw: &str) -> ToolError {
     let msg = if cfg!(target_os = "macos") {
-        format!("failed to capture the screen ({raw}). Allow Nexus Satélite in System Settings > Privacy & Security > Screen Recording")
+        format!("failed to capture the screen ({raw}). Allow {} in System Settings > Privacy & Security > Screen Recording", crate::flavor::APP_NAME)
     } else {
         format!("falha ao capturar a tela ({raw})")
     };

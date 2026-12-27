@@ -887,7 +887,7 @@ def test_api_models_enabled_and_group_filtered_no_secrets(tmp_path: Path) -> Non
     view = routes_models.list_my_models(request)
     assert view == {
         "strategies": ["automatic", "economy", "balanced", "performance", "local"],
-        "models": [{"name": "m1", "default": True, "default_plan": False, "default_execute": False}],
+        "models": [{"name": "m1", "default": True, "default_plan": False, "default_execute": False, "tools_ok": None}],
         # economy/balanced/performance have a candidate (m1) ⇒ policy mode; local does not
         "unconfigured": ["local"],
     }
@@ -908,8 +908,8 @@ def test_api_models_empty_group_flag_means_all_enabled(tmp_path: Path) -> None:
     assert routes_models.list_my_models(request) == {
         "strategies": ["automatic", "economy", "balanced", "performance", "local"],
         "models": [
-            {"name": "m1", "default": True, "default_plan": False, "default_execute": False},
-            {"name": "m2", "default": False, "default_plan": False, "default_execute": False},
+            {"name": "m1", "default": True, "default_plan": False, "default_execute": False, "tools_ok": None},
+            {"name": "m2", "default": False, "default_plan": False, "default_execute": False, "tools_ok": None},
         ],
         "unconfigured": ["local"],  # the others run by policy (no pinned model)
     }
