@@ -55,8 +55,10 @@ import Admin from "./screens/Admin";
 import Sessions from "./screens/Sessions";
 import Knowledge from "./screens/Knowledge";
 import { OPEN_KB_EVENT } from "./components/kb/KbLink";
+import { OPEN_SETTINGS_EVENT } from "./settingsEvent";
 import { applyAccountLanguage, fmtCurrency, useT } from "./i18n";
 import { toast } from "./components/ui";
+import { googleErrorKey } from "./components/settings/sections/GoogleSection";
 import { m365ErrorKey } from "./components/settings/sections/M365Section";
 // Mind (graphs, heartbeat, dreams) is heavy: only downloaded on open.
 const Mente = lazy(() => import("./screens/Mente"));
@@ -184,6 +186,11 @@ function Shell() {
   const suggestionCount = useSuggestionCount(me !== null, view);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  useEffect(() => {
+    const onOpen = () => setSettingsOpen(true);
+    window.addEventListener(OPEN_SETTINGS_EVENT, onOpen);
+    return () => window.removeEventListener(OPEN_SETTINGS_EVENT, onOpen);
+  }, []);
   // Platform version (master only): notice + update button next to the admin
   // nav item. Polling — including the restart window — lives in usePlatformVersion.
   const { info: versionInfo, requestUpdate } = usePlatformVersion();
@@ -252,17 +259,25 @@ function Shell() {
     setThemeSetting(resolvedTheme() === "dark" ? "light" : "dark");
   }, []);
 
-  // Return from the Microsoft 365 consent (gateway redirects to "/?m365=connected|m365_error=<code>").
+  // Return from a connector's consent (gateway redirects to "/?m365=connected|m365_error=<code>",
+  // same for google).
   useEffect(() => {
     const url = new URL(window.location.href);
-    const ok = url.searchParams.get("m365");
-    const err = url.searchParams.get("m365_error");
-    if (!ok && !err) return;
-    url.searchParams.delete("m365");
-    url.searchParams.delete("m365_error");
-    window.history.replaceState({}, "", url.pathname + url.search + url.hash);
-    if (ok === "connected") toast(t("settings.m365.justConnected"), "success");
-    else if (err) toast(t(m365ErrorKey(err)), "error");
+    let found = false;
+    for (const [name, okKey, errKey] of [
+      ["m365", "settings.m365.justConnected", m365ErrorKey],
+      ["google", "settings.google.justConnected", googleErrorKey],
+    ] as const) {
+      const ok = url.searchParams.get(name);
+      const err = url.searchParams.get(`${name}_error`);
+      if (!ok && !err) continue;
+      found = true;
+      url.searchParams.delete(name);
+      url.searchParams.delete(`${name}_error`);
+      if (ok === "connected") toast(t(okKey), "success");
+      else if (err) toast(t(errKey(err)), "error");
+    }
+    if (found) window.history.replaceState({}, "", url.pathname + url.search + url.hash);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 

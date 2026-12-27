@@ -15,7 +15,7 @@ from __future__ import annotations
 
 import logging
 import re
-from typing import Any
+from typing import Any, Literal
 from urllib.parse import quote
 
 from fastapi import APIRouter, Request
@@ -27,7 +27,16 @@ from .capabilities import flag_allowed
 from .errors import ApiProblem
 from .graph import GraphClient, GraphError
 from .m365 import M365Error
-from .m365_ops import OP_PACKS, READ_OPS, WRITE_OPS, WRITE_SCOPES, OpError, mail_attachment, sp_read
+from .m365_ops import (
+    OP_PACKS,
+    READ_OPS,
+    WRITE_OPS,
+    WRITE_SCOPES,
+    OpError,
+    mail_attachment,
+    sp_browse,
+    sp_read,
+)
 from .routes_identity import _apply, _suggested_redirect
 
 router = APIRouter()
@@ -127,6 +136,38 @@ async def m365_callback(
         log.info("m365: connect refused (%s)", exc.code)  # never the code/token/IdP body
         return _back(False, exc.code)
     return _back(True)
+
+
+@router.get("/m365/browse/{what}")
+async def m365_browse(
+    request: Request, what: Literal["sites", "drives", "drive", "folders"],
+    q: str = "", site_id: str = "", drive_id: str = "", item_id: str = "",
+) -> dict[str, Any]:
+    """Site > library > folder picker of the workflow editor, read as the signed-in user."""
+    principal = _principal(request)
+    _require_flag(request, principal)
+    ent = _ent(request)
+    if not ent.m365_config().ready:
+        raise _problem(M365Error("not_enabled", "Microsoft 365 connector is off", 404))
+    args = {"q": q, "site_id": site_id, "drive_id": drive_id, "item_id": item_id}
+    try:
+        async with ent.http_factory() as http:
+            return await sp_browse(ent.m365.graph_for(http, principal.user_id), what, args)
+    except M365Error as exc:
+        log.info("m365: browse %s failed: %s", what, exc.code)
+        raise _problem(exc) from exc
+    except OpError as exc:
+        log.info("m365: browse %s failed: status=%s code=%s request-id=%s", what, exc.status,
+                 exc.graph_code or "-", exc.request_id or "-")  # never the body
+        code = ("m365_unavailable" if exc.status >= 500 else
+                {401: "m365_browse_denied", 403: "m365_browse_denied", 429: "m365_busy"}.get(
+                    exc.status, "m365_browse_failed"))
+        # Graph's 401 is not the platform session's: the web client would sign the user out
+        status = 409 if exc.status == 401 else exc.status
+        raise ApiProblem(status, str(exc), code=code, params={"request_id": exc.request_id}) from exc
+    except GraphError as exc:
+        log.info("m365: browse %s failed: %s", what, exc)  # our own text, never the body
+        raise ApiProblem(502, "Microsoft 365 unreachable", code="m365_unavailable") from exc
 
 
 @router.delete("/m365/connect")
@@ -358,6 +399,9 @@ async def internal_m365(op: str, request: Request) -> JSONResponse:
     except M365Error as exc:
         return JSONResponse({"ok": False, "error": exc.detail or exc.code, "code": exc.code}, status_code=exc.status)
     except OpError as exc:
+        if exc.graph_code or exc.request_id:
+            log.info("m365: %s failed: status=%s code=%s request-id=%s", op, exc.status,
+                     exc.graph_code or "-", exc.request_id or "-")  # never the body
         return JSONResponse({"ok": False, "error": str(exc)}, status_code=exc.status)
     except GraphError as exc:
         log.info("m365: graph failure on %s (%s)", op, exc.status)  # never the body

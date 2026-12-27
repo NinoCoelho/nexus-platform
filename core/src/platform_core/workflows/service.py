@@ -31,7 +31,7 @@ from .executor import TRIGGER_ONLY, Executor, GatePending, Handler, definition_h
 from .expr import render
 from .model import ManifestError, Stage, Workflow, load_yaml
 from .store import COMPLETED, FAILED, PAUSED, WorkflowStore
-from .triggers import M365_EVENT, matches
+from .triggers import GOOGLE_EVENT, M365_EVENT, matches
 from ..secrets_substitute import resolve as resolve_secrets
 
 log = logging.getLogger(__name__)
@@ -630,8 +630,18 @@ class WorkflowService:
             self._nudge()
         return bool(seq)
 
-    def m365_wants(self) -> list[dict[str, Any]]:
-        """What the enabled workflows need from the gateway's Microsoft 365 poller."""
+    def emit_google(self, event: str, payload: dict[str, Any], idempotency_key: str) -> bool:
+        """Same contract as ``emit_m365``, for the gateway's Google poller."""
+        self._require_allowed()
+        seq = self.store.enqueue_event(
+            GOOGLE_EVENT, {**payload, "event": event}, dedupe_key=f"google:{idempotency_key}",
+        )
+        if seq:
+            self._nudge()
+        return bool(seq)
+
+    def connector_wants(self, source: str) -> list[dict[str, Any]]:
+        """What the enabled workflows need from the gateway's poller (``m365`` or ``google``)."""
         wants: list[dict[str, Any]] = []
         for item in self.list():
             if not (item["enabled"] and item.get("valid")):
@@ -641,9 +651,11 @@ class WorkflowService:
             except Exception:  # noqa: BLE001
                 continue
             for t in wf.triggers:
-                if t.type != "m365":
+                if t.type != source:
                     continue
                 want: dict[str, Any] = {"event": t.config["event"]}
+                if source == "google" and t.config.get("account"):
+                    want["account"] = t.config["account"].strip().lower()
                 if t.config["event"] == "calendar.upcoming":
                     want["minutes_before"] = int(t.config.get("minutes_before", 10))
                 elif t.config["event"] == "teams.message":
@@ -655,13 +667,19 @@ class WorkflowService:
                     wants.append(want)
         return wants
 
+    def m365_wants(self) -> list[dict[str, Any]]:
+        return self.connector_wants("m365")
+
+    def google_wants(self) -> list[dict[str, Any]]:
+        return self.connector_wants("google")
+
     def _triggers_changed(self) -> None:
         cb = self.on_triggers_changed
         if cb is not None:
             try:
                 cb()
             except Exception:  # noqa: BLE001 — declaring to the gateway is best-effort
-                log.warning("m365 trigger declaration failed", exc_info=True)
+                log.warning("connector trigger declaration failed", exc_info=True)
 
     def _nudge(self) -> None:
         loop, wake = self._loop, self._wake

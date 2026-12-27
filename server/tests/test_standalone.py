@@ -50,7 +50,7 @@ async def test_first_start_creates_the_only_user_and_opens_a_session(tmp_path):
     store = app.state.platform.store
     features = feature_snapshot(store.get_plan(store.list_users()[0]["plan_id"]))
     assert features["can_workflows"] and features["can_dashboards"]
-    assert not features["can_m365"] and not features["can_yolo_session"]
+    assert not features["can_m365"] and not features["can_google"] and not features["can_yolo_session"]
 
 
 async def test_a_new_launch_revokes_the_previous_session(tmp_path):
@@ -99,6 +99,8 @@ async def test_server_edition_has_no_local_routes(tmp_path):
         ("PATCH", "/admin/groups/x", True),
         ("GET", "/admin/groups", False),
         ("POST", "/admin/update", True),
+        ("GET", "/google/connect", True),
+        ("GET", "/admin/google", True),
         ("GET", "/api/handover/x", True),
         ("GET", "/external", False),
         ("POST", "/auth/local/session", False),

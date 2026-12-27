@@ -55,6 +55,7 @@ PLAN_FLAGS: dict[str, Any] = {
     "can_extension": False,
     "can_ios": False,
     "can_m365": False,
+    "can_google": False,
     "can_yolo_session": False,
     "can_yolo_jobs": False,
 }
@@ -109,7 +110,8 @@ _LOCAL_HOSTS = {"127.0.0.1", "localhost"}
 _OFF = (
     "/auth/bootstrap", "/auth/login", "/auth/accept", "/auth/reset", "/auth/password",
     "/auth/oidc", "/auth/restore", "/admin/update", "/admin/offboarding", "/admin/identity",
-    "/admin/sharepoint", "/admin/m365", "/m365", "/mobile", "/ext", "/api/handover",
+    "/admin/sharepoint", "/admin/m365", "/m365",
+    "/admin/google", "/google", "/mobile", "/ext", "/api/handover",
 )
 _READ_ONLY = (
     "/admin/users", "/admin/invites", "/admin/groups", "/admin/plans",

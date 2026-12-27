@@ -11,10 +11,10 @@ export type Edition = "server" | "standalone";
 
 const HIDDEN = {
   nav: ["kb", "handover", "collab"],
-  settings: ["password", "devices", "m365", "terminal", "notifications"],
+  settings: ["password", "devices", "google", "m365", "terminal", "notifications"],
   admin: [
     "users", "groups", "sessions", "devices", "credentials", "skill-catalog", "workers", "branding",
-    "identity", "sharepoint", "m365", "offboarding", "alerts",
+    "identity", "sharepoint", "google", "m365", "offboarding", "alerts",
   ],
 } as const;
 

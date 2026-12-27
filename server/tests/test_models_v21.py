@@ -816,7 +816,7 @@ async def test_probe_401_maps_to_upstream_error_message(tmp_path: Path) -> None:
 
     resp = await routes_providers.probe_models(pid, request)
 
-    assert resp.status_code == 502
+    assert resp.status_code == 503  # 502 would be masked by an edge proxy
     data = json.loads(resp.body)
     assert data["error"]["code"] == "upstream_error"
     assert data["error"]["message"] == "invalid key or insufficient permission"
@@ -833,7 +833,7 @@ async def test_probe_403_same_message(tmp_path: Path) -> None:
 
     resp = await routes_providers.probe_models(pid, request)
 
-    assert resp.status_code == 502
+    assert resp.status_code == 503  # 502 would be masked by an edge proxy
     data = json.loads(resp.body)
     assert data["error"]["message"] == "invalid key or insufficient permission"
 
@@ -846,11 +846,11 @@ async def test_probe_network_failure_is_provider_unreachable(tmp_path: Path) -> 
 
     resp = await routes_providers.probe_models(pid, request)
 
-    assert resp.status_code == 502
+    assert resp.status_code == 503  # 502 would be masked by an edge proxy
     assert json.loads(resp.body)["error"]["code"] == "provider_unreachable"
 
 
-async def test_probe_without_upstream_client_is_hermetic_502(tmp_path: Path) -> None:
+async def test_probe_without_upstream_client_is_hermetic_503(tmp_path: Path) -> None:
     """Without a shared client (standalone route): own client — connection to a
     closed port on loopback becomes provider_unreachable (no real network)."""
     store = PlatformStore(tmp_path / "platform.db")
@@ -859,7 +859,7 @@ async def test_probe_without_upstream_client_is_hermetic_502(tmp_path: Path) -> 
 
     resp = await routes_providers.probe_models(pid, request)
 
-    assert resp.status_code == 502
+    assert resp.status_code == 503  # 502 would be masked by an edge proxy
     assert json.loads(resp.body)["error"]["code"] == "provider_unreachable"
 
 

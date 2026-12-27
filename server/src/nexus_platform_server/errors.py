@@ -7,6 +7,9 @@
 
 `detail` remains a short sentence in English (log and fallback); the web maps
 `code` → `err.<code>` in the user's language. Never match on the text of `detail`.
+
+An edge proxy (Cloudflare) replaces the body of an origin 502/504 with its own page, so
+the user would see a bare "Error 502" without the `code`: those leave as 503.
 """
 
 from __future__ import annotations
@@ -31,8 +34,14 @@ class ApiProblem(HTTPException):
         self.params = params or {}
 
 
-async def api_problem_handler(_request: Request, exc: ApiProblem) -> JSONResponse:
+def edge_safe(status: int) -> int:
+    """Status whose JSON body survives an edge proxy (see the module docstring)."""
+    return 503 if status in (502, 504) else status
+
+
+async def api_problem_handler(request: Request, exc: ApiProblem) -> JSONResponse:
+    internal = request.url.path.startswith("/internal/")  # worker -> gateway: no edge in between
     return JSONResponse(
-        status_code=exc.status_code,
+        status_code=exc.status_code if internal else edge_safe(exc.status_code),
         content={"detail": exc.detail, "code": exc.code, "params": exc.params},
     )

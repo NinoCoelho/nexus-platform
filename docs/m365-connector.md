@@ -98,7 +98,7 @@ A workflow can start from Microsoft 365 (`triggers: [{type: m365, event: ...}]`)
 | `calendar.upcoming` | `minutes_before` (1-1440, default 10) | a non-cancelled, non-all-day event is at most that far from starting |
 | `mail.sent` | optional `to`, `subject` (globs), `has_attachments` | a message appears in Sent Items (also the agent's own approved sends: **filter, or a workflow that sends mail can loop**) |
 | `teams.message` | `chat_id` **or** `team_id` + `channel_id` (required); optional `from` (glob on sender name), `mentions_me`, `include_own` | a new message in that ONE chat/channel; needs pack `teams`; the user's own messages are ignored unless `include_own` |
-| `file.changed` | `drive_id` (required; `me` = OneDrive); optional `name` (glob), `include_own` | a file in that library changed or was deleted (drive delta feed; folders ignored; created vs modified is not distinguishable); the user's own changes are ignored unless `include_own` |
+| `file.changed` | `drive_id` (required; `me` = OneDrive); optional `kind` (`created`/`modified`/`deleted`), `folder` (path inside the library, subfolders included, e.g. `Contracts/2026`), `name` (glob), `include_own` | a file in that library was created, changed or deleted (drive delta feed; folders themselves ignored). Event fields `kind` and `folder` (`""` = library root, absent = unknown); `change` stays `changed`/`deleted`. `created` is derived from the creation time: a file moved in from elsewhere, or created before the trigger was enabled, is `modified`; one created and edited between two polls is one `created`. SharePoint omits the name of a deleted file, so do not combine `kind: deleted` with `name`. A renamed folder stops matching until the trigger is updated. The editor's **Choose…** button (`GET /m365/browse/*`) picks site, library and folder; the user's own changes are ignored unless `include_own` |
 
 How it works: the worker declares what its enabled workflows need (`PUT /internal/m365/triggers`, table
 `m365_wants`); the gateway's poller (`m365_poller.py`, every `[m365] poll_interval_s`, default 300, range
@@ -121,7 +121,9 @@ fetch the body with `m365_mail read`. Unattended runs cannot send, draft, forwar
 | `write_disabled` / `write_not_granted` (403) | admin has writing off / user must reconnect |
 | `m365_not_enabled` (404) | connector off in Admin |
 | 413 / 409 on `sp_read` / `sp_upload` | file above the limit / name already exists |
-| 429 from Graph | retried once (reads); then "try again shortly" |
+| 429/502/503/504 from Graph | reads are retried up to twice, honouring `Retry-After` within 15 s in total; writes never |
+| `m365_unavailable` (503) | Graph or the sign-in service did not answer. Never sent as 502/504: an edge proxy (Cloudflare) replaces the body of those and the user would see a bare "Error 502" |
+| `m365_browse_denied` / `m365_busy` / `m365_browse_failed` | library picker: no access or reconnect / throttled / other. The dialog shows Microsoft's `request-id`; the gateway log has it with the status and Graph error code |
 
 ## 5b. Admin setup wizard
 
@@ -147,6 +149,7 @@ before users hit it. Enabling is blocked until config, secret and redirect are O
 - [ ] Lists (enable pack `lists`, reconnect): `list_items` with a `filter`; `item_update` card shows before → after. Excel: `read`, then `write` and `add_rows` on a test workbook (not verified: Graph workbook sessions on large files).
 - [ ] Productivity: batch `move` of 3 mails shows ONE card; `delete` lands in Deleted Items; `auto_reply` with `audience=all` shows the external warning; `find_times`/`free_busy` for a colleague (needs `Calendars.Read.Shared`); `respond` notifies the organizer; To Do/Planner create + complete; `transcript` of a meeting you organized with transcription on (not verified: Graph only exposes transcripts to the organizer).
 - [ ] `sp_upload` refuses an existing name; succeeds with `overwrite`.
+- [ ] Library picker: **Choose…** lists sites on opening (followed sites + Microsoft Search `contentclass:STS_Site`, not verified), a name search and a pasted SharePoint link find the site.
 - [ ] Disable the user → token row gone; the worker gets 403.
 - [ ] Workflow trigger: enable a workflow with `{type: m365, event: mail.received}`, send yourself a mail, it runs
       within `poll_interval_s`; a mail sent BEFORE enabling does not run it.

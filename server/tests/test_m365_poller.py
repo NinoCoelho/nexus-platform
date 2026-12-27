@@ -16,6 +16,7 @@ from typing import Any
 from urllib.parse import unquote, urlparse
 
 import httpx
+import pytest
 
 from enterprise_fakes import GRAPH, client, install_transport, make_user
 from nexus_platform_server.m365_poller import M365Poller
@@ -38,6 +39,10 @@ class FakeGraph:
         self.delta: list[dict[str, Any]] = []  # pending drive changes, consumed by the next delta call
         self.delta_calls = 0
         self.fail_delta = False
+        self.folders: dict[str, dict[str, Any]] = {}  # folder id -> driveItem
+        self.fail_folders = False
+        self.site_fail: dict[str, int] = {}  # path -> status
+        self.children: dict[str, list[dict[str, Any]]] = {}  # "root" / folder id -> children (paged by 2)
 
     def handle(self, request: httpx.Request) -> httpx.Response | None:
         url = str(request.url)
@@ -69,6 +74,38 @@ class FakeGraph:
             if token == "P2":
                 return httpx.Response(200, json={"value": self.delta[2:], "@odata.deltaLink": f"{GRAPH}/drives/D1/root/delta?token=T1"})
             return httpx.Response(200, json={"value": [], "@odata.deltaLink": f"{GRAPH}/drives/D1/root/delta?token={token}"})
+        if path.endswith("/children"):
+            rows = self.children.get(path.split("/")[-2], [])
+            skip = int(request.url.params.get("skip") or 0)
+            more = {"@odata.nextLink": f"{GRAPH}{path[5:]}?skip={skip + 2}"} if skip + 2 < len(rows) else {}
+            return httpx.Response(200, json={"value": rows[skip:skip + 2], **more})
+        if "/items/" in path:
+            if self.fail_folders:
+                return httpx.Response(500, json={})
+            f = self.folders.get(path.split("/items/")[1])
+            return httpx.Response(200, json=f) if f else httpx.Response(404, json={})
+        if self.site_fail.get(path):
+            return httpx.Response(self.site_fail[path], headers={"request-id": "req-9", "retry-after": "0"},
+                                  json={"error": {"code": "generalException", "message": "SECRET body"}})
+        if path == "/v1.0/me/followedSites":
+            return httpx.Response(200, json={"value": [
+                {"id": "S2", "displayName": "HR", "webUrl": "https://c.sharepoint.com/sites/hr"},
+                {"id": "P1", "displayName": "Me", "webUrl": "https://c-my.sharepoint.com/personal/me"}]})
+        if path == "/v1.0/search/query":
+            return httpx.Response(200, json={"value": [{"hitsContainers": [{"hits": [
+                {"hitId": "S2", "resource": {"id": "S2", "displayName": "HR", "webUrl": "https://c.sharepoint.com/sites/hr"}},
+                {"hitId": "S3", "resource": {"name": "Ops", "webUrl": "https://c.sharepoint.com/sites/ops"}}]}]}]})
+        if path.startswith("/v1.0/sites/c.sharepoint.com:/"):
+            return httpx.Response(200, json={"id": "S4", "displayName": "Pasted", "webUrl": "https://c.sharepoint.com" + path.split(":", 1)[1]})
+        if path == "/v1.0/sites":
+            return httpx.Response(200, json={"value": [{"id": "S1", "displayName": "Legal", "webUrl": "https://sp/legal"}]})
+        if path == "/v1.0/sites/S1/drives":
+            if "page=2" in url:
+                return httpx.Response(200, json={"value": [{"id": "D2", "name": "Archive"}]})
+            return httpx.Response(200, json={"value": [{"id": "D1", "name": "Documents"}],
+                                             "@odata.nextLink": f"{GRAPH}/sites/S1/drives?page=2"})
+        if path == "/v1.0/drives/DENIED":
+            return httpx.Response(401, json={"error": "SECRET"})
         if path.endswith("/me/calendarView"):
             return httpx.Response(200, json={"value": self.events})
         return httpx.Response(404, json={})
@@ -378,7 +415,7 @@ async def test_file_changed_uses_the_delta_feed(tmp_path: Path) -> None:
     await poller.poll_all()  # follows nextLink, folders are skipped, link advances
     pay = {d[1]["payload"]["id"]: d[1]["payload"] for d in delivered}
     assert set(pay) == {"F1", "F2", "F3"}
-    assert pay["F1"]["change"] == "changed" and pay["F1"]["by_me"] is False and pay["F1"]["modified_by"] == "Bob"
+    assert pay["F1"]["change"] == "changed" and pay["F1"]["kind"] == "modified" and pay["F1"]["by_me"] is False and pay["F1"]["modified_by"] == "Bob"
     assert pay["F2"]["change"] == "deleted" and pay["F3"]["by_me"] is True
     assert "T1" in estore.m365_get_cursor(uid, "files:D1")["link"]
     n = len(delivered)
@@ -397,3 +434,217 @@ async def test_file_delta_error_keeps_the_cursor(tmp_path: Path) -> None:
     graph.fail_delta = True
     await poller.poll_all()  # a Graph failure must not lose or reset the position
     assert estore.m365_get_cursor(uid, "files:D1") == before and delivered == []
+
+
+def _in(it: dict[str, Any], parent: str, created: str = "") -> dict[str, Any]:
+    return {**it, "parentReference": {"id": parent}, **({"createdDateTime": created} if created else {})}
+
+
+async def _file_env(tmp_path: Path):
+    app, graph, uid, poller, delivered, clock, result = await _env(tmp_path)
+    estore = app.state.platform.enterprise.estore
+    estore.m365_set_wants(uid, [{"event": "file.changed", "drive_id": "D1"}])
+    await poller.poll_all()  # T0: start from now
+
+    async def step(*changes: dict[str, Any]) -> list[dict[str, Any]]:
+        """One poll 5 minutes later with these pending changes -> the payloads it delivered."""
+        cur = estore.m365_get_cursor(uid, "files:D1")
+        estore.m365_put_cursor(uid, "files:D1", {**cur, "link": f"{GRAPH}/drives/D1/root/delta?token=T0"})
+        graph.delta, n = list(changes), len(delivered)
+        clock.now += dt.timedelta(minutes=5)
+        await poller.poll_all()
+        return [d[1]["payload"] for d in delivered[n:]]
+
+    return estore, graph, uid, step, result
+
+
+async def test_file_kind_created_modified_deleted(tmp_path: Path) -> None:
+    estore, _, uid, step, result = await _file_env(tmp_path)
+    new = _in(_file("N", "new.docx"), "", "2026-01-01T12:02:00Z")
+    old = _in(_file("O", "old.docx"), "", "2025-06-01T00:00:00Z")
+    gone = _in(_file("G", "", deleted=True), "", "2026-01-01T12:02:00Z")
+    result["status"] = 503
+    assert await step(new) == []
+    result["status"] = 202  # a refused pass must not turn "created" into "modified" on the retry
+    got = {p["id"]: (p["kind"], p["change"]) for p in await step(new, old, gone)}
+    assert got == {"N": ("created", "changed"), "O": ("modified", "changed"), "G": ("deleted", "deleted")}
+    edited = {**new, "lastModifiedDateTime": "2026-01-01T12:12:00Z"}
+    assert [p["kind"] for p in await step(edited)] == ["modified"]  # created only once
+    late = _in(_file("L", "late.docx"), "", "2026-01-01T12:13:00Z")  # before the last pass, shown late
+    assert [p["kind"] for p in await step(late)] == ["created"]
+    for _ in range(3):
+        await step()
+    assert estore.m365_get_cursor(uid, "files:D1")["created"] == {}  # the memory is bounded
+
+
+async def test_file_created_before_the_trigger_existed_is_modified(tmp_path: Path) -> None:
+    estore, _, uid, step, _ = await _file_env(tmp_path)
+    assert [p["kind"] for p in await step(_in(_file("B", "b"), "", "2026-01-01T11:58:00Z"))] == ["modified"]
+    # a cursor saved by an older version (link only) keeps working
+    estore.m365_put_cursor(uid, "files:D1", {"link": "x"})
+    assert [p["kind"] for p in await step(_in(_file("C", "c"), "", "2026-01-01T12:07:00Z"))] == ["modified"]
+    assert [p["kind"] for p in await step(_in(_file("E", "e"), "", "2026-01-01T12:12:00Z"))] == ["created"]
+
+
+async def test_file_folder_is_resolved_from_the_parent(tmp_path: Path) -> None:
+    estore, graph, uid, step, _ = await _file_env(tmp_path)
+    graph.folders = {
+        "R": {"id": "R", "name": "root", "root": {}},
+        "A": {"id": "A", "name": "2026", "parentReference": {"path": "/drives/D1/root:/Contratos%20%26%20Atas"}},
+        "T": {"id": "T", "name": "Top", "parentReference": {"path": "/drives/D1/root:"}},
+    }
+    graph.seen.clear()
+    got = {p["id"]: p.get("folder") for p in await step(
+        _in(_file("1", "a"), "A"), _in(_file("2", "b"), "A"), _in(_file("3", "c"), "R"),
+        _in(_file("4", "d"), "T"), _in(_file("5", "e", deleted=True), "GONE"))}
+    assert got == {"1": "Contratos & Atas/2026", "2": "Contratos & Atas/2026", "3": "", "4": "Top", "5": None}
+    assert sum("/items/A" in u for u in graph.seen) == 1  # one lookup per folder
+    graph.fail_folders = True
+    assert await step(_in(_file("6", "f"), "A")) == []  # Graph failure: nothing is lost, retried later
+    graph.fail_folders = False
+    assert [p["id"] for p in await step(_in(_file("6", "f"), "A"))] == ["6"]
+
+
+async def test_browse_sites_libraries_and_folders(tmp_path: Path) -> None:
+    app, idp, master = await _setup(tmp_path)
+    graph = FakeGraph()
+    graph.children = {"root": [{"id": "A", "name": "Contracts", "folder": {}}, {"id": "x", "name": "SECRET.docx"},
+                               {"id": "B", "name": "HR", "folder": {}}], "A": []}
+    install_transport(app, graph.handle, idp.handle)
+    store = app.state.platform.store
+    store.create_plan("m365on", "on", None, 25, 0, 20, "pool", json.dumps({"can_m365": True}))
+    store.create_plan("m365off", "off", None, 25, 0, 20, "pool", json.dumps({"can_m365": False}))
+    ana = await make_user(app, master, "ana@corp.com", "m365on")
+    bob = await make_user(app, master, "bob@corp.com", "m365off")
+    async with client(app) as c:
+        assert (await c.get("/m365/browse/sites?q=x")).status_code == 401
+    async with client(app, bob) as c:
+        assert (await c.get("/m365/browse/sites?q=x")).status_code == 403
+    async with client(app, ana) as c:
+        r = await c.get("/m365/browse/sites?q=x")
+        assert r.status_code == 409 and "m365_not_connected" in r.text
+    await _connect(app, ana)
+    async with client(app, ana) as c:
+        assert (await c.get("/m365/browse/sites?q=legal")).json()["sites"][0]["site_id"] == "S1"
+        assert (await c.get("/m365/browse/drives?site_id=S1")).json()["drives"] == [
+            {"drive_id": "D1", "name": "Documents", "link": None}, {"drive_id": "D2", "name": "Archive", "link": None}]
+        r = (await c.get("/m365/browse/folders?drive_id=D1")).json()
+        assert r == {"folders": [{"item_id": "A", "name": "Contracts"}, {"item_id": "B", "name": "HR"}], "truncated": False}
+        assert (await c.get("/m365/browse/folders?drive_id=me&item_id=A")).json()["folders"] == []
+        for bad in ("drives", "folders", "folders?drive_id=a%0Ab"):
+            assert (await c.get(f"/m365/browse/{bad}")).status_code == 400, bad
+        assert (await c.get("/m365/browse/mail")).status_code == 422
+        r = await c.get("/m365/browse/drive?drive_id=DENIED")  # Graph's 401 must not sign the user out
+        assert r.status_code == 409 and "SECRET" not in r.text
+
+
+async def _picker(tmp_path: Path) -> tuple[Any, FakeGraph, dict[str, Any]]:
+    app, idp, master = await _setup(tmp_path)
+    graph = FakeGraph()
+    install_transport(app, graph.handle, idp.handle)
+    app.state.platform.store.create_plan("m365on", "on", None, 25, 0, 20, "pool", json.dumps({"can_m365": True}))
+    ana = await make_user(app, master, "ana@corp.com", "m365on")
+    await _connect(app, ana)
+    return app, graph, ana
+
+
+async def test_browse_sites_lists_before_any_search(tmp_path: Path) -> None:
+    app, graph, ana = await _picker(tmp_path)
+    async with client(app, ana) as c:
+        sites = (await c.get("/m365/browse/sites")).json()["sites"]
+        assert [(s["site_id"], s["name"]) for s in sites] == [("S2", "HR"), ("S3", "Ops")]  # merged, no personal site
+        graph.site_fail = {"/v1.0/me/followedSites": 500}
+        assert len((await c.get("/m365/browse/sites")).json()["sites"]) == 2
+        graph.site_fail = {"/v1.0/search/query": 403}
+        assert [s["site_id"] for s in (await c.get("/m365/browse/sites")).json()["sites"]] == ["S2"]
+
+
+async def test_browse_sites_survives_a_failing_search(tmp_path: Path, caplog: Any) -> None:
+    app, graph, ana = await _picker(tmp_path)
+    caplog.set_level("INFO")
+    graph.site_fail = {"/v1.0/sites": 502}
+    async with client(app, ana) as c:
+        assert len((await c.get("/m365/browse/sites?q=operational")).json()["sites"]) == 2
+        assert "status=502 code=generalException request-id=req-9" in caplog.text
+        graph.site_fail["/v1.0/search/query"] = 503
+        r = await c.get("/m365/browse/sites?q=operational")
+    # 503, never 502: an edge proxy would replace the body and hide the code
+    assert r.status_code == 503 and r.json()["code"] == "m365_unavailable"
+    assert r.json()["params"] == {"request_id": "req-9"}
+    ours = "\n".join(rec.getMessage() for rec in caplog.records if rec.name.startswith("nexus_platform_server"))
+    assert "SECRET" not in r.text + ours and "operational" not in ours
+
+
+@pytest.mark.parametrize(("graph_status", "status", "code"), [
+    (401, 409, "m365_browse_denied"), (403, 403, "m365_browse_denied"), (429, 429, "m365_busy")])
+async def test_browse_error_codes(tmp_path: Path, graph_status: int, status: int, code: str) -> None:
+    app, graph, ana = await _picker(tmp_path)
+    graph.site_fail = {"/v1.0/sites": graph_status, "/v1.0/search/query": graph_status}
+    async with client(app, ana) as c:
+        r = await c.get("/m365/browse/sites?q=x")
+    assert (r.status_code, r.json()["code"]) == (status, code)
+
+
+async def test_browse_sites_accepts_a_pasted_link(tmp_path: Path) -> None:
+    app, graph, ana = await _picker(tmp_path)
+    async with client(app, ana) as c:
+        r = await c.get("/m365/browse/sites", params={"q": "https://c.sharepoint.com/sites/Legal/Shared%20Documents/x.docx?web=1"})
+    assert r.json()["sites"][0]["site_id"] == "S4"
+    assert any(u.endswith("/sites/c.sharepoint.com:/sites/Legal") for u in graph.seen)
+
+
+async def test_oversized_mail_never_blocks_the_next_ones(tmp_path: Path) -> None:
+    app, graph, uid, poller, delivered, clock, _ = await _env(tmp_path)
+    estore = app.state.platform.enterprise.estore
+    estore.m365_set_wants(uid, [{"event": "mail.received"}])
+    await poller.poll_all()
+    clock.now += dt.timedelta(minutes=5)
+    graph.mail = [_mail("huge", clock.now - dt.timedelta(minutes=2), subject="é" * 5000),
+                  _mail("next", clock.now - dt.timedelta(minutes=1))]
+    tried: list[dict[str, Any]] = []
+
+    async def too_large(_uid: str, body: dict[str, Any]) -> int:
+        tried.append(body["payload"])
+        return 413  # permanent: retrying the same event can never succeed
+
+    poller._deliver = too_large
+    await poller.poll_all()
+    assert [p["id"] for p in tried] == ["huge", "next"] and len(tried[0]["subject"]) == 300
+    await poller.poll_all()
+    assert len(tried) == 2
+
+
+async def test_turning_one_trigger_off_and_on_does_not_replay(tmp_path: Path) -> None:
+    app, graph, uid, poller, delivered, clock, _ = await _env(tmp_path)
+    estore = app.state.platform.enterprise.estore
+    mail, sent = {"event": "mail.received"}, {"event": "mail.sent"}
+    estore.m365_set_wants(uid, [mail, sent])
+    await poller.poll_all()
+    estore.m365_set_wants(uid, [sent])  # the user turns off only the received-mail workflow
+    clock.now += dt.timedelta(hours=2)
+    graph.mail = [_mail("while-off", clock.now - dt.timedelta(minutes=10))]
+    graph.sent = [_sent("s1", clock.now)]
+    await poller.poll_all()
+    estore.m365_set_wants(uid, [mail, sent])
+    await poller.poll_all()
+    assert [b["payload"]["id"] for _u, b in delivered] == ["s1"]  # and the other feed is untouched
+    clock.now += dt.timedelta(minutes=5)
+    graph.mail.append(_mail("after", clock.now))
+    await poller.poll_all()
+    assert [b["payload"]["id"] for _u, b in delivered] == ["s1", "after"]
+
+
+async def test_every_resource_still_wanted_keeps_its_cursor(tmp_path: Path) -> None:
+    app, _, uid, _, _, _, _ = await _env(tmp_path)
+    estore = app.state.platform.enterprise.estore
+    wants = {
+        "mail": {"event": "mail.received"}, "mail_sent": {"event": "mail.sent"},
+        "calendar": {"event": "calendar.upcoming", "minutes_before": 10}, "files:D1": {"event": "file.changed", "drive_id": "D1"},
+        "teams:chat:C1": {"event": "teams.message", "chat_id": "C1"},
+        "teams:channel:T1:H1": {"event": "teams.message", "team_id": "T1", "channel_id": "H1"},
+    }
+    for resource in wants:
+        estore.m365_put_cursor(uid, resource, {"t": "x"})
+    estore.m365_put_cursor(uid, "files:OTHER", {"t": "x"})
+    estore.m365_set_wants(uid, list(wants.values()))
+    assert all(estore.m365_get_cursor(uid, r) for r in wants) and estore.m365_get_cursor(uid, "files:OTHER") is None

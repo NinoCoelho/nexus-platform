@@ -226,7 +226,8 @@ class AgentConfig(BaseModel):
     #       (Anthropic does; some OpenAI-compat servers do not).
     tool_advertisement: Literal["sticky", "pure"] = "sticky"
     # Cap on total advertised tools in sticky mode (core + discovered).
-    # Beyond the cap, further discoveries are served result-only.
+    # Over the cap the least recently used discovery is dropped; at least 8
+    # slots are always kept for discovered tools, even if the core fills the cap.
     tool_discovery_sticky_max: int = 28
     # Override the always-advertised core tool set. Empty = built-in default
     # (ask_user, notify_user, page, terminal, vault_read/write/list/search,

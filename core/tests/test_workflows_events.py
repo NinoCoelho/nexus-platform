@@ -7,6 +7,8 @@
 
 from __future__ import annotations
 
+import asyncio
+
 import pytest
 
 from platform_core import vault_kanban
@@ -429,6 +431,22 @@ def test_m365_own_messages_and_changes_never_trigger_unless_opted_in():
     assert not matches(Trigger("m365", {**f, "name": "*.docx"}), M365_EVENT, ev)
 
 
+def test_m365_file_kind_and_folder_filters():
+    from platform_core.workflows.triggers import M365_EVENT
+
+    def hit(cfg, **ev):
+        return matches(Trigger("m365", {"event": "file.changed", "drive_id": "D1", **cfg}), M365_EVENT,
+                       {"event": "file.changed", "drive_id": "D1", "name": "a.pdf", **ev})
+
+    assert hit({"kind": "created"}, kind="created") and not hit({"kind": "created"}, kind="modified")
+    assert not hit({"kind": "created"})  # an event without the field never passes the filter
+    assert hit({}, kind="deleted")
+    f = {"folder": "/Contratos/2026/"}
+    assert hit(f, folder="contratos/2026") and hit(f, folder="Contratos/2026/Jan")
+    assert not hit(f, folder="Contratos/2026-old") and not hit(f, folder="Contratos")
+    assert not hit(f, folder="") and not hit(f)  # library root / unknown folder
+
+
 def test_m365_mail_sent_matching():
     from platform_core.workflows.triggers import M365_EVENT
 
@@ -448,6 +466,9 @@ def test_m365_mail_sent_matching():
     ("{type: m365, event: teams.message, chat_id: C, mentions_me: maybe}", "true or false"),
     ("{type: m365, event: file.changed}", "drive_id"),
     ("{type: m365, event: file.changed, drive_id: D, include_own: 1}", "true or false"),
+    ("{type: m365, event: file.changed, drive_id: D, kind: moved}", "created, modified, deleted"),
+    ("{type: m365, event: file.changed, drive_id: D, kind: [created]}", "created, modified, deleted"),
+    ("{type: m365, event: file.changed, drive_id: D, folder: '/'}", "folder path"),
     ("{type: m365, event: mail.sent, to: 5}", "non-empty string"),
 ])
 def test_m365_new_trigger_validation(trigger, err, env):
@@ -474,3 +495,81 @@ def test_m365_new_wants_carry_only_the_declared_target(env):
         {"event": "file.changed", "drive_id": "D1"},
         {"event": "mail.sent"},
     ))  # filters (from, name, to, ...) stay in the worker: the gateway only learns WHERE to look
+
+
+# -- Google: same payload and filters as Microsoft 365, plus the account ----------------------
+
+
+@pytest.mark.parametrize("trigger,err", [
+    ("{type: google}", "needs 'event'"),
+    ("{type: google, event: teams.message}", "needs 'event'"),
+    ("{type: google, event: mail.received, importance: low}", "normal or high"),
+    ("{type: google, event: mail.received, account: 5}", "non-empty string"),
+    ("{type: google, event: file.changed, account: a@x.com}", "drive_id"),
+    ("{type: google, event: file.changed, drive_id: me}", "needs 'account'"),
+    ("{type: google, event: calendar.upcoming, minutes_before: 0}", "google trigger 'minutes_before'"),
+])
+def test_google_trigger_validation(trigger, err, env):
+    svc, *_ = env
+    with pytest.raises(Exception) as exc:
+        svc.save("v", wf_yaml("v", trigger))
+    assert err in str(exc.value)
+
+
+def test_google_and_m365_events_never_cross_and_account_filters():
+    from platform_core.workflows.triggers import GOOGLE_EVENT, M365_EVENT
+
+    ev = {**_mail(), "account": "Ana@gmail.com"}
+    assert matches(Trigger("google", {"event": "mail.received"}), GOOGLE_EVENT, ev)
+    assert not matches(Trigger("google", {"event": "mail.received"}), M365_EVENT, ev)
+    assert not matches(Trigger("m365", {"event": "mail.received"}), GOOGLE_EVENT, ev)
+    assert matches(Trigger("google", {"event": "mail.received", "account": "ana@gmail.com"}), GOOGLE_EVENT, ev)
+    assert not matches(Trigger("google", {"event": "mail.received", "account": "b@gmail.com"}), GOOGLE_EVENT, ev)
+    f = {"event": "file.changed", "account": "ana@gmail.com", "drive_id": "me", "folder": "Contratos"}
+    fev = {"event": "file.changed", "account": "ana@gmail.com", "drive_id": "me", "folder": "Contratos/2026", "by_me": False}
+    assert matches(Trigger("google", f), GOOGLE_EVENT, fev)
+    assert not matches(Trigger("google", f), GOOGLE_EVENT, {**fev, "by_me": True})
+    assert not matches(Trigger("google", f), GOOGLE_EVENT, {**fev, "account": "work@corp.com"})
+
+
+async def test_google_event_starts_a_workflow_once(env):
+    svc, calls, *_ = env
+    svc.save("m", wf_yaml("m", "{type: google, event: mail.received}"))
+    svc.set_enabled("m", True)
+    assert svc.emit_google("mail.received", {"subject": "Hi"}, "k") is True
+    assert svc.emit_google("mail.received", {"subject": "Hi"}, "k") is False
+    assert await svc.dispatch_pending() == 1
+    await settle(svc)
+    assert len(svc.store.list_runs("m")) == 1
+
+
+async def test_one_save_declares_both_connectors(env, monkeypatch):
+    import httpx
+
+    from platform_core.server.workflow_wiring import _connect_trigger_declarations
+
+    svc, *_ = env
+    puts: dict[str, list] = {}
+
+    class Client:
+        def __init__(self, **_kw): ...
+        async def __aenter__(self): return self
+        async def __aexit__(self, *_a): return None
+        async def put(self, url, json, headers):
+            puts.setdefault(url, []).append(json["wants"])
+            if "m365" in url:
+                raise httpx.ConnectError("down")  # one provider failing must not block the other
+
+    monkeypatch.setattr(httpx, "AsyncClient", Client)
+    for k, v in {"NEXUS_PLATFORM_GATEWAY_URL": "http://gw", "NEXUS_INSTANCE_TOKEN": "t",
+                 "NEXUS_PLATFORM_M365": "1", "NEXUS_PLATFORM_GOOGLE": "1"}.items():
+        monkeypatch.setenv(k, v)
+    _connect_trigger_declarations(svc)
+    svc.save("a", wf_yaml("a", "{type: m365, event: mail.received}"))
+    svc.save("b", wf_yaml("b", "{type: google, event: mail.sent, account: Ana@Gmail.com}"))
+    svc.set_enabled("a", True)
+    svc.set_enabled("b", True)
+    for _ in range(20):
+        await asyncio.sleep(0)
+    assert puts["http://gw/internal/m365/triggers"][-1] == [{"event": "mail.received"}]
+    assert puts["http://gw/internal/google/triggers"][-1] == [{"event": "mail.sent", "account": "ana@gmail.com"}]

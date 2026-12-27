@@ -143,7 +143,7 @@ def build_catalog(
 # ``match`` substrings detect an already-configured server (matched against its name).
 RECOMMENDED_MCP: list[dict[str, Any]] = [
     {"id": "google-workspace", "name": "Google Workspace", "icon": "mail",
-     "description": "Gmail, Drive, Docs, Sheets and Calendar (Google's hosted server)",
+     "description": "Gmail, Drive, Docs, Sheets and Calendar through Google's hosted MCP server (separate from the built-in Google accounts in Settings)",
      "host": "gmailmcp.googleapis.com/mcp/v1", "match": ["google", "gmail", "workspace"]},
     {"id": "slack", "name": "Slack", "icon": "message",
      "description": "Channels, messages, threads and history (Slack's hosted server)",

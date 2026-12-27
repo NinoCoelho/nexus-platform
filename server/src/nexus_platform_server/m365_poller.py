@@ -25,7 +25,9 @@ Rules:
   ``file.changed`` changes made by the user carry ``by_me`` so a workflow cannot loop on its
   own agent's actions unless it opts in with ``include_own``.
 * ``file.changed`` uses the drive delta feed (first pass = "start from now"); the delta link only
-  advances once every event of the pass was accepted.
+  advances once every event of the pass was accepted. The feed says neither *how* a file changed
+  nor its folder path: ``kind`` (created/modified/deleted) is derived from ``createdDateTime`` and
+  ``folder`` is resolved from the parent id (one lookup per distinct folder in the pass).
 * ``calendar.upcoming`` fires at the first pass where ``start - now <= minutes_before``,
   so it is never early and up to one interval late.
 """
@@ -38,7 +40,7 @@ import hashlib
 import logging
 from collections.abc import Awaitable, Callable
 from typing import Any
-from urllib.parse import quote
+from urllib.parse import quote, unquote
 
 import httpx
 
@@ -55,8 +57,13 @@ MAIL_SELECT = "id,subject,from,receivedDateTime,isRead,hasAttachments,importance
 SENT_SELECT = "id,subject,toRecipients,sentDateTime,hasAttachments,conversationId"
 TEAMS_LOOKBACK = dt.timedelta(minutes=10)
 MAX_FILE_EVENTS_PER_PASS = 200
+# The delta feed can show a new file a little late: one created up to this long before the
+# previous pass, and not reported yet, still counts as "created".
+FILE_CREATED_LOOKBACK = dt.timedelta(minutes=10)
 EVENT_SELECT = "id,subject,start,end,location,organizer,isAllDay,isCancelled,isOnlineMeeting"
 MAX_MAIL_PER_PASS = 25
+MAX_TEXT = 300  # subjects, names and places are written by outsiders; the worker caps the whole event
+_FREE_TEXT = ("subject", "from_name", "from_address", "location", "organizer", "name", "modified_by")
 MAIL_LOOKBACK = dt.timedelta(minutes=30)  # late-synced mail still arrives after the cursor
 CAL_SEEN_KEEP = dt.timedelta(hours=1)
 
@@ -78,6 +85,20 @@ def _iso(t: dt.datetime) -> str:
 
 def _key(kind: str, *parts: Any) -> str:
     return f"{kind}:" + hashlib.sha256("|".join(map(str, parts)).encode()).hexdigest()[:40]
+
+
+async def _folder_path(graph: Any, base: str, folder_id: str) -> str | None:
+    """Path of a folder inside its library ("" = root, "A/B"); None when it no longer exists."""
+    try:
+        f = await _get(graph, f"{base}/items/{_id(folder_id, 'folder')}?$select=id,name,root,parentReference")
+    except OpError as exc:
+        if exc.status == 404:  # deleted together with its files
+            return None
+        raise
+    if "root" in f:
+        return ""
+    above = str((f.get("parentReference") or {}).get("path") or "").partition("root:")[2]
+    return "/".join(p for p in (unquote(above).strip("/"), str(f.get("name") or "")) if p)
 
 
 class M365Poller:
@@ -158,9 +179,13 @@ class M365Poller:
         return str((await _get(graph, "/me?$select=id")).get("id") or "")
 
     async def _send(self, user_id: str, event: str, key: str, payload: dict[str, Any]) -> bool:
+        payload = {k: v[:MAX_TEXT] if k in _FREE_TEXT else v for k, v in payload.items()}
         status = await self._deliver(
             user_id, {"event": event, "idempotency_key": key, "payload": payload}
         )
+        if status in (413, 422):  # it will never be accepted: retrying would block everything after it
+            log.warning("m365 event %s dropped: the worker answered %s", event, status)
+            return True
         return status in (200, 202)
 
     # message streams (mail, sent mail, Teams) --------------------------------------------
@@ -174,11 +199,12 @@ class M365Poller:
         store, now = self._ent.estore, self._clock()
         cur = store.m365_get_cursor(user_id, resource)
         if cur is None:  # first pass: remember "now", replay nothing
-            store.m365_put_cursor(user_id, resource, {"t": _iso(now), "seen": {}})
+            store.m365_put_cursor(user_id, resource, {"t": _iso(now), "since": _iso(now), "seen": {}})
             return
         newest = _utc(str(cur.get("t", ""))) or now
         seen: dict[str, str] = {k: v for k, v in dict(cur.get("seen") or {}).items() if isinstance(v, str)}
-        window = newest - lookback
+        since = str(cur.get("since") or "")  # the lookback never reaches behind the first pass
+        window = max(newest - lookback, _utc(since) or newest - lookback)
         data = await _get(graph, url(_iso(window)))
         rows = []
         for m in data.get("value", []):
@@ -204,7 +230,7 @@ class M365Poller:
         # an id older than the next window start can never be fetched again: drop it
         horizon = newest - lookback
         seen = {k: v for k, v in seen.items() if (_utc(v) or now) >= horizon}
-        store.m365_put_cursor(user_id, resource, {"t": _iso(newest), "seen": seen})
+        store.m365_put_cursor(user_id, resource, {"t": _iso(newest), "since": since, "seen": seen})
 
     async def _poll_mail(self, graph: Any, user_id: str) -> None:
         def url(since: str) -> str:
@@ -237,7 +263,7 @@ class M365Poller:
             ).replace(" ", "%20")
 
         def build(m: dict[str, Any], at: dt.datetime) -> dict[str, Any]:
-            to = [a["email"] for a in map(_addr, m.get("toRecipients") or []) if a["email"]]
+            to = [a["email"][:MAX_TEXT] for a in map(_addr, m.get("toRecipients") or []) if a["email"]]
             return {
                 "id": str(m.get("id")), "subject": str(m.get("subject") or ""), "to": to[:10],
                 "to_count": len(to), "sent_at": _iso(at), "has_attachments": bool(m.get("hasAttachments")),
@@ -287,7 +313,7 @@ class M365Poller:
             data = await _get(graph, f"{base}/root/delta?token=latest")
             link = str(data.get("@odata.deltaLink") or "")
             if link:
-                store.m365_put_cursor(user_id, resource, {"link": link})
+                store.m365_put_cursor(user_id, resource, {"link": link, "at": _iso(now), "since": _iso(now)})
             return
         url, items = str(cur["link"]), []
         for _ in range(10):  # pages
@@ -305,22 +331,45 @@ class M365Poller:
         if len(items) > MAX_FILE_EVENTS_PER_PASS:
             log.warning("m365 file.changed: %d changes in one pass, delivering the first %d",
                         len(items), MAX_FILE_EVENTS_PER_PASS)
+        # A cursor written before `kind` existed has no times: files up to now count as modified.
+        since = _utc(str(cur.get("since") or "")) or now
+        prev = _utc(str(cur.get("at") or "")) or now
+        new_from = max(since, prev - FILE_CREATED_LOOKBACK)
+        reported: dict[str, str] = dict(cur.get("created") or {})  # ids already sent as created
+        created_now: dict[str, str] = {}
+        folders: dict[str, str | None] = {}
         for it in items[:MAX_FILE_EVENTS_PER_PASS]:
             if "folder" in it or "root" in it or not it.get("id"):
                 continue  # only files are events
             deleted = "deleted" in it
             by = ((it.get("lastModifiedBy") or {}).get("user") or {})
             when = str(it.get("lastModifiedDateTime") or _iso(now))
+            born = _utc(str(it.get("createdDateTime") or ""))
+            fid = str(it["id"])
+            if deleted:
+                kind = "deleted"
+            elif born is not None and born >= new_from and fid not in reported:
+                kind, created_now[fid] = "created", _iso(born)
+            else:
+                kind = "modified"
+            parent = str((it.get("parentReference") or {}).get("id") or "")
+            if parent not in folders:
+                folders[parent] = await _folder_path(graph, base, parent) if parent else None
             payload = {
                 "id": str(it["id"]), "drive_id": drive, "name": str(it.get("name") or ""),
-                "change": "deleted" if deleted else "changed", "modified_at": when,
+                "change": "deleted" if deleted else "changed", "kind": kind, "modified_at": when,
                 "modified_by": str(by.get("displayName") or ""), "by_me": bool(me) and by.get("id") == me,
                 "size": int(it.get("size") or 0), "link": str(it.get("webUrl") or ""),
             }
+            if folders[parent] is not None:  # "" = the library root; absent = unknown
+                payload["folder"] = folders[parent]
             key = _key("file", drive, it["id"], when, payload["change"], it.get("cTag") or "")
             if not await self._send(user_id, "file.changed", key, payload):
                 return  # keep the old delta link: the whole batch is retried (the key dedupes)
-        store.m365_put_cursor(user_id, resource, {"link": link})
+        keep_from = now - FILE_CREATED_LOOKBACK
+        recent = {k: v for k, v in {**reported, **created_now}.items() if (_utc(v) or now) >= keep_from}
+        store.m365_put_cursor(user_id, resource, {
+            "link": link, "at": _iso(now), "since": _iso(since), "created": recent})
 
     # calendar --------------------------------------------------------------------
     async def _poll_calendar(self, graph: Any, user_id: str, mbs: list[int]) -> None:
