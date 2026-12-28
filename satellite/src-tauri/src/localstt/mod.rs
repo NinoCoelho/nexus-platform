@@ -8,8 +8,10 @@
 //! it fails to load) the meeting falls back to sending audio, as before.
 
 pub mod engine;
+pub mod lang;
 pub mod models;
 pub mod pipeline;
+pub mod prompt;
 pub mod vad;
 
 use crate::core::Core;
@@ -75,6 +77,17 @@ pub async fn stt_download(core: State<'_, Arc<Core>>, events: Channel<InvokeResp
     r
 }
 
+/// First meeting of the standalone app without the model: fetch it for the next one (this one transcribes on the
+/// server). `download` itself refuses a second one at a time; a failure only means trying again next meeting.
+pub fn download_in_background(dir: std::path::PathBuf) {
+    let Some(m) = models::find(models::default_id()) else { return };
+    tauri::async_runtime::spawn(async move {
+        if let Err(e) = models::download(&dir, m, |_, _| {}).await {
+            crate::warn!("meeting: background model download failed: {e}");
+        }
+    });
+}
+
 #[tauri::command]
 pub fn stt_remove(core: State<'_, Arc<Core>>) -> SttStatus {
     if let Some(m) = models::find(models::default_id()) {
@@ -84,7 +97,7 @@ pub fn stt_remove(core: State<'_, Arc<Core>>) -> SttStatus {
 }
 
 /// The local transcriber for a meeting, or why there is none (the meeting then sends audio to the server).
-pub fn load(core: &Core, language: Option<String>) -> Result<pipeline::Transcribe, String> {
+pub fn load(core: &Core, lang: Arc<lang::LangCtl>, on_lang: Arc<dyn Fn(String) + Send + Sync>, vocab: prompt::Vocab) -> Result<pipeline::Transcribe, String> {
     if !core.settings().local_stt {
         return Err("off".into());
     }
@@ -92,5 +105,5 @@ pub fn load(core: &Core, language: Option<String>) -> Result<pipeline::Transcrib
     if !models::installed(&core.data_dir, m) {
         return Err("model_missing".into());
     }
-    engine::Engine::load(&models::path(&core.data_dir, m))?.transcriber(language)
+    engine::Engine::load(&models::path(&core.data_dir, m))?.transcriber(lang, on_lang, vocab)
 }

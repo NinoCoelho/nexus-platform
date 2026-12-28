@@ -18,6 +18,7 @@ import time
 from typing import Awaitable, Callable
 
 from ..voice.vad import EnergyVad
+from .clean import LiveFilter, has_speech
 from .transcript import TranscriptFile
 
 log = logging.getLogger(__name__)
@@ -28,12 +29,10 @@ Emit = Callable[[dict], Awaitable[None]]
 CHANNELS = ("me", "others")
 _MAX_TEXT = 4000
 _MAX_BACKLOG = 24  # utterances waiting for STT; past this the oldest are dropped (live beats complete)
-# Whisper invents these on near-silence; a meeting log full of them is worse than a gap.
-_JUNK = {"", ".", "...", "obrigado.", "obrigada.", "thank you.", "thanks for watching!", "legendas pela comunidade amara.org"}
 
 
 class MeetingSession:
-    def __init__(self, rate: int, stt: Stt, transcript: TranscriptFile, emit: Emit, client_stt: bool = False) -> None:
+    def __init__(self, rate: int, stt: Stt, transcript: TranscriptFile, emit: Emit, client_stt: bool = False, language: str | None = None) -> None:
         self.rate = rate
         self._stt, self._tf, self._emit = stt, transcript, emit
         # client_stt: the satellite transcribes on the user's machine and sends text; no audio, no VAD here
@@ -43,6 +42,8 @@ class MeetingSession:
         self._t0 = time.monotonic()
         self._worker: asyncio.Task | None = None
         self.dropped = 0
+        self.language = language  # None = unknown: no alphabet check
+        self._filter = LiveFilter()
 
     @property
     def meeting_id(self) -> str:
@@ -78,20 +79,25 @@ class MeetingSession:
             if item is None:
                 return
             channel, pcm, at = item
+            # silence, hiss or hum that slipped through the VAD is never sent to the model
+            if not await asyncio.to_thread(has_speech, pcm, self.rate):
+                continue
             try:
                 text = (await self._stt(pcm, self.rate)).strip()
             except Exception as exc:  # noqa: BLE001 — one bad utterance must not end the meeting
                 log.warning("[meeting] stt failed: %s", exc)
                 await self._emit({"type": "error", "text": "stt"})
                 continue
-            await self.say(channel, text, at)
+            await self.say(channel, text, at, len(pcm) / (2 * self.rate))
 
-    async def say(self, channel: str, text: str, at: float) -> None:
+    async def say(self, channel: str, text: str, at: float, duration: float | None = None) -> None:
         """Files one finished utterance (from our own STT or, in client_stt mode, from the satellite's)."""
         text = (text or "").strip()[:_MAX_TEXT]
-        if channel not in CHANNELS or text.lower() in _JUNK:
+        if channel not in CHANNELS:
             return
         at = min(max(0.0, float(at)), self.elapsed() + 5.0)
+        if not self._filter.accept(channel, text, at, self.language, duration):
+            return
         who = self._tf.say(channel, text, at)
         await self._emit({"type": "transcript", "channel": channel, "speaker": who, "text": text, "at": round(at, 1)})
 

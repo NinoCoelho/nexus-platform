@@ -12,8 +12,8 @@ import { LANG_LABELS, LOCALES, getLang, matchLang, rich, setLanguage, t, type Ke
 import { applyEvent, beginTurn, classifyError, clearQueue, newChat, queueTurn, type ChatEvent, type PendingCtx, type TodoCard } from "./chat.ts";
 import { renderMd } from "./md.ts";
 import { VoiceCall } from "./voice-call.ts";
-import { MeetingCall } from "./meeting-call.ts";
-import { classifyMeetingError, elapsedLabel, meetingContext, type Artifact } from "./meeting.ts";
+import { MeetingCall, type MeetingWho } from "./meeting-call.ts";
+import { classifyMeetingError, elapsedLabel, meetingContext, type Artifact, type InsightCard } from "./meeting.ts";
 import { classifyVoiceError } from "./voice.ts";
 import { keepScroll } from "./scroll.ts";
 import { cmdMatches, parseCommand, applyPick, botLabel, botMatches, fileInsert, pickTrigger, route, type Bot } from "./route.ts";
@@ -29,6 +29,8 @@ const state = {
   meeting: null as MeetingCall | null,
   /** first use: the consent notice is showing in the meeting bar */
   meetingAsk: false,
+  /** the "who am I in this meeting" panel before a meeting starts (only when the vault has profiles) */
+  meetingPick: null as null | { profiles: { id: string; name: string }[]; profile: string; context: string; paths: string },
   /** local transcription: the switch + model of this machine, and the download in progress (pct, or an error) */
   stt: null as SttStatus | null,
   sttDl: null as { pct: number } | { err: string } | null,
@@ -229,6 +231,7 @@ function sttBlock(st: Settings): string {
   else right = `<span class="muted">${esc(t("settings.stt.missing"))}</span> <button class="link" data-act="stt-download">${esc(t("settings.stt.download"))}</button>`;
   const err = dl && "err" in dl ? `<p class="hint">${esc(t("settings.stt.err", { detail: dl.err }))}</p>` : "";
   return `<h2>${esc(t("settings.stt.title"))}</h2>
+    <div class="row"><div class="v"><div>${esc(t("meeting.lang.title"))}</div><p class="hint">${esc(t("meeting.lang.hint"))}</p></div><select name="meeting_language" aria-label="${esc(t("meeting.lang.title"))}">${langOptionsHtml(st.meeting_language || "auto", false, false)}</select></div>
     <div class="row"><div class="v"><div>${esc(t("settings.stt.toggle"))}</div><p class="hint">${esc(t("settings.stt.hint"))}</p></div><button class="toggle end" role="switch" aria-checked="${st.local_stt}" aria-label="${esc(t("settings.stt.toggle"))}" data-toggle="local_stt"></button></div>
     <div class="row"><div class="k">${esc(t("settings.stt.model", { id: s.model.id, mb: String(mb) }))}</div><div class="v">${right}</div></div>${err}`;
 }
@@ -603,9 +606,42 @@ function fmtMeetingErr(detail: string): string {
   return k === "other" ? t("meeting.err.other", { detail }) : t(`meeting.err.${k}` as Key);
 }
 
+/** The input picker (always there while live) and, when the microphone has gone quiet, the warning next to it. */
+function micPickHtml(m: MeetingCall): string {
+  const warn = m.state.micSilent ? `<span class="mic-warn" role="alert">${esc(t("meeting.mic.silent"))}</span>` : "";
+  if (m.mics.length < 2) return warn;
+  const opts = m.mics.map((d) => `<option value="${esc(d.id)}"${d.id === m.micId ? " selected" : ""}>${esc(d.label)}</option>`).join("");
+  return `${warn}<select class="mic-pick${m.state.micSilent ? " warn" : ""}" data-mic title="${esc(t("meeting.mic.pick"))}" aria-label="${esc(t("meeting.mic.pick"))}">${opts}</select>`;
+}
+
+const PROFILE_KEY = "nexus.meeting.profile";
+const MEETING_LANGS = ["pt", "en", "es", "fr", "de", "it"];
+
+/** The meeting language box: "detect" first, then the language found (or the one the user chose). */
+function langOptionsHtml(sel: string, detected: boolean, live: boolean): string {
+  const names = new Intl.DisplayNames([getLang()], { type: "language" });
+  const nameOf = (c: string): string => { try { return names.of(c) ?? c; } catch { return c; } };
+  const codes = MEETING_LANGS.includes(sel) || sel === "auto" ? MEETING_LANGS : [...MEETING_LANGS, sel];
+  const auto = live && sel === "auto" ? t("meeting.lang.detecting") : t("meeting.lang.auto");
+  return [`<option value="auto"${sel === "auto" ? " selected" : ""}>${esc(auto)}</option>`,
+    ...codes.map((c) => `<option value="${c}"${c === sel ? " selected" : ""}>${esc(nameOf(c))}${c === sel && detected ? ` · ${esc(t("meeting.lang.detected"))}` : ""}</option>`)].join("");
+}
+
+/** Profile, background text and vault documents the assistant should know before the meeting starts. */
+function startPanelHtml(p: NonNullable<typeof state.meetingPick>): string {
+  const opts = [`<option value="">${esc(t("meeting.start.none"))}</option>`, ...p.profiles.map((x) => `<option value="${esc(x.id)}"${x.id === p.profile ? " selected" : ""}>${esc(x.name)}</option>`)].join("");
+  return `<div class="start-panel">
+    <label>${esc(t("meeting.start.profile"))}<select name="mp-profile">${opts}</select></label>
+    <label>${esc(t("meeting.start.context"))}<textarea name="mp-context" rows="3" maxlength="60000" placeholder="${esc(t("meeting.start.context.ph"))}">${esc(p.context)}</textarea></label>
+    <label>${esc(t("meeting.start.paths"))}<input name="mp-paths" value="${esc(p.paths)}" placeholder="${esc(t("meeting.start.paths.ph"))}" autocomplete="off"></label>
+    <div class="start-actions"><button type="button" class="btn small primary" data-act="meeting-go">${esc(t("meeting.start.go"))}</button>
+    <button type="button" class="btn small" data-act="meeting-pick-no">${esc(t("meeting.consent.cancel"))}</button></div></div>`;
+}
+
 function meetingBarHtml(): string {
   const m = state.meeting;
   if (!m?.active) {
+    if (state.meetingPick) return startPanelHtml(state.meetingPick);
     if (!state.meetingAsk) return "";
     return `<span class="vlabel">${esc(t("meeting.consent"))}</span>
       <button type="button" class="btn small primary" data-act="meeting-consent-ok">${esc(t("meeting.consent.ok"))}</button>
@@ -617,7 +653,25 @@ function meetingBarHtml(): string {
     : st.phase === "saving" ? t("meeting.saving")
     : `${t(m.muted ? "meeting.mutedMic" : "meeting.live")}${clock} · ${t(st.system ? "meeting.system.on" : "meeting.system.off")} · ${t(st.local ? "meeting.stt.local" : "meeting.stt.server")}`;
   return `<span class="pulse ${st.phase === "live" && !m.muted ? "rec" : st.phase === "live" ? "muted" : "connecting"}"></span><span class="vlabel">${esc(label)}</span>
-    ${st.phase === "live" ? `<button type="button" class="ins-toggle${st.insights.on ? " on" : ""}" data-act="ins-toggle" title="${esc(t(st.insights.on ? "meeting.hint.ins.off" : "meeting.hint.ins.on"))}">${IC.spark} ${esc(t("meeting.ins.title"))}</button>` + iconBtn("ins-open-tpl", t("meeting.hint.template"), IC.doc) + iconBtn("meeting-mark", t("meeting.hint.mark"), IC.flag) : ""}`;
+    ${st.phase === "live" ? micPickHtml(m) : ""}
+    ${st.phase === "live" ? `<select class="lang-pick" data-lang title="${esc(t("meeting.lang.title"))}" aria-label="${esc(t("meeting.lang.title"))}">${langOptionsHtml(st.lang, st.langDetected, true)}</select>` : ""}
+    ${st.phase === "live" ? `<button type="button" class="ins-toggle${st.insights.on ? " on" : ""}" data-act="ins-toggle" title="${esc(t(st.insights.on ? "meeting.hint.ins.off" : "meeting.hint.ins.on"))}">${IC.spark} ${esc(t("meeting.ins.title"))}</button>` + (st.features.includes("memory") ? `<button type="button" class="ins-toggle${st.memory ? " on" : ""}" data-act="ins-memory" aria-pressed="${st.memory}" title="${esc(t("meeting.hint.memory"))}">${esc(t("meeting.memory"))}</button>` : "") + iconBtn("ins-open-tpl", t("meeting.hint.template"), IC.doc) + iconBtn("meeting-mark", t("meeting.hint.mark"), IC.flag) : ""}`;
+}
+
+const sourcesHtml = (s?: string[]): string =>
+  s?.length ? `<p class="ins-src">${esc(t("meeting.ins.sources"))}: ${esc(s.join(", "))}</p>` : "";
+
+/** A text box in the insights UI: Enter sends it (`data-q` also keeps focus across repaints). */
+const askBox = (key: string, value: string, ph: string): string =>
+  `<input type="text" class="ins-q" data-q="${esc(key)}" value="${esc(value)}" placeholder="${esc(ph)}" aria-label="${esc(ph)}" maxlength="500" autocomplete="off">`;
+
+function cardHtml(c: InsightCard, canAsk: boolean): string {
+  const btn = (act: string, title: string, glyph: string) => `<button type="button" class="ins-x" data-act="${act}" data-id="${c.id}" title="${esc(title)}" aria-label="${esc(title)}">${glyph}</button>`;
+  return `<div class="ins-card k-${esc(c.kind)}"><div><b>${esc(c.title)}</b><span>${canAsk ? btn("ins-ask", t("meeting.ins.ask"), "?") : ""}${btn("ins-dismiss", t("meeting.ins.dismiss"), "×")}</span></div><p>${esc(c.body)}</p>
+    ${c.evidence ? `<p class="ins-ev">“${esc(c.evidence)}”</p>` : ""}${sourcesHtml(c.sources)}
+    ${c.answer ? `<p class="ins-answer">${esc(c.answer)}</p>${sourcesHtml(c.answerSources)}` : ""}
+    ${c.pending ? `<p class="ins-wait"><i class="ins-spin"></i> ${esc(t("meeting.ins.ask.pending"))}</p>` : c.asking ? askBox(`card:${c.id}`, c.q ?? "", t("meeting.ins.ask.ph")) : ""}
+    ${c.failed ? `<p class="ins-fail">${esc(t("meeting.ins.ask.fail"))}</p>` : ""}</div>`;
 }
 
 function insightsHtml(): string {
@@ -626,8 +680,9 @@ function insightsHtml(): string {
   const i = m.state.insights;
   if (!i.on) return "";
   const topic = i.topic ? `<div class="ins-topic"><b>${esc(t("meeting.ins.topic"))}:</b> ${esc(i.topic)}${i.locked ? ` <span class="ins-lock">· ${esc(t("meeting.ins.topicLocked"))}</span>` : ""}</div>` : "";
+  const canAsk = m.state.features.includes("ask");
   const cards = i.cards.length
-    ? i.cards.map((c) => `<div class="ins-card k-${esc(c.kind)}"><div><b>${esc(c.title)}</b><button type="button" class="ins-x" data-act="ins-dismiss" data-id="${c.id}" title="${esc(t("meeting.ins.dismiss"))}" aria-label="${esc(t("meeting.ins.dismiss"))}">×</button></div><p>${esc(c.body)}</p></div>`).join("")
+    ? i.cards.map((c) => cardHtml(c, canAsk)).join("")
     : `<p class="ins-wait">${esc(t("meeting.ins.waiting"))}</p>`;
   return `${topic}<div class="ins-cards">${cards}</div>`;
 }
@@ -638,7 +693,14 @@ function insightsHtml(): string {
 function artChipHtml(a: Artifact): string {
   const x = (act: string, title: string, glyph: string) => `<button type="button" class="ins-x art-x" data-act="${act}" data-id="${esc(a.id)}" title="${esc(title)}" aria-label="${esc(title)}">${glyph}</button>`;
   if (a.state === "pending") return `<span class="ins-chip run"><span class="ins-go"><i class="ins-spin"></i>${esc(a.label)}</span>${x("art-cancel", t("meeting.ins.art.cancel"), "×")}</span>`;
-  if (a.state === "ready" && a.path) return `<span class="ins-chip ready"><button type="button" class="ins-go" data-act="ins-open" data-path="${esc(a.path)}" title="${esc(t("meeting.ins.art.open"))}">✓ ${esc(a.label)}</button></span>`;
+  if (a.refining) return `<span class="ins-chip run"><span class="ins-go"><i class="ins-spin"></i>${esc(a.label)}</span>${x("art-cancel", t("meeting.ins.art.cancel"), "×")}</span>`;
+  if (a.state === "ready" && a.path) {
+    const tools = state.meeting?.state.features.includes("refine")
+      ? x("art-edit", t("meeting.ins.art.refine"), "✎") + (a.undo ? x("art-undo", t("meeting.ins.art.undo"), "↶") : "") : "";
+    const failed = a.failed ? `<span class="ins-fail">${esc(t("meeting.ins.art.error"))}</span>` : "";
+    return `<span class="ins-chip ready"><button type="button" class="ins-go" data-act="ins-open" data-path="${esc(a.path)}" title="${esc(t("meeting.ins.art.open"))}">✓ ${esc(a.label)}</button>${tools}</span>${failed}`
+      + (a.editing ? askBox(`art:${a.id}`, a.q ?? "", t("meeting.ins.art.refine.ph")) : "");
+  }
   return `<span class="ins-chip err"><span class="ins-go">${esc(a.label)} — ${esc(t("meeting.ins.art.error"))}</span>${x("art-drop", t("meeting.ins.dismiss"), "×")}</span>`;
 }
 
@@ -656,6 +718,10 @@ function paintInsights(): void {
   const el = document.getElementById("ins-panel");
   if (!el) return;
   const html = insightsHtml();
+  // a repaint while the user types a question must not take the box away from under them
+  const typing = document.activeElement as HTMLInputElement | null;
+  const key = typing?.dataset?.q;
+  const caret = key ? typing!.selectionStart : null;
   el.hidden = !html;
   if (el.innerHTML !== html) el.innerHTML = html;
   const ac = document.getElementById("ins-actions");
@@ -664,6 +730,10 @@ function paintInsights(): void {
     ac.hidden = !h;
     if (ac.innerHTML !== h) ac.innerHTML = h;
   }
+  if (key) {
+    const box = [...document.querySelectorAll<HTMLInputElement>("input[data-q]")].find((b) => b.dataset.q === key);
+    if (box && box !== document.activeElement) { box.focus(); box.setSelectionRange(caret, caret); }
+  }
 }
 
 function paintMeeting(): void {
@@ -671,7 +741,10 @@ function paintMeeting(): void {
   const icons = document.getElementById("chat-icons");
   if (icons) icons.innerHTML = chatIconsHtml();
   const bar = document.getElementById("meeting-bar");
-  if (bar) { bar.innerHTML = meetingBarHtml(); bar.hidden = !meetingOn() && !state.meetingAsk; }
+  // never rewrite the panel under the user's hands: typed text and focus would be lost
+  const typing = !!bar && bar.contains(document.activeElement) && !!(document.activeElement as HTMLElement | null)?.closest?.(".start-panel");
+  if (bar && !typing) { bar.innerHTML = meetingBarHtml(); }
+  if (bar) bar.hidden = !meetingOn() && !state.meetingAsk && !state.meetingPick;
   const ta = app.querySelector<HTMLTextAreaElement>('textarea[name="chatq"]');
   if (ta) ta.placeholder = t(meetingLive() ? "meeting.placeholder" : "chat.placeholder");
   pushDock();
@@ -698,19 +771,33 @@ async function toggleMeeting(): Promise<void> {
   const m = ensureMeeting();
   if (m.active) { await m.stop(); return; }
   if (!hasConsent()) { state.meetingAsk = true; paintMeeting(); return; }
-  await startMeeting();
+  await beginMeeting();
 }
 
-async function startMeeting(): Promise<void> {
+/** With profiles in the vault the user says who they are first; without any, the meeting starts at once as before. */
+async function beginMeeting(): Promise<void> {
   state.meetingAsk = false;
+  let profiles: { id: string; name: string }[] = [];
+  try { profiles = (await call<{ profiles: { id: string; name: string }[] }>("meeting_profiles")).profiles ?? []; } catch { /* old server or offline: no panel */ }
+  if (!profiles.length) { await startMeeting(); return; }
+  let last = ""; try { last = localStorage.getItem(PROFILE_KEY) ?? ""; } catch { /* private mode */ }
+  state.meetingPick = { profiles, profile: profiles.some((x) => x.id === last) ? last : "", context: "", paths: "" };
+  paintMeeting();
+}
+
+async function startMeeting(who: MeetingWho = {}): Promise<void> {
+  state.meetingAsk = false;
+  state.meetingPick = null;
   // both capture the microphone: a meeting replaces a running voice call
   if (state.voice?.active) await state.voice.stop();
-  await ensureMeeting().start();
+  await ensureMeeting().start("", who);
 }
 
 // the elapsed time in the bar
 window.setInterval(() => {
   if (!meetingLive()) return;
+  // repainting would close an open dropdown
+  if (document.activeElement instanceof HTMLSelectElement && (document.activeElement.hasAttribute("data-mic") || document.activeElement.hasAttribute("data-lang"))) return;
   const bar = document.getElementById("meeting-bar");
   if (bar) bar.innerHTML = meetingBarHtml();
 }, 1000);
@@ -776,7 +863,7 @@ function chatView(): string {
         <div class="cicons" id="chat-icons">${chatIconsHtml()}</div></div>
       <div class="route" id="chat-route">${esc(routeLine())}</div>
       <div class="voicebar" id="voice-bar" role="status" aria-live="polite"${voiceOn() ? "" : " hidden"}>${voiceBarHtml()}</div>
-      <div class="voicebar meetingbar" id="meeting-bar" role="status" aria-live="polite"${meetingOn() || state.meetingAsk ? "" : " hidden"}>${meetingBarHtml()}</div></form><div class="ins-panel" id="ins-panel"${meetingLive() && state.meeting?.state.insights.on ? "" : " hidden"}>${insightsHtml()}</div></main>`;
+      <div class="voicebar meetingbar" id="meeting-bar" role="status" aria-live="polite"${meetingOn() || state.meetingAsk || state.meetingPick ? "" : " hidden"}>${meetingBarHtml()}</div></form><div class="ins-panel" id="ins-panel"${meetingLive() && state.meeting?.state.insights.on ? "" : " hidden"}>${insightsHtml()}</div></main>`;
 }
 
 /** Streaming update without re-rendering the page (keeps focus, caret and scroll). */
@@ -910,7 +997,15 @@ async function act(name: string, el: HTMLElement): Promise<void> {
       patchChat(); return;
     }
     case "meeting-toggle": await toggleMeeting(); return;
-    case "meeting-consent-ok": try { localStorage.setItem(CONSENT_KEY, "1"); } catch { /* private mode: asks again next time */ } await startMeeting(); return;
+    case "meeting-consent-ok": try { localStorage.setItem(CONSENT_KEY, "1"); } catch { /* private mode: asks again next time */ } await beginMeeting(); return;
+    case "meeting-pick-no": state.meetingPick = null; paintMeeting(); return;
+    case "meeting-go": {
+      const p = state.meetingPick;
+      if (!p) return;
+      try { localStorage.setItem(PROFILE_KEY, p.profile); } catch { /* private mode */ }
+      await startMeeting({ profile: p.profile, context: p.context, paths: p.paths.split(/[,\n]/).map((x) => x.trim()).filter(Boolean) });
+      return;
+    }
     case "meeting-consent-no": state.meetingAsk = false; paintMeeting(); return;
     case "ins-toggle": { const m = state.meeting; if (m?.live) { m.setInsights(!m.state.insights.on); m.state.insights.on = !m.state.insights.on; paintMeeting(); } return; }
     case "ins-dismiss": { const i = state.meeting?.state.insights; if (i) { const c = i.cards.find((x) => x.id === Number(el.dataset.id)); if (c) state.meeting?.dismiss(c.title); i.cards = i.cards.filter((x) => x.id !== Number(el.dataset.id)); paintInsights(); } return; }
@@ -920,7 +1015,11 @@ async function act(name: string, el: HTMLElement): Promise<void> {
       m.state.insights.arts.unshift({ id, label: a.label, state: "pending" });
       m.state.insights.actions = m.state.insights.actions.filter((y) => y !== a); paintInsights();
     } return; }
-    case "art-cancel": { const m = state.meeting; if (m) { m.cancel(el.dataset.id ?? ""); m.state.insights.arts = m.state.insights.arts.filter((x) => x.id !== el.dataset.id); paintInsights(); } return; }
+    case "art-cancel": { const m = state.meeting; if (m) { m.cancel(el.dataset.id ?? ""); m.state.insights.arts = m.state.insights.arts.filter((x) => x.id !== el.dataset.id || x.refining); paintInsights(); } return; }
+    case "art-edit": { const a = state.meeting?.state.insights.arts.find((x) => x.id === el.dataset.id); if (a) { a.editing = !a.editing; a.failed = false; paintInsights(); focusBox(`art:${a.id}`); } return; }
+    case "art-undo": state.meeting?.undoRefine(el.dataset.id ?? ""); return;
+    case "ins-ask": { const c = state.meeting?.state.insights.cards.find((x) => x.id === Number(el.dataset.id)); if (c) { c.asking = !c.asking; c.failed = false; paintInsights(); focusBox(`card:${c.id}`); } return; }
+    case "ins-memory": { const m = state.meeting; if (m?.live) { m.setMemory(!m.state.memory); paintMeeting(); } return; }
     case "art-drop": { const m = state.meeting; if (m) { m.state.insights.arts = m.state.insights.arts.filter((x) => x.id !== el.dataset.id); paintInsights(); } return; }
     case "ins-act-x": { const m = state.meeting; const i = m?.state.insights; const x = i?.actions[Number(el.dataset.n)]; if (m && i && x) { m.dismiss(x.label); i.actions = i.actions.filter((y) => y !== x); paintInsights(); } return; }
     case "ins-open": await call("artifact_open", { path: el.dataset.path }).catch(() => { state.chat.msgs.push({ role: "e", text: t("meeting.ins.art.openFail") }); patchChat(); }); return;
@@ -1062,10 +1161,36 @@ app.addEventListener("click", (ev) => {
   }
 });
 
+const focusBox = (key: string): void => {
+  [...document.querySelectorAll<HTMLInputElement>("input[data-q]")].find((b) => b.dataset.q === key)?.focus();
+};
+
+/** What a `data-q` box belongs to: a card ("card:3") or a draft ("art:a1b2"). */
+function boxTarget(key: string): { card?: InsightCard; art?: Artifact } {
+  const [kind, id] = key.split(":");
+  const i = state.meeting?.state.insights;
+  return kind === "card" ? { card: i?.cards.find((c) => c.id === Number(id)) } : { art: i?.arts.find((a) => a.id === id) };
+}
+
+function sendBox(key: string): void {
+  const m = state.meeting;
+  const { card, art } = boxTarget(key);
+  const text = (card?.q ?? art?.q ?? "").trim();
+  if (!m?.live || !text) return;
+  if (card && !card.pending) { card.pending = true; card.failed = false; card.answer = ""; m.ask(String(card.id), card.title, text); }
+  if (art && !art.refining) { art.refining = true; art.editing = false; m.refine(art.id, text); }
+  paintInsights();
+}
+
 app.addEventListener("input", (ev) => {
   const i = ev.target as HTMLInputElement;
+  if (i.dataset?.q) { const { card, art } = boxTarget(i.dataset.q); const x = card ?? art; if (x) x.q = i.value; return; }
   if (i.name === "server") state.form.server = i.value;
   if (i.name === "code") state.form.code = i.value;
+  if (state.meetingPick) {
+    if (i.name === "mp-context") state.meetingPick.context = i.value;
+    if (i.name === "mp-paths") state.meetingPick.paths = i.value;
+  }
   if (i.name === "chatq") {
     state.chat.draft = i.value;
     const r = document.getElementById("chat-route");
@@ -1075,6 +1200,8 @@ app.addEventListener("input", (ev) => {
 });
 app.addEventListener("keydown", (ev) => {
   const el = ev.target as HTMLElement;
+  // these boxes sit inside the chat form: Enter must not send the chat message
+  if (el.dataset?.q) { if (ev.key === "Enter" && !ev.isComposing) { ev.preventDefault(); sendBox(el.dataset.q); } return; }
   if (el.getAttribute?.("name") !== "chatq") return;
   const pk = state.chat.pick;
   if (pk && pk.items.length && !ev.isComposing) {
@@ -1090,6 +1217,10 @@ addEventListener("keydown", (ev) => { if (ev.key === "Escape" && !state.expanded
 addEventListener("focus", loadBots);
 app.addEventListener("change", (ev) => {
   const i = ev.target as HTMLInputElement;
+  if (i.dataset && "lang" in i.dataset) { void state.meeting?.setLanguage(i.value); return; }
+  if (i.name === "meeting_language") { void call<string>("meeting_language", { lang: i.value }).then((c) => { if (state.settings) state.settings.meeting_language = c; }).catch(() => {}); return; }
+  if (i.dataset && "mic" in i.dataset) { void state.meeting?.switchMic(i.value); return; }
+  if (i.name === "mp-profile" && state.meetingPick) { state.meetingPick.profile = i.value; return; }
   const tk = i.dataset?.todo;
   if (tk) {
     const td = state.chat.msgs[Number(i.dataset.i)]?.todo;
@@ -1129,7 +1260,8 @@ on<string>("panel-view", (v) => { state.view = v as View; render(); });
 on<string>("panel-mode", (m) => { state.expanded = m === "window"; render(); });
 // The pill (src/../public/dock.html) asks for mute/stop here: this page owns the call and the conversation.
 on<string>("dock-action", (a) => {
-  if (a === "mute") { if (meetingOn()) state.meeting?.toggleMute(); else state.voice?.toggleMute(); }
+  if (a === "meeting") { if (!meetingOn() && !state.meetingAsk && !state.meetingPick) void toggleMeeting(); }
+  else if (a === "mute") { if (meetingOn()) state.meeting?.toggleMute(); else state.voice?.toggleMute(); }
   else if (a === "stop") void (meetingOn() ? state.meeting?.stop() : voiceOn() ? state.voice?.stop() : state.chat.busy ? stopChat() : undefined);
 });
 on<null>("notices", () => void call<Notice[]>("notice_list").then((l) => { state.notices = l; if (state.view === "notices") render(); }));

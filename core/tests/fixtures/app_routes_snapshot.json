@@ -2071,8 +2071,58 @@
    "APIRoute"
   ],
   [
+   "GET",
+   "/meetings/profiles",
+   "APIRoute"
+  ],
+  [
    "POST",
    "/meetings/actions",
+   "APIRoute"
+  ],
+  [
+   "GET",
+   "/meetings",
+   "APIRoute"
+  ],
+  [
+   "POST",
+   "/meetings/import",
+   "APIRoute"
+  ],
+  [
+   "GET",
+   "/meetings/{meeting_id}",
+   "APIRoute"
+  ],
+  [
+   "PATCH",
+   "/meetings/{meeting_id}",
+   "APIRoute"
+  ],
+  [
+   "DELETE",
+   "/meetings/{meeting_id}",
+   "APIRoute"
+  ],
+  [
+   "GET",
+   "/meetings/{meeting_id}/export",
+   "APIRoute"
+  ],
+  [
+   "POST",
+   "/meetings/{meeting_id}/report",
+   "APIRoute"
+  ],
+  [
+   "POST",
+   "/meetings/{meeting_id}/report/undo",
+   "APIRoute"
+  ],
+  [
+   "POST",
+   "/meetings/{meeting_id}/actions/extract",
    "APIRoute"
   ],
   [

@@ -12,6 +12,8 @@ struct RootView: View {
     @State private var selectedTab: Tab = .bots
     @State private var openSessionId: String?
     @State private var vaultNote: VaultNoteRef?
+    @State private var meeting = MeetingSession()
+    @Environment(\.scenePhase) private var scenePhase
 
     enum Tab: Hashable {
         case bots, browser, apps, dashboards, vault, brain
@@ -24,6 +26,9 @@ struct RootView: View {
     var body: some View {
         Group {
             if servers.client != nil {
+                @Bindable var meeting = meeting
+                VStack(spacing: 0) {
+                MeetingBanner()
                 TabView(selection: $selectedTab) {
                     BotsView(openSessionId: $openSessionId)
                         .tabItem { Label("Conversas", systemImage: "bubble.left.and.text.bubble.right") }
@@ -60,11 +65,22 @@ struct RootView: View {
                     }
                     .id(note.path)
                 }
+                }
+                .sheet(isPresented: $meeting.presented) { MeetingsView() }
             } else {
                 LoginView()
             }
         }
+        .environment(meeting)
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active { meeting.resumeIfNeeded() }
+        }
+        .onChange(of: servers.client == nil) { _, signedOut in
+            if signedOut { meeting.presented = false; meeting.reset() }
+        }
         .onChange(of: servers.activeID) { _, _ in
+            meeting.presented = false
+            meeting.reset()
             selectedTab = .bots
             openSessionId = nil
             vaultNote = nil
@@ -102,6 +118,7 @@ struct RootView: View {
             if servers.client != nil {
                 await servers.refreshStatus()
                 await servers.refreshLanguage()
+                await servers.refreshPermissions()
             }
         }
     }

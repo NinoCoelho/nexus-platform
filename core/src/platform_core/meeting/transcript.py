@@ -17,12 +17,19 @@ import re
 import threading
 
 from .. import vault
+from .clean import clean_text
 
 CHANNEL_LABEL = {"me": "Você", "others": "Outros"}
 
 
 def new_meeting_id(now: _dt.datetime | None = None) -> str:
-    return (now or _dt.datetime.now()).strftime("%Y-%m-%d-%H%M")
+    """``YYYY-MM-DD-HHMM``, with a suffix when a meeting of that minute already exists (never write over one)."""
+    base = (now or _dt.datetime.now()).strftime("%Y-%m-%d-%H%M")
+    candidate, n = base, 1
+    while vault.resolve_path(f"meetings/{candidate}").exists():
+        n += 1
+        candidate = f"{base}-{n}"
+    return candidate
 
 
 def _clock(seconds: float) -> str:
@@ -100,7 +107,11 @@ class TranscriptFile:
         """Hands the finished file to the vault (index, graph, history) in one write."""
         try:
             content = self._ordered(self._path.read_text(encoding="utf-8"))
-            vault.write_file(self.rel, content)
+            cleaned, removed = clean_text(content)
+            if removed:  # what was taken out stays recoverable next to the transcript
+                self._path.with_name("transcript.raw.md").write_text(content, encoding="utf-8")
+                self._lines -= removed
+            vault.write_file(self.rel, cleaned)
         except Exception:  # noqa: BLE001 — the file is already on disk; indexing is best effort
             import logging
 

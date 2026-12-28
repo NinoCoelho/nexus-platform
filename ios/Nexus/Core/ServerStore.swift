@@ -321,6 +321,17 @@ final class ServerStore: SessionAuthority {
 
     // MARK: Status / push
 
+    /// The account whose group has `can_voice` (another account = unknown until asked).
+    private(set) var voiceAllowedID: UUID?
+    var canVoice: Bool { activeID != nil && voiceAllowedID == activeID }
+
+    /// Reads the group permissions from `GET /config`. A network failure keeps the last answer.
+    @MainActor
+    func refreshPermissions() async {
+        guard let client, let id = activeID, let config = try? await client.hostConfig(), id == activeID else { return }
+        voiceAllowedID = config.allows("can_voice") ? id : nil
+    }
+
     @discardableResult
     func refreshStatus() async -> StatusInfo? {
         guard let client, let id = activeID else { return nil }

@@ -144,3 +144,84 @@ test("two drafts finishing out of order each fill their own button; a cancelled 
   ev(s, { type: "artifact_cancelled", id: "a3", label: "Riscos" });
   assert.equal(s.insights.arts.some((a) => a.id === "a3"), false);
 });
+
+import { SilenceWatch, SILENT_SECS, chooseMic, isVirtualMic, pcmPeak } from "./src/meeting.ts";
+
+test("silence watch warns once after a quiet stretch and recovers; a short gap never warns", () => {
+  const w = new SilenceWatch();
+  for (let i = 0; i < SILENT_SECS - 1; i++) assert.equal(w.tick(0), null);
+  assert.equal(w.tick(3), true);
+  assert.equal(w.tick(0), null, "no repeated warning");
+  assert.equal(w.tick(500), false);
+  assert.equal(w.tick(500), null);
+  for (let i = 0; i < SILENT_SECS - 1; i++) w.tick(0);
+  assert.equal(w.tick(900), null);
+});
+
+test("pcmPeak reads the loudest PCM16 sample", () => {
+  assert.equal(pcmPeak(new Int16Array([0, -1200, 300]).buffer), 1200);
+  assert.equal(pcmPeak(new ArrayBuffer(0)), 0);
+});
+
+test("the microphone choice avoids virtual devices and respects the saved one", () => {
+  const mics = [{ id: "default", label: "BlackHole 2ch" }, { id: "a", label: "BlackHole 2ch" }, { id: "b", label: "MacBook Pro Microphone" }];
+  assert.ok(isVirtualMic("Zoom Audio Device") && !isVirtualMic("MacBook Pro Microphone"));
+  assert.equal(chooseMic(mics, null, "a"), "b", "default is virtual → a real one");
+  assert.equal(chooseMic(mics, "a", "a"), "a", "saved wins while plugged in");
+  assert.equal(chooseMic(mics, "gone", "a"), "b", "saved but unplugged");
+  assert.equal(chooseMic([{ id: "default", label: "Studio Mic" }, { id: "b", label: "X" }], null, "default"), undefined, "good default is left alone");
+  assert.equal(chooseMic([{ id: "default", label: "BlackHole" }], null, "default"), undefined, "nothing better exists");
+});
+
+test("the detected language reaches the state; starting a meeting resets it", () => {
+  const s = newMeeting();
+  assert.deepEqual([s.lang, s.langDetected], ["auto", false]);
+  ev(s, { type: "language", lang: "pt", detected: true });
+  assert.deepEqual([s.lang, s.langDetected], ["pt", true]);
+  ev(s, { type: "language", lang: "" });
+  assert.equal(s.lang, "pt", "an empty code is ignored");
+  assert.deepEqual([newMeeting().lang, newMeeting().langDetected], ["auto", false]);
+});
+
+test("cards keep their quote and sources; an older server sends neither and offers no extras", () => {
+  const s = newMeeting();
+  ev(s, { type: "ready", folder: "meetings/m" });
+  assert.deepEqual(s.features, []);
+  ev(s, { type: "insights", items: [{ kind: "term", title: "A", body: "b" }] });
+  assert.equal(s.insights.cards[0].evidence, undefined);
+  ev(s, { type: "ready", folder: "meetings/m", features: ["ask", "memory", "refine"] });
+  ev(s, { type: "insights", items: [{ kind: "term", title: "B", body: "b", evidence: "said it", sources: ["kb/a.md"] }] });
+  assert.deepEqual([s.insights.cards[0].evidence, s.insights.cards[0].sources], ["said it", ["kb/a.md"]]);
+  ev(s, { type: "memory_state", enabled: true });
+  assert.equal(s.memory, true);
+  ev(s, { type: "something_new" }); // unknown events are ignored
+});
+
+test("an answer lands on its card; a failure keeps the question to try again", () => {
+  const s = newMeeting();
+  ev(s, { type: "insights", items: [{ kind: "term", title: "A", body: "b" }] });
+  const c = s.insights.cards[0];
+  Object.assign(c, { asking: true, pending: true, q: "why?" });
+  ev(s, { type: "ask_error", id: String(c.id) });
+  assert.deepEqual([c.pending, c.failed, c.q], [false, true, "why?"]);
+  ev(s, { type: "answer", id: String(c.id), text: "because", sources: ["kb/a.md"] });
+  assert.deepEqual([c.answer, c.failed, c.asking, c.answerSources], ["because", false, false, ["kb/a.md"]]);
+  ev(s, { type: "answer", id: "999", text: "nobody" });
+});
+
+test("refining a draft keeps it openable and offers one undo", () => {
+  const s = newMeeting();
+  ev(s, { type: "artifact_pending", id: "a1", label: "Flow" });
+  ev(s, { type: "artifact", id: "a1", path: "meetings/m/artifacts/flow-1.md" });
+  const a = s.insights.arts[0];
+  ev(s, { type: "refine_pending", id: "a1" });
+  assert.equal(a.refining, true);
+  ev(s, { type: "refined", id: "a1", path: a.path, undo: true });
+  assert.deepEqual([a.refining, a.undo, a.state], [false, true, "ready"]);
+  ev(s, { type: "refine_error", id: "a1" });
+  assert.deepEqual([a.failed, a.state], [true, "ready"]);
+  ev(s, { type: "refine_error", id: "a1", cancelled: true });
+  assert.equal(a.failed, false);
+  ev(s, { type: "refined", id: "a1", path: a.path, undo: false });
+  assert.equal(a.undo, false);
+});

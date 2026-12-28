@@ -83,7 +83,7 @@ def _engine(replies):
 
 
 async def test_pause_needs_words_silence_and_the_switch_on():
-    eng, clock, events, calls = _engine([json.dumps({"insights": [{"kind": "term", "title": "Kanban", "body": "quadro"}]})])
+    eng, clock, events, calls = _engine([json.dumps({"insights": [{"kind": "term", "title": "Kanban", "body": "quadro", "evidence": "palavra palavra"}]})])
     eng.feed("Outros: " + "palavra " * 40)
     clock.t += 30
     assert not eng.due_pause()  # off by default
@@ -209,7 +209,7 @@ async def test_a_tiny_meeting_gets_no_report_and_a_long_one_is_condensed(vault_r
 # ---- the insight conversation (one session per meeting, lean history) ---------------------------------------------
 
 def _reply(title="T", label="L"):
-    return json.dumps({"insights": [{"kind": "term", "title": title, "body": "corpo " * 30}], "actions": [{"label": label, "prompt": "p"}]})
+    return json.dumps({"insights": [{"kind": "term", "title": title, "body": "corpo " * 30, "evidence": "x x"}], "actions": [{"label": label, "prompt": "p"}]})
 
 
 async def test_each_round_sends_only_the_new_lines_on_top_of_the_history():

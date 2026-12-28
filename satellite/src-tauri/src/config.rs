@@ -65,6 +65,8 @@ pub struct Settings {
     pub local_stt: bool,
     /// Which on-screen notices this computer shows.
     pub notices: Notices,
+    /// Meeting language: `auto` (detect from the first utterances, then keep it) or a Whisper code (`pt`, `en`…).
+    pub meeting_language: String,
 }
 
 /// One switch per kind of dialog. A Mac shows everything; on other systems only the confirmation of
@@ -138,8 +140,10 @@ impl Default for Settings {
             delegate_agents: agents,
             max_concurrent_calls: 8,
             onboarded: false,
-            local_stt: false,
+            // the standalone app has its server on this computer: transcribing here is the better default
+            local_stt: crate::flavor::STANDALONE,
             notices: Notices::default(),
+            meeting_language: "auto".into(),
         }
     }
 }

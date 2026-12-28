@@ -14,6 +14,15 @@ use std::time::{Duration, Instant};
 
 pub const RATE: u32 = 16000;
 pub const MAX_BACKLOG: usize = 24;
+/// Pause that ends a sentence, longest utterance, and where a pause already counts as a cut (see `vad.rs`).
+const HANGOVER_MS: u32 = 450;
+const MAX_UTTERANCE_MS: u32 = 10_000;
+const SOFT_AFTER_MS: u32 = 4_000;
+const SOFT_GAP_MS: u32 = 200;
+
+fn new_vad() -> EnergyVad {
+    EnergyVad::new(RATE, HANGOVER_MS, MAX_UTTERANCE_MS).with_soft_cut(SOFT_AFTER_MS, SOFT_GAP_MS)
+}
 pub const CH_MIC: u8 = 0;
 pub const CH_SYSTEM: u8 = 1;
 
@@ -61,7 +70,16 @@ impl Pipeline {
                     }
                 };
                 let Some((ch, pcm, at)) = item else { return };
-                match transcribe(&pcm) {
+                let started = Instant::now();
+                let result = transcribe(&pcm);
+                // where a "late" transcript comes from: how long the speech was, how long Whisper took, what waited behind it
+                crate::info!(
+                    "local stt: {:.1}s of audio in {} ms, {} waiting",
+                    pcm.len() as f64 / (2.0 * f64::from(RATE)),
+                    started.elapsed().as_millis(),
+                    lock(&q2.0).items.len()
+                );
+                match result {
                     Ok(text) if !text.trim().is_empty() => emit(ch, at, text),
                     Ok(_) => {}
                     // one bad utterance must not end the meeting
@@ -70,7 +88,7 @@ impl Pipeline {
             })
             .expect("spawn local-stt");
         Arc::new(Pipeline {
-            vad: [Mutex::new(EnergyVad::new(RATE, 700, 25000)), Mutex::new(EnergyVad::new(RATE, 700, 25000))],
+            vad: [Mutex::new(new_vad()), Mutex::new(new_vad())],
             q,
             t0: Instant::now(),
             worker: Mutex::new(Some(worker)),

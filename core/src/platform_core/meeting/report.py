@@ -7,7 +7,8 @@
 
 What the report looks like is a meta prompt the USER owns: ``meetings/report-template.md`` in the vault (created with a
 sensible default the first time a meeting starts; edit it in the satellite note window, the Vault or by asking the chat).
-The template is plain markdown instructions plus the structure wanted; ``{{title}}``, ``{{topic}}``, ``{{date}}``,
+The report is written by the ladder in :mod:`.ladder` (one call, part by part, section by section) and, when no
+model can, without AI. The template is plain markdown instructions plus the structure wanted; ``{{title}}``, ``{{topic}}``, ``{{date}}``,
 ``{{duration}}`` are filled in. The model only sees the transcript, the typed notes and the list of drafts.
 """
 
@@ -19,14 +20,16 @@ import re
 from typing import Awaitable, Callable
 
 from .. import vault
+from . import ladder
+from .coverage import extractive
+from .profile import MeetingContext, system_block
 
 log = logging.getLogger(__name__)
 Complete = Callable[[str, str, bool], Awaitable[str]]
 
 TEMPLATE_PATH = "meetings/report-template.md"
 MIN_LINES = 3  # fewer spoken lines than this and there is nothing worth a report
-_CHUNK = 30000
-_MAX_DIRECT = 60000
+BUDGET_S = 900  # all the model calls of one report; the routes wait a little longer than this
 
 DEFAULT_TEMPLATE = """---
 type: meeting-report-template
@@ -74,12 +77,6 @@ _SYSTEM = (
     "are the other participants (names are rarely known). Output only the report in markdown, no preamble.\n\n"
     "TEMPLATE:\n{template}"
 )
-_CONDENSE = (
-    "Condense this part of a meeting transcript for a later report. Keep every decision, action item (who/what/when), "
-    "problem, risk, open question, number, name and technical term; drop small talk. Same language as the text. "
-    "Plain bullet list."
-)
-
 
 def ensure_template() -> None:
     """Creates the default template the first time; never touches one the user already has."""
@@ -90,7 +87,15 @@ def ensure_template() -> None:
         log.warning("[meeting] cannot create the report template", exc_info=True)
 
 
-def load_template() -> str:
+def load_template(path: str = "") -> str:
+    """The report template: the profile's when it exists, else the user's global one, else the built-in default."""
+    if path:
+        try:
+            own = re.sub(r"^---\n.*?\n---\n?", "", vault.resolve_path(path).read_text(encoding="utf-8"), count=1, flags=re.S).strip()
+            if own:
+                return own
+        except Exception:  # noqa: BLE001
+            log.info("[meeting] profile template %r unreadable; using the global one", path)
     try:
         raw = vault.resolve_path(TEMPLATE_PATH).read_text(encoding="utf-8")
     except Exception:  # noqa: BLE001
@@ -114,14 +119,9 @@ def duration_label(seconds: float) -> str:
     return f"{m // 60}h{m % 60:02d}" if m >= 60 else f"{m} min"
 
 
-async def condense(complete: Complete, text: str) -> str:
-    """A very long meeting is summarized in chunks first so the final call fits any model window."""
-    if len(text) <= _MAX_DIRECT:
-        return text
-    parts = []
-    for i in range(0, len(text), _CHUNK):
-        parts.append(await complete(_CONDENSE, text[i : i + _CHUNK], True))
-    return "\n".join(parts)
+async def condense(complete: Complete, text: str, limit: int = 60000) -> str:
+    """``text`` summarized part by part until it fits ``limit`` characters."""
+    return await ladder.condense(ladder.Run(complete, ladder.model_window(), BUDGET_S), text, limit)
 
 
 async def generate(
@@ -136,34 +136,90 @@ async def generate(
     elapsed: float,
     artifacts: list[tuple[str, str]],
     now: "_dt.datetime | None" = None,
+    context: "MeetingContext | None" = None,
+    instructions: str = "",
+    fallback: bool = True,
 ) -> str | None:
-    """Writes ``<folder>/note.md`` and returns its vault path (None when the meeting was too short to report on)."""
+    """Writes ``<folder>/note.md`` and returns its vault path.
+
+    None when the meeting was too short to report on, or when no model could write it and ``fallback`` is off (with it
+    on, a report assembled without AI is written and marked ``report: fallback``)."""
     if lines < MIN_LINES:
         return None
     now = now or _dt.datetime.now()
     template = fill(
-        load_template(),
+        load_template(context.report_template if context else ""),
         title=title or "Reunião",
         topic=topic or "",
         date=now.strftime("%Y-%m-%d"),
         duration=duration_label(elapsed),
     )
-    body = await condense(complete, transcript)
     listing = "\n".join(f"- {label}: {path}" for label, path in artifacts) or "(none)"
-    user = (
+    header = (
         f"Meeting: {title or meeting_id}\nTopic detected: {topic or 'unknown'}\nDuration: {duration_label(elapsed)}\n"
-        f"Drafts written during the meeting:\n{listing}\n\nTRANSCRIPT AND NOTES:\n{body}"
+        f"Drafts written during the meeting:\n{listing}"
     )
-    report = (await complete(_SYSTEM.replace("{template}", template), user, False)).strip()
-    if not report:
-        return None
+    extra = system_block(context)
+    if instructions.strip():
+        extra += f"\n\nThe user asked for this version of the report:\n{instructions.strip()[:2000]}"
+    prep = ladder.Prep(header, template, _SYSTEM.replace("{template}", template) + extra, extra)
+    run = ladder.Run(complete, ladder.model_window(), BUDGET_S)
+    report = await ladder.climb(run, prep, transcript)
+    without_ai = report is None
+    if without_ai:
+        if not fallback:
+            return None
+        report = extractive(transcript)
     links = ["- [Transcrição](transcript.md)"] + [f"- [{label}](artifacts/{path.rsplit('/', 1)[-1]})" for label, path in artifacts]
     head = (
         "---\ntype: meeting-note\n"
         f"meeting: {meeting_id}\ntitle: {_one(title or 'Reunião')}\n"
         f"topic: {_one(topic)}\ndate: {now.strftime('%Y-%m-%d')}\nduration: {duration_label(elapsed)}\n"
-        f"template: {TEMPLATE_PATH}\n---\n\n"
+        f"template: {context.report_template if context and context.report_template else TEMPLATE_PATH}\n"
+        + (f"profile: {_one(context.name)}\n" if context and context.name else "")
+        + ("report: fallback\n" if without_ai else "")
+        + "---\n\n"
     )
     rel = f"{folder}/note.md"
     vault.write_file(rel, head + report + "\n\n## Arquivos da reunião\n" + "\n".join(links) + "\n")
     return rel
+
+
+async def regenerate(complete: Complete, meeting_id: str, instructions: str = "") -> None:
+    """Writes the report of a filed meeting again, keeping the current one so it can be brought back."""
+    from . import store
+    from .profile import MeetingContext
+
+    m = store.read_meeting(meeting_id)
+    old = vault.resolve_path(f"{m['folder']}/note.md")
+    previous = old.read_text(encoding="utf-8") if old.is_file() else ""
+    template = store.front(previous).get("template", "")
+    lines = store.spoken_lines(m["transcript"])
+    if lines < MIN_LINES:
+        raise store.MeetingError("the meeting is too short for a report")
+    try:
+        started = _dt.datetime.fromisoformat(m["started"])
+    except ValueError:
+        started = None
+    written = await generate(
+        complete,
+        meeting_id=meeting_id,
+        folder=m["folder"],
+        title=m["title"],
+        topic=m["topic"],
+        transcript=m["transcript"],
+        lines=lines,
+        elapsed=m["duration_s"],
+        artifacts=[(a["label"], a["path"]) for a in m["artifacts"]],
+        now=started,
+        context=MeetingContext(name=m["profile"], report_template="" if template == TEMPLATE_PATH else template),
+        instructions=instructions,
+        fallback=not previous,  # never trade an existing report for the one without AI
+    )
+    if not written:
+        raise RuntimeError("the model could not write the report")
+    if previous:
+        vault.write_file_bytes(f"{m['folder']}/{store.NOTE_BACKUP}", previous.encode("utf-8"))
+    if m["tags"]:
+        store.update_meeting(meeting_id, tags=m["tags"])
+

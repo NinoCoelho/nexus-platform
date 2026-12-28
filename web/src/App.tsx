@@ -9,6 +9,7 @@ import {
   History,
   CalendarDays,
   Database,
+  AudioLines,
   Columns3,
   Workflow,
   LayoutDashboard,
@@ -51,6 +52,7 @@ import type { News } from "./components/collab/model";
 // Apps (panel, charts, tables) is heavy: only downloaded when the user opens the screen.
 const Apps = lazy(() => import("./screens/Apps"));
 const Dashboards = lazy(() => import("./screens/Dashboards"));
+const Meetings = lazy(() => import("./screens/Meetings"));
 const Handover = lazy(() => import("./screens/Handover"));
 const Collab = lazy(() => import("./screens/Collab"));
 import Admin from "./screens/Admin";
@@ -83,6 +85,7 @@ type View =
   | "kb"
   | "calendar"
   | "kanban"
+  | "meetings"
   | "workflows"
   | "dashboards"
   | "apps"
@@ -99,6 +102,7 @@ const NAV: { id: View; icon: React.ReactNode }[] = [
   { id: "kb", icon: <Library size={16} /> },
   { id: "calendar", icon: <CalendarDays size={16} /> },
   { id: "kanban", icon: <Columns3 size={16} /> },
+  { id: "meetings", icon: <AudioLines size={16} /> },
   { id: "workflows", icon: <Workflow size={16} /> },
   { id: "dashboards", icon: <LayoutDashboard size={16} /> },
   { id: "apps", icon: <Database size={16} /> },
@@ -115,6 +119,7 @@ const NAV_KEYS = {
   kb: "shell.nav.kb",
   calendar: "shell.nav.calendar",
   kanban: "shell.nav.kanban",
+  meetings: "shell.nav.meetings",
   workflows: "shell.nav.workflows",
   dashboards: "shell.nav.dashboards",
   apps: "shell.nav.apps",
@@ -139,6 +144,7 @@ function Shell() {
   const [view, setView] = useState<View>("loading");
   const [workflowsAllowed, setWorkflowsAllowed] = useState(false);
   const [dashboardsAllowed, setDashboardsAllowed] = useState(false);
+  const [voiceAllowed, setVoiceAllowed] = useState(false);
   const [pendingDashboard, setPendingDashboard] = useState<string | null>(null);
   // "Abrir dashboard" do toast de Publicar em dashboard (widget de app).
   useEffect(() => {
@@ -158,9 +164,10 @@ function Shell() {
       .then((c) => {
         setWorkflowsAllowed(featureAllowed(c, "can_workflows"));
         setDashboardsAllowed(featureAllowed(c, "can_dashboards"));
+        setVoiceAllowed(featureAllowed(c, "can_voice"));
         setSatelliteAllowed(featureAllowed(c, "can_satellite"));
       })
-      .catch(() => { setWorkflowsAllowed(false); setDashboardsAllowed(false); setSatelliteAllowed(false); });
+      .catch(() => { setWorkflowsAllowed(false); setDashboardsAllowed(false); setSatelliteAllowed(false); setVoiceAllowed(false); });
     if (!isStandalone()) api<{ grants: unknown[] }>("GET", "/api/handover/grants")
       .then((r) => setHandoverCount(r.grants.length))
       .catch(() => setHandoverCount(0));
@@ -428,7 +435,7 @@ function Shell() {
           <span className="brand-word">nexus</span>
         </div>
         <nav>
-          {NAV.filter((item) => shows("nav", item.id) && (item.id !== "workflows" || workflowsAllowed) && (item.id !== "dashboards" || dashboardsAllowed) && (item.id !== "handover" || handoverCount > 0)).map((item) => (
+          {NAV.filter((item) => shows("nav", item.id) && (item.id !== "workflows" || workflowsAllowed) && (item.id !== "dashboards" || dashboardsAllowed) && (item.id !== "handover" || handoverCount > 0) && (item.id !== "meetings" || voiceAllowed)).map((item) => (
             <button
               key={item.id}
               className={`nav-item ${view === item.id ? "active" : ""}`}
@@ -519,6 +526,14 @@ function Shell() {
           <Knowledge openUri={pendingKbUri} onConsumedOpenUri={() => setPendingKbUri(null)} />
         )}
         {view === "kanban" && <Kanban />}
+        {view === "meetings" && (
+          <Suspense fallback={<p className="ax-note ax-loading">{t("common.loading")}</p>}>
+            <Meetings
+              onOpenInVault={(path) => { setPendingVaultPath(path); setView("vault"); }}
+              onOpenInChat={openSessionInChat}
+            />
+          </Suspense>
+        )}
         {view === "workflows" && <Workflows />}
         {view === "dashboards" && (
           <Suspense fallback={<p className="ax-note ax-loading">{t("common.loading")}</p>}>

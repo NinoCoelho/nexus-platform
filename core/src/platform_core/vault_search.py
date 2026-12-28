@@ -78,12 +78,14 @@ def _norm_path(path: str) -> str:
     return p.as_posix()
 
 
-def _escape_query(query: str) -> str:
-    """Wrap every token in double-quotes so raw FTS5 operators are rejected."""
+def _escape_query(query: str, any_term: bool = False) -> str:
+    """Wrap every token in double-quotes so raw FTS5 operators are rejected.
+
+    ``any_term`` joins them with OR (a long, natural-language query would otherwise need every word in one file)."""
     tokens = re.findall(r'\S+', query)
     if not tokens:
         return '""'
-    return " ".join(f'"{t}"' for t in tokens)
+    return (" OR " if any_term else " ").join(f'"{t}"' for t in tokens)
 
 
 # ── Public API ────────────────────────────────────────────────────────────────
@@ -155,12 +157,12 @@ def rename_path(from_path: str, to_path: str) -> None:
             con.close()
 
 
-def search(query: str, limit: int = 50) -> list[dict]:
+def search(query: str, limit: int = 50, *, any_term: bool = False) -> list[dict]:
     """Search the index; returns list of {path, snippet, score}."""
     query = query.strip()
     if not query:
         return []
-    escaped = _escape_query(query)
+    escaped = _escape_query(query, any_term)
     with _lock:
         con = _connect()
         try:
