@@ -84,8 +84,8 @@ test("relative time buckets, SQLite-style timestamps are UTC", () => {
 });
 
 test("shareable skills: own custom skills not already shared", () => {
-  const all = [{ name: "a", trust: "user" }, { name: "b", trust: "builtin" }, { name: "c" }, { name: "d", trust: "shared" }, { name: "e", trust: "user" }];
-  assert.deepEqual(shareableSkills(all, [{ name: "e" }]), [{ name: "a" }, { name: "c" }]);
+  const all = [{ name: "a", trust: "user" }, { name: "b", trust: "builtin" }, { name: "c" }, { name: "d", trust: "shared" }, { name: "e", trust: "user" }, { name: "f", trust: "agent" }];
+  assert.deepEqual(shareableSkills(all, [{ name: "e" }]), [{ name: "a" }, { name: "c" }, { name: "f" }]);
 });
 
 test("share summary and pending-first ordering", () => {

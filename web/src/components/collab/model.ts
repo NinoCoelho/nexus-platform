@@ -165,7 +165,7 @@ export function shareableSkills(
   all: { name: string; trust?: string }[], shared: { name: string }[],
 ): { name: string }[] {
   const taken = new Set(shared.map((s) => s.name));
-  return all.filter((s) => (s.trust ?? "user") === "user" && !taken.has(s.name)).map((s) => ({ name: s.name }));
+  return all.filter((s) => s.trust !== "builtin" && s.trust !== "shared" && !taken.has(s.name)).map((s) => ({ name: s.name }));
 }
 
 /** Plain-language summary of a share list: "Ana, Ops +2". */
