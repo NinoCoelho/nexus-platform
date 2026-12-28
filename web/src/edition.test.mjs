@@ -25,7 +25,7 @@ test("the server edition shows everything, and is the default", () => {
 test("standalone: exactly these entries remain (a new one must be decided here)", () => {
   setEdition("standalone");
   assert.deepEqual(nav.filter((id) => shows("nav", id)), [
-    "chat", "sessions", "vault", "calendar", "kanban", "workflows", "dashboards", "apps", "mente", "suggestions",
+    "chat", "sessions", "vault", "calendar", "kanban", "meetings", "workflows", "dashboards", "apps", "mente", "suggestions",
   ]);
   assert.deepEqual(settings.filter((id) => shows("settings", id)), [
     "credentials", "mcp", "skills", "appearance", "agent", "search", "voice", "vault-history", "shortcuts", "about",

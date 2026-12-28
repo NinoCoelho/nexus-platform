@@ -14,6 +14,7 @@
     "test:i18n": "node --test scripts/i18n.test.mjs",
     "test:chat": "node --test src/components/chat/consult.test.mjs src/components/chat/safeUrl.test.mjs src/api.test.mjs",
     "test:local-models": "node --test src/components/local-models/model.test.mjs",
+    "test:meetings": "node --test src/components/meetings/model.test.mjs",
     "test:edition": "node --test src/edition.test.mjs",
     "test:backup": "node --test src/components/backup/model.test.mjs",
     "test:branding": "node --test src/branding.test.mjs src/vaultLink.test.mjs src/chatLink.test.mjs",
