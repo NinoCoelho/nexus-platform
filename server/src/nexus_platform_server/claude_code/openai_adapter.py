@@ -168,6 +168,12 @@ def without_breakpoint(content: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return [{k: v for k, v in block.items() if k != "cache_control"} for block in content]
 
 
+def with_breakpoint_ttl(content: list[dict[str, Any]], ttl: str) -> list[dict[str, Any]]:
+    """The same blocks with our breakpoint's lifetime set (``""`` = the API default, 5 minutes)."""
+    mark = {"type": "ephemeral", "ttl": ttl} if ttl else {"type": "ephemeral"}
+    return [{**block, "cache_control": mark} if "cache_control" in block else block for block in content]
+
+
 def _alias(name: str) -> str:
     """Names the API would refuse get a stable, valid stand-in."""
     if _NAME_OK.match(name):

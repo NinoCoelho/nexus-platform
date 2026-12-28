@@ -27,6 +27,7 @@ from .openai_adapter import (
     ClaudeRequest,
     build_request,
     collect,
+    with_breakpoint_ttl,
     without_breakpoint,
 )
 from .runner import ClaudeCodeError, ClaudeExecutor, LocalClaudeExecutor
@@ -83,7 +84,9 @@ def _data(obj: dict[str, Any]) -> bytes:
 class ClaudeCodeTransport(httpx.AsyncBaseTransport):
     def __init__(self, executor: ClaudeExecutor | None = None) -> None:
         self.executor: ClaudeExecutor = executor or LocalClaudeExecutor()
-        self._breakpoint = True
+        # Lifetime of our cache breakpoint. It has to match what the CLI marks its own blocks
+        # with (1h on a subscription, 5m on an API key or past the plan), and only the API knows.
+        self._ttls = ["1h", ""]
 
     async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
         if request.method == "GET" and request.url.path == "/v1/models":
@@ -106,16 +109,18 @@ class ClaudeCodeTransport(httpx.AsyncBaseTransport):
         return httpx.Response(200, json={"object": "list", "data": data})
 
     async def _answer(self, req: ClaudeRequest, stream: bool) -> httpx.Response:
-        if self._breakpoint:
+        for ttl in list(self._ttls):
             try:
-                return await self._chat(req, stream)
+                marked = replace(req, content=with_breakpoint_ttl(req.content, ttl))
+                response = await self._chat(marked, stream)
             except ClaudeCodeError as exc:
-                # The API takes four breakpoints and the CLI uses three today. If a later CLI
-                # uses them all, answering without the cache beats not answering.
                 if "cache_control" not in exc.message:
                     raise
-                _log.warning("claude refused our cache breakpoint; continuing without it")
-                self._breakpoint = False
+                _log.warning("claude refused our cache breakpoint (ttl=%s): %s", ttl or "5m", exc.message)
+                continue
+            self._ttls.sort(key=lambda t: t != ttl)  # the one that worked goes first next time
+            return response
+        # Answering without the conversation cache beats not answering.
         return await self._chat(replace(req, content=without_breakpoint(req.content)), stream)
 
     async def _chat(self, req: ClaudeRequest, stream: bool) -> httpx.Response:

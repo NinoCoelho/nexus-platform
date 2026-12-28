@@ -174,15 +174,24 @@ def test_the_per_call_note_stays_out_of_the_cached_part() -> None:
     assert all(f'id="c{i}"' in second.content[2]["text"] for i in range(30))
 
 
-def test_a_cli_that_refuses_the_breakpoint_still_answers() -> None:
-    seen: list[bool] = []
+@pytest.mark.parametrize(
+    ("accepted", "attempts"),
+    [
+        ("1h", ["1h", "1h"]),  # subscription sign-in: the CLI's own blocks last an hour
+        ("5m", ["1h", "5m", "5m"]),  # API key or past the plan: refused once, then remembered
+        (None, ["1h", "5m", None, "1h", "5m", None]),  # no room left: still answers
+    ],
+)
+def test_the_breakpoint_lifetime_follows_what_the_api_accepts(accepted: Any, attempts: list[Any]) -> None:
+    seen: list[Any] = []
 
     class Picky:
         async def run(self, req: Any) -> Any:
-            marked = any("cache_control" in b for b in req.content)
-            seen.append(marked)
-            if marked:
-                raise ClaudeCodeError(400, "claude_code_error", "A maximum of 4 blocks with cache_control")
+            mark = next((b["cache_control"] for b in req.content if "cache_control" in b), None)
+            ttl = None if mark is None else mark.get("ttl", "5m")
+            seen.append(ttl)
+            if ttl not in (accepted, None):
+                raise ClaudeCodeError(400, "claude_code_error", "messages.0.content.0.cache_control.ttl: refused")
             yield {"type": "message_start", "message": {"id": "m", "usage": {"input_tokens": 1}}}
 
         async def aclose(self) -> None: ...
@@ -194,7 +203,7 @@ def test_a_cli_that_refuses_the_breakpoint_still_answers() -> None:
                 assert r.status_code == 200
 
     asyncio.run(go())
-    assert seen == [True, False, False]  # refused once, remembered
+    assert seen == attempts
 
 
 def test_tool_result_cannot_forge_a_turn() -> None:
