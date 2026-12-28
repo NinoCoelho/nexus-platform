@@ -55,13 +55,16 @@ STAGE="$(mktemp -d)"; trap 'rm -rf "$STAGE"' EXIT
 cp -Rc "$APP" "$STAGE/" 2>/dev/null || cp -R "$APP" "$STAGE/"
 ln -s /Applications "$STAGE/Applications"
 rm -f "$DMG"
-hdiutil create -volname Nexus -srcfolder "$STAGE" -ov -format ULFO "$DMG" >/dev/null
+# Not ULFO: on macOS 27 it wrote corrupt images that Apple still accepted for notarization.
+hdiutil create -volname Nexus -srcfolder "$STAGE" -ov -format UDZO "$DMG" >/dev/null
+hdiutil verify "$DMG" >/dev/null
 if [ "$APPLE_SIGNING_IDENTITY" != "-" ]; then
   codesign --force --timestamp --sign "$APPLE_SIGNING_IDENTITY" "$DMG"
   if [ -n "${APPLE_API_KEY_PATH:-}" ] && [ -n "${APPLE_API_KEY_ID:-}" ] && [ -n "${APPLE_API_ISSUER_ID:-}" ]; then
     say "notarizing"
     xcrun notarytool submit "$DMG" --key "$APPLE_API_KEY_PATH" --key-id "$APPLE_API_KEY_ID" --issuer "$APPLE_API_ISSUER_ID" --wait
     xcrun stapler staple "$DMG"
+    hdiutil verify "$DMG" >/dev/null
   else
     say "WARNING: DMG not notarized (set APPLE_API_KEY_PATH, APPLE_API_KEY_ID, APPLE_API_ISSUER_ID)"
   fi
