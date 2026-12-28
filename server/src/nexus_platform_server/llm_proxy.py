@@ -238,7 +238,7 @@ def _entry_from_row(platform: Any, row: dict[str, Any]) -> ModelEntry | None:
         base_url = provider["base_url"]
         api_key_env = provider["api_key_env"]
         # Claude Code runs on one person's sign-in: never picked automatically nor used as a
-        # fallback, whatever the row says, and _route_request refuses everyone but the owner.
+        # fallback, whatever the row says; only the owner and the groups it was granted to use it.
         personal = provider.get("kind") == CLAUDE_CODE_KIND
         owner = str(provider.get("owner_user_id") or "?") if personal else ""
     return ModelEntry(
@@ -266,10 +266,24 @@ def _entry_from_row(platform: Any, row: dict[str, Any]) -> ModelEntry | None:
     )
 
 
-def model_owned_by_other(platform: Any, row: dict[str, Any], user_id: str) -> bool:
-    """Does the catalog row belong to a personal provider of somebody else?"""
+def _personal_grants(plan: dict[str, Any] | None) -> set[str]:
+    """flags_json {"personal_models": [...]}: personal-provider models opened to the group."""
+    granted = plan_flags(plan).get("personal_models")
+    return {str(m) for m in granted} if isinstance(granted, list) else set()
+
+
+def _personal_denied(entry: ModelEntry, user_id: str, plan: dict[str, Any] | None) -> bool:
+    """Somebody else's personal model, not granted to this group."""
+    owner = entry.owner_user_id
+    return bool(owner) and owner != user_id and entry.name not in _personal_grants(plan)
+
+
+def model_hidden_from(
+    platform: Any, row: dict[str, Any], user_id: str, plan: dict[str, Any] | None
+) -> bool:
+    """Is the catalog row a personal model this user may not use?"""
     entry = _entry_from_row(platform, row) if row.get("provider_id") else None
-    return entry is not None and bool(entry.owner_user_id) and entry.owner_user_id != user_id
+    return entry is not None and _personal_denied(entry, user_id, plan)
 
 
 def _toml_catalog(config: Any) -> list[dict[str, Any]]:
@@ -329,8 +343,11 @@ def resolve_model(platform: Any, name: Any) -> ModelEntry | None:
 
 def model_allowed(plan: dict[str, Any] | None, model_name: str) -> bool:
     """Group gate: flags_json {"models": [...]} restricts the catalog —
-    missing/empty list = all allowed. Function shared by the proxy
-    (403 before quota) and by the user selector (/api/models)."""
+    missing/empty list = all allowed. A personal model granted to the group
+    passes too. Function shared by the proxy (403 before quota) and by the
+    user selector (/api/models)."""
+    if model_name in _personal_grants(plan):
+        return True
     allowed = plan_flags(plan).get("models")
     if isinstance(allowed, list) and allowed:
         return model_name in [str(m) for m in allowed]
@@ -1365,8 +1382,7 @@ def _route_request(
     resolved = _resolve_for_turn(platform, plan, body.get("model"), messages, turn)
     if resolved.error is not None:
         return resolved.error
-    owner = resolved.entry.owner_user_id if resolved.entry else ""
-    if owner and owner != user_id:  # same answer as a name that does not exist
+    if resolved.entry and _personal_denied(resolved.entry, user_id, plan):  # same answer as a name that does not exist
         return _err(404, f"unknown model: {body.get('model')!r}", "unknown_model")
     # Chat session that originated the request (header set by the core
     # LLM client) — size-limited; missing ⇒ "" ⇒ usage without a session.

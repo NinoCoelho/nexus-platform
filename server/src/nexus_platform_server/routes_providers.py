@@ -32,8 +32,9 @@ available ids — it is the input for the UI's "fetch models". Errors never echo
 the key.
 
 `kind = "claude_code"` (creation only, immutable) is the Claude Code CLI of the gateway
-host (claude_code/): no URL or key, never `local` (data goes to Anthropic) and usable
-only by the master who created it, whose sign-in it runs on.
+host (claude_code/): no URL or key, never `local` (data goes to Anthropic). It runs on the
+sign-in of the master who created it: usable by them and by the groups granted each model
+(flags {"personal_models": [...]}).
 
 Delete with referencing models = 409 provider_in_use — unlink (or
 delete) the models first; nothing is deleted in cascade.

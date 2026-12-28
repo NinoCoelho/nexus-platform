@@ -313,7 +313,7 @@
   "admin.suggest.vision": "vision",
   "admin.claudeCode.checking": "Checking…",
   "admin.claudeCode.hint": "Uses the sign-in and the usage limits of the Claude account on the gateway host. Nexus never reads or stores that sign-in. Prompts are sent to Anthropic. Anthropic's terms may not allow using a personal plan through another product: whoever turns this on accepts that risk.",
-  "admin.claudeCode.intro": "Runs the Claude Code installed on the gateway host as a model. Only you can use its models, and only by picking them: automatic routing and fallback never do.",
+  "admin.claudeCode.intro": "Runs the Claude Code installed on the gateway host as a model. You can use its models, and so can the groups you grant them to (Groups > Models). They are used only when picked: automatic routing and fallback never do.",
   "admin.claudeCode.kind": "Type",
   "admin.claudeCode.kindApi": "API (OpenAI-compatible)",
   "admin.claudeCode.notInstalled": "Claude Code is not installed on the gateway host.",

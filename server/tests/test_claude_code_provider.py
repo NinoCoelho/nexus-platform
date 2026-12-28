@@ -28,7 +28,7 @@ from nexus_platform_server.claude_code.openai_adapter import build_request, with
 from nexus_platform_server.claude_code.runner import ClaudeCodeError, LocalClaudeExecutor, classify_failure
 from nexus_platform_server.db import PlatformStore
 from nexus_platform_server.errors import ApiProblem
-from nexus_platform_server.llm_proxy import _resolve_for_turn, _route_request, model_owned_by_other
+from nexus_platform_server.llm_proxy import _resolve_for_turn, _route_request, model_hidden_from
 from nexus_platform_server.routes_providers import ProviderPatch, ProviderPayload
 
 FAKE = '''#!%s -I
@@ -412,9 +412,36 @@ def test_only_the_owner_reaches_the_model(store: PlatformStore) -> None:
     other = _route_request(_request(store), platform, "m2", body, None, 0.0)
     assert other.status_code == 404 and b"unknown_model" in other.body
     row = store.list_models()[0]
-    assert model_owned_by_other(platform, row, "m2") and not model_owned_by_other(platform, row, "m1")
+    plan = store.get_plan("g")
+    assert model_hidden_from(platform, row, "m2", plan) and not model_hidden_from(platform, row, "m1", plan)
     assert [m["name"] for m in routes_models.list_my_models(_request(store))["models"]] == ["sonnet"]
     assert routes_models.list_my_models(_request(store, "m2"))["models"] == []
+
+
+@pytest.mark.parametrize("restriction", [[], ["cheap"]])
+def test_a_group_grant_opens_the_model(store: PlatformStore, restriction: list[str]) -> None:
+    store.create_plan("team", "granted", None, 25, 0, 20, "pool",
+                      json.dumps({"models": restriction, "personal_models": ["sonnet"]}))
+    store.create_user("u1", "u1@x.com", "h", "user", "team", "/tmp/u1")
+    provider = _provider(store)["id"]
+    _model(store, "sonnet", provider)
+    _model(store, "opus", provider)
+    platform = _request(store).app.state.platform
+    body = {"model": "sonnet", "messages": [{"role": "user", "content": "oi"}]}
+    assert _route_request(_request(store), platform, "u1", body, None, 0.0).entry.name == "sonnet"
+    denied = _route_request(_request(store), platform, "u1", {**body, "model": "opus"}, None, 0.0)
+    assert denied.status_code in (403, 404)  # not granted
+    listed = routes_models.list_my_models(_request(store, "u1"))["models"]
+    assert [m["name"] for m in listed] == ["sonnet"]
+    # The grant is per group: another one still sees nothing.
+    assert routes_models.list_my_models(_request(store, "m2"))["models"] == []
+
+
+def test_renaming_a_model_keeps_the_grant(store: PlatformStore) -> None:
+    store.update_plan("g", flags_json=json.dumps({"personal_models": ["sonnet"]}))
+    _model(store, "sonnet", _provider(store)["id"])
+    store.rename_model("sonnet", "claude-sonnet")
+    assert json.loads(store.get_plan("g")["flags_json"])["personal_models"] == ["claude-sonnet"]
 
 
 def test_never_chosen_automatically(store: PlatformStore) -> None:
