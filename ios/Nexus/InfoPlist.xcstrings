@@ -53,19 +53,19 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Hold the microphone button in the chat to record a voice note. Recording only happens while the button is pressed."
+            "value": "The microphone is used for voice notes in chat (while you hold the button) and to record meetings you start, including in the background until you end them."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Mantén presionado el botón del micrófono en el chat para grabar una nota de voz. La grabación solo ocurre mientras el botón esté presionado."
+            "value": "El micrófono se usa para las notas de voz del chat (mientras mantienes pulsado el botón) y para grabar las reuniones que inicies, incluso en segundo plano hasta que las termines."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Segure o botão do microfone no chat para gravar uma nota de voz. A gravação só acontece enquanto o botão estiver pressionado."
+            "value": "O microfone é usado para as notas de voz do chat (enquanto o botão estiver pressionado) e para gravar reuniões que você iniciar, inclusive em segundo plano até você encerrar."
           }
         }
       }

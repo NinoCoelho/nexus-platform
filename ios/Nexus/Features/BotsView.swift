@@ -12,6 +12,7 @@ import SwiftUI
 /// server-side by `SessionStore.main_session_for_bot`. The persona/archive
 /// screen is one long-press away.
 struct BotsView: View {
+    @Environment(MeetingSession.self) private var meeting
     @Environment(ServerStore.self) private var servers
     @Binding var openSessionId: String?
     @State private var deepLinkSession: String?
@@ -86,6 +87,14 @@ struct BotsView: View {
             HStack {
                 ServerSwitcherMenu(onAdd: { showAddServer = true }, onManage: { showSettings = true })
                 Spacer()
+                if servers.canVoice {
+                    Button { meeting.presented = true } label: {
+                        Image(systemName: "waveform.badge.mic").font(.title3)
+                    }
+                    .tint(Theme.accent)
+                    .accessibilityLabel(Text("Reuniões"))
+                    .padding(.trailing, 12)
+                }
                 Button { showSettings = true } label: {
                     Image(systemName: "gearshape").font(.title3)
                 }

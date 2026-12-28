@@ -37,7 +37,7 @@
 	<key>NSCameraUsageDescription</key>
 	<string>A câmera é usada para ler o QR de pareamento e para fotografar e anexar imagens à conversa.</string>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>Segure o botão do microfone no chat para gravar uma nota de voz. A gravação só acontece enquanto o botão estiver pressionado.</string>
+	<string>O microfone é usado para as notas de voz do chat (enquanto o botão estiver pressionado) e para gravar reuniões que você iniciar, inclusive em segundo plano até você encerrar.</string>
 	<key>NSAppTransportSecurity</key>
 	<dict>
 		<!-- DEBUG apenas: HTTP em texto claro somente para o localhost do simulador. -->
@@ -65,6 +65,7 @@
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>remote-notification</string>
+		<string>audio</string>
 	</array>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>Escolha fotos da biblioteca para anexá-las à conversa.</string>
