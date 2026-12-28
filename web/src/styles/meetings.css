@@ -5,7 +5,7 @@
 .mt-filters input { flex: 1; min-width: 180px; }
 .mt-gap { flex: 1; }
 .mt-list, .mt-items { list-style: none; padding: 0; margin: 0; }
-.mt-list button { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: baseline; width: 100%; text-align: left; background: none; border: 0; border-bottom: 1px solid var(--border); padding: 10px 4px; color: inherit; cursor: pointer; }
+.mt-list button { height: auto; line-height: 1.5; display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: baseline; width: 100%; text-align: left; background: none; border: 0; border-bottom: 1px solid var(--border); padding: 10px 4px; color: inherit; cursor: pointer; }
 .mt-list button:hover { background: var(--bg-hover, rgba(127, 127, 127, 0.08)); }
 .mt-name { font-weight: 600; }
 .mt-tag { font-size: 0.75em; border: 1px solid var(--border); border-radius: 999px; padding: 0 8px; }
