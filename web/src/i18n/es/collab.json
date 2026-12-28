@@ -180,5 +180,9 @@
   "collab.team.openTitle": "Abiertas",
   "collab.team.doneTitle": "Terminadas",
   "collab.team.runs": "Ejecuciones automáticas",
-  "collab.team.runsHint": "Lo que tus bots ejecutaron solos."
+  "collab.team.runsHint": "Lo que tus bots ejecutaron solos.",
+  "collab.news.botMessage": "Mensaje del bot",
+  "collab.news.botFailure": "Error",
+  "collab.news.alarm": "Alarma",
+  "collab.news.other": "Aviso"
 }

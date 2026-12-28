@@ -66,6 +66,7 @@ class AgentHandlers:
     delegate_publish: Any | None = None
     delegate_on_complete: Any | None = None
     notify_user: Any | None = None
+    deliver_message: Any | None = None
     hb_manager_getter: Any | None = None
     page: Any | None = None
     site_credentials: Any | None = None
@@ -253,6 +254,7 @@ def _register_hitl_tools(registry: ToolRegistry, ctx: _RegistryContext) -> None:
     from loom.tools.terminal import TERMINAL_TOOL_SPEC
 
     from platform_core.agent.ask_user_tool import ASK_USER_TOOL, parse_parked_sentinel
+    from platform_core.agent.deliver_message_tool import DELIVER_MESSAGE_TOOL
     from platform_core.agent.notify_user_tool import NOTIFY_USER_TOOL
     from platform_core.agent.page_tool import PAGE_TOOL
     from platform_core.agent.site_credentials_tool import SITE_CREDENTIALS_TOOL
@@ -322,6 +324,12 @@ def _register_hitl_tools(registry: ToolRegistry, ctx: _RegistryContext) -> None:
     registry.register(
         _SimpleToolHandler(
             NOTIFY_USER_TOOL, _late_bound_invoke(handlers, "notify_user", "notify_user")
+        )
+    )
+    registry.register(
+        _SimpleToolHandler(
+            DELIVER_MESSAGE_TOOL,
+            _late_bound_invoke(handlers, "deliver_message", "deliver_message"),
         )
     )
 

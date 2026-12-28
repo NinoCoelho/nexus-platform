@@ -1,0 +1,69 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Nexus</title>
+<style>
+  html,body{margin:0;background:#14161a;color:#f2f2f2;font:13px -apple-system,Segoe UI,sans-serif;overflow:hidden;user-select:none}
+  #list{display:flex;flex-direction:column;gap:1px;background:#2a2d34}
+  .c{background:#14161a;padding:10px 12px;border-left:3px solid #5b8def}
+  .c.hitl{border-left-color:#e5a23d}.c.bot_failure{border-left-color:#e5484d}
+  .h{display:flex;gap:8px;align-items:flex-start}
+  .t{flex:1;font-weight:600;overflow-wrap:anywhere}
+  .x{background:none;border:0;color:#9a9fa8;cursor:pointer;font-size:14px;padding:0 2px}
+  .b{color:#c3c7ce;margin-top:3px;overflow:hidden;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow-wrap:anywhere;white-space:pre-line}
+  .a{display:flex;flex-wrap:wrap;gap:6px;justify-content:flex-end;margin-top:8px}
+  .a button{background:#2a2d34;color:#fff;border:0;border-radius:6px;padding:4px 11px;font:inherit;cursor:pointer}
+  .a button.o{background:#3b6fd4;font-weight:600}
+  .a button:disabled{opacity:.5}
+  .e{color:#e5786d;margin-top:6px}
+  .more{background:#14161a;color:#9a9fa8;text-align:center;padding:6px}
+</style></head>
+<body><div id="list"></div>
+<script>
+  // Titles and bodies come from bots and other people: textContent only, never markup.
+  const call = (cmd, args) => window.__TAURI_INTERNALS__.invoke(cmd, args);
+  const list = document.getElementById("list");
+  const failed = new Set();
+  let last = "";
+  const el = (tag, cls, text) => {
+    const e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (text !== undefined) e.textContent = text;
+    return e;
+  };
+  const button = (label, cls, onclick) => {
+    const b = el("button", cls, label);
+    b.onclick = () => { b.disabled = true; onclick(); };
+    return b;
+  };
+  function card(c, s) {
+    const box = el("div", "c " + c.kind);
+    const head = el("div", "h");
+    const close = button("✕", "x", () => call("notice_dismiss", { id: c.id }).then(refresh));
+    close.title = s.dismiss_label;
+    close.setAttribute("aria-label", s.dismiss_label);
+    head.append(el("div", "t", c.title), close);
+    box.append(head);
+    if (c.body) box.append(el("div", "b", c.body));
+    if (failed.has(c.id)) box.append(el("div", "e", s.failed_label));
+    const actions = el("div", "a");
+    for (const a of c.answers) {
+      actions.append(button(a.label, "", () =>
+        call("notice_answer", { id: c.id, answer: a.value }).catch(() => failed.add(c.id)).then(() => { last = ""; refresh(); })));
+    }
+    actions.append(button(s.open_label, "o", () =>
+      call("notice_open", { id: c.id }).catch(() => failed.add(c.id)).then(() => { last = ""; refresh(); })));
+    box.append(actions);
+    return box;
+  }
+  async function refresh() {
+    const s = await call("notice_screen").catch(() => null);
+    if (!s) return;
+    const now = JSON.stringify(s);
+    if (now === last) return;
+    last = now;
+    list.replaceChildren(...s.cards.map((c) => card(c, s)));
+    if (s.more) list.append(el("div", "more", "+" + s.more));
+    call("notice_resize", { height: list.offsetHeight });
+  }
+  refresh();
+  setInterval(refresh, 700);
+</script></body></html>

@@ -334,5 +334,7 @@
   "chat.plan.resumeMsg": "Resume the plan from where it stopped.",
   "chat.plan.step.running": "Running",
   "chat.plan.openVault": "Open in vault",
-  "chat.plan.executeMsg": "Execute the plan."
+  "chat.plan.executeMsg": "Execute the plan.",
+  "chat.switcher.otherUnread": "Another bot has an unread message",
+  "chat.switcher.unread": "{n} unread"
 }

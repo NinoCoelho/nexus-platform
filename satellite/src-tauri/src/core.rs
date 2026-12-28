@@ -42,6 +42,7 @@ pub struct StatusView {
     pub awaiting_confirmation: usize,
     pub running_calls: usize,
     pub catalog: Vec<String>,
+    pub notices_unread: u64,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -76,6 +77,7 @@ pub enum UiEvent {
     Confirms,
     ConfirmRequested(ConfirmView),
     Activity(Activity),
+    Notices,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -141,6 +143,7 @@ pub struct Core {
     cancels: Mutex<HashMap<String, watch::Sender<bool>>>,
     seq: AtomicU64,
     pub jobs: crate::tools::jobs::JobManager,
+    pub notices: Mutex<crate::notices::Board>,
 }
 
 struct StatusInner {
@@ -188,6 +191,7 @@ impl Core {
             cancels: Mutex::new(HashMap::new()),
             seq: AtomicU64::new(0),
             jobs: crate::tools::jobs::JobManager::default(),
+            notices: Mutex::default(),
         })
     }
 
@@ -224,6 +228,16 @@ impl Core {
 
     pub fn paths(&self) -> PathPolicy {
         PathPolicy::new(&self.settings().allowed_dirs).with_deny(&crate::config::protected_paths(&self.data_dir))
+    }
+
+    /// Changes the notice board and tells the interface (cards, list, tray count).
+    pub fn with_notices(&self, f: impl FnOnce(&mut crate::notices::Board, &crate::config::Notices)) {
+        let prefs = self.settings().notices;
+        if let Ok(mut b) = self.notices.lock() {
+            f(&mut b, &prefs);
+        }
+        self.emit(UiEvent::Notices);
+        self.emit(UiEvent::Status);
     }
 
     pub fn next_seq(&self) -> u64 {
@@ -293,6 +307,7 @@ impl Core {
             awaiting_confirmation: self.confirms.lock().map(|c| c.len()).unwrap_or(0),
             running_calls: self.calls.lock().map(|c| c.running_count()).unwrap_or(0),
             catalog,
+            notices_unread: self.notices.lock().map(|b| b.unread()).unwrap_or(0),
         }
     }
 

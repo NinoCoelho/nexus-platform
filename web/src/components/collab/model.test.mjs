@@ -10,6 +10,7 @@ import {
   subjectLabel, validFolderName, sharedPath, granteeName, initials, relativeTime, shareableSkills,
   sharedWithSummary, pendingFirst,
   pendingItems, isOverdue, limitRows, boardRows, overviewKpis, dayOf, groupByDay, activityQuery, auditKey, freshItems, dueReminders, teamRows,
+  unreadByBot, bellItems, newsKey, noticeSession, mergeInbox,
 } from "./model.ts";
 
 test("role ranks and capabilities", () => {
@@ -210,4 +211,22 @@ test("team rows: load per assignee, done by who finished, unassigned last", () =
     [c("4", { assignees: ["ana@x.com"], completed_by: "bia@x.com" })], "2026-12-24");
   assert.deepEqual(rows.map((r) => [r.who, r.open.length, r.overdue, r.done.length]),
     [["ana@x.com", 2, 1, 0], ["bia@x.com", 1, 1, 1], ["", 1, 0, 0]]);
+});
+
+test("bot notices: bell lines, per-bot unread and the chat they lead to", () => {
+  const item = (id, kind, ref = {}, read_at = null) => ({ id, kind, ref, read_at, title: "", body: "", created_at: "" });
+  const items = [
+    item(5, "bot_message", { session_id: "s1", bot: { id: "main" } }),
+    item(4, "bot_failure", { session_id: "s2", bot: { id: "p1" } }),
+    item(3, "hitl", { session_id: "s3", bot: { id: "p1" } }),
+    item(2, "alarm"),
+    item(1, "bot_message", { session_id: "s1", bot: { id: "main" } }, "2026-01-01"),
+    item(0, "comment", { session_id: "x" }),
+  ];
+  assert.deepEqual(unreadByBot(items), { main: 1, p1: 1 });
+  assert.deepEqual(bellItems(items).map((i) => i.id), [5, 4, 2, 0]);
+  assert.deepEqual(["bot_message", "bot_failure", "alarm"].map(newsKey), ["botMessage", "botFailure", "alarm"]);
+  assert.equal(noticeSession(items[0]), "s1");
+  assert.equal(noticeSession(items[5]), "");
+  assert.deepEqual(mergeInbox([item(5, "bot_message")], [item(7, "alarm"), item(5, "bot_message")]).map((i) => i.id), [7, 5]);
 });

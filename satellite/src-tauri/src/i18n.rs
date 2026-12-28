@@ -131,6 +131,18 @@ pub const TABLE: &[(&str, [&str; 3])] = &[
     ]),
     // notificação de confirmação
     ("notify.title", ["Nexus: confirmação necessária", "Nexus: confirmation needed", "Nexus: se necesita confirmación"]),
+    ("notices.open", ["Abrir chat", "Open chat", "Abrir chat"]),
+    ("notices.dismiss", ["Dispensar", "Dismiss", "Descartar"]),
+    ("notices.yes", ["Sim", "Yes", "Sí"]),
+    ("notices.no", ["Não", "No", "No"]),
+    ("notices.approve", ["Aprovar", "Approve", "Aprobar"]),
+    ("notices.reject", ["Recusar", "Reject", "Rechazar"]),
+    ("notices.summary", ["Avisos não lidos: {n}", "Unread notices: {n}", "Avisos sin leer: {n}"]),
+    ("notices.failed", [
+        "Não foi possível responder. Abra o chat.",
+        "Could not send the answer. Open the chat.",
+        "No se pudo responder. Abre el chat.",
+    ]),
     ("notify.body", [
         "{tool} — abra o Nexus Satélite para aprovar ou negar.\n{cmd}",
         "{tool} — open Nexus Satellite to approve or deny.\n{cmd}",

@@ -177,6 +177,7 @@ MUTATING: dict[str, frozenset[str]] = {
     "plan": _s("update_step", "advance_phase", "approve_phase", "set_status"),
     # outward-facing / notification
     "notify_user": _ANY,
+    "deliver_message": _ANY,
     "session_dispatch": _ANY,
     "dispatch_card": _ANY,
     "workspace_transfer": _ANY,

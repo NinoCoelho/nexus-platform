@@ -104,6 +104,8 @@ class _ToolSearchHandler(ToolHandler):
 # occasionally-used tools) hides behind tool_search.
 _DEFAULT_CORE = frozenset({
     "ask_user", "notify_user", "page", "terminal",
+    # How a background run reports back; hidden, small models would only announce it.
+    "deliver_message",
     "vault_read", "vault_write", "vault_list", "vault_search",
     # Only route for a file built in the sandbox to reach the vault/user.
     "workspace_transfer",
@@ -150,7 +152,7 @@ _HOST_LATE_CORE = frozenset({"list_devices", "desktop_observe", "desktop_act"})
 # that makes compaction safe, the two HITL channels, terminal, and the
 # subagent escape hatch for offloading bulk work out of a small window.
 _MINIMAL_CORE = frozenset({
-    "ask_user", "notify_user", "terminal",
+    "ask_user", "notify_user", "deliver_message", "terminal",
     "vault_read", "vault_write", "vault_list", "vault_search",
     "skills_list", "skill_view",
     "spawn_subagents",
@@ -266,8 +268,12 @@ def _surface_filtered(names: set[str]) -> set[str]:
     invariant as discovery-hidden tools); the runtime backstops (extension
     gate, page fast-fail) still cover direct or tool_search-discovered calls.
     """
-    from .context import TURN_SURFACE
+    from .context import TURN_SURFACE, UNATTENDED
 
+    # Only a background run has nobody to reply to; in a conversation the schema would be
+    # pure per-call overhead.
+    if not UNATTENDED.get():
+        names.discard("deliver_message")
     if TURN_SURFACE.get() == "chrome-extension":
         names.discard("browser")
     else:

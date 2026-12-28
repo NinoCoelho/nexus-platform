@@ -120,6 +120,13 @@ errors and disconnect reasons): `src-tauri/src/i18n.rs`, which rebuilds the menu
 changes). Not translated: product name, device names, paths, commands, tool output, logs. Tests:
 `npm test` (frontend) and `cargo test --lib i18n`.
 
+**On-screen notices.** Cards in the top-right corner (`notices.rs` decides what is shown, `notice_window.rs` owns the
+window and commands, `public/notices.html` renders text only) plus a “Notices” tab and, on macOS, the unread count next
+to the tray icon. Switches live in `settings.json` under `notices` (all on for a Mac, only command confirmations
+elsewhere); a disabled type is hidden, never read or approved. The window does not take focus, is excluded from screen
+captures, and loses its answer buttons while desktop control is active (the command refuses too). “Open chat” opens
+the browser, or the Nexus window in the standalone app.
+
 ## 7. Server changes (minimal)
 
 - **New** `routes_satellite_app.py`: `GET /relay/version` (`min_app_version`, `latest_app_version`, `supported_protocol_versions`),

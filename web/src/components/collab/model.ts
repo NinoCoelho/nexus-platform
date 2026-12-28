@@ -303,7 +303,46 @@ export const auditKey = (action: string) => AUDIT_KEYS[action] ?? "other";
 // --- news (bell and desktop notices) -------------------------------------------------
 
 /** One bell line coming from Collaboration. */
-export type News = { key: string; at: number; title: string; label: string };
+export type News = {
+  key: string; at: number; title: string; label: string;
+  /** Inbox row id and, for a bot notice, the conversation it leads to. */
+  id?: number; sessionId?: string; notice?: boolean;
+};
+
+// --- bot notices (messages, failures, questions, alarms raised by the worker) ------
+
+export const NOTICE_KINDS = ["bot_message", "bot_failure", "hitl", "alarm"] as const;
+
+export const isNotice = (i: InboxItem): boolean => (NOTICE_KINDS as readonly string[]).includes(i.kind);
+
+export const noticeSession = (i: InboxItem): string => (isNotice(i) ? str(i.ref.session_id) : "");
+
+/** Unread messages and failures per bot id: the dot in the bot list. */
+export function unreadByBot(items: InboxItem[]): Record<string, number> {
+  const out: Record<string, number> = {};
+  for (const i of items) {
+    if (i.read_at || (i.kind !== "bot_message" && i.kind !== "bot_failure")) continue;
+    const id = str((i.ref.bot as { id?: unknown } | undefined)?.id);
+    if (id) out[id] = (out[id] ?? 0) + 1;
+  }
+  return out;
+}
+
+/** Unread rows that become lines in the bell. Questions are left out: the bell lists them already. */
+export const bellItems = (items: InboxItem[]): InboxItem[] => items.filter((i) => !i.read_at && i.kind !== "hitl");
+
+/** Label key of a bell line. */
+export function newsKey(kind: string): "botMessage" | "botFailure" | "alarm" | "other" {
+  if (kind === "bot_message") return "botMessage";
+  if (kind === "bot_failure") return "botFailure";
+  return kind === "alarm" ? "alarm" : "other";
+}
+
+/** The inbox page plus the unread notices that fell outside it, newest first, without repeats. */
+export function mergeInbox(page: InboxItem[], notices: InboxItem[]): InboxItem[] {
+  const seen = new Set(page.map((i) => i.id));
+  return [...page, ...notices.filter((i) => !seen.has(i.id))].sort((a, b) => b.id - a.id);
+}
 
 /** Unread items newer than the last one already announced. */
 export const freshItems = (items: InboxItem[], lastId: number): InboxItem[] =>

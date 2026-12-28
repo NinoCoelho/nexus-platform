@@ -47,7 +47,15 @@ pub async fn open_nexus_window(app: AppHandle, gw: tauri::State<'_, Arc<Gateway>
 }
 
 pub async fn open(app: &AppHandle, gw: &Gateway) -> Result<(), String> {
+    open_at(app, gw, None).await
+}
+
+/// Opens the window, or brings it forward, on the screen named by the URL fragment.
+pub async fn open_at(app: &AppHandle, gw: &Gateway, fragment: Option<&str>) -> Result<(), String> {
     if let Some(w) = app.get_webview_window(LABEL) {
+        if let Some(f) = fragment {
+            let _ = w.eval(format!("location.hash = {};", serde_json::json!(f)));
+        }
         let _ = w.unminimize();
         let _ = w.show();
         let _ = w.set_focus();
@@ -56,14 +64,15 @@ pub async fn open(app: &AppHandle, gw: &Gateway) -> Result<(), String> {
     }
     let session = gw.local_post("session").await?;
     let token = session["token"].as_str().ok_or("no session")?;
-    build(app, token).map_err(|e| e.to_string())?;
+    build(app, token, fragment).map_err(|e| e.to_string())?;
     crate::panel::dock_icon(app, true);
     crate::panel::hide(app);
     Ok(())
 }
 
-fn build(app: &AppHandle, token: &str) -> tauri::Result<()> {
-    let url: Url = local_gateway::url().parse().expect("constant URL");
+fn build(app: &AppHandle, token: &str, fragment: Option<&str>) -> tauri::Result<()> {
+    let mut url: Url = local_gateway::url().parse().expect("constant URL");
+    url.set_fragment(fragment);
     let popup_app = app.clone();
     let w = WebviewWindowBuilder::new(app, LABEL, WebviewUrl::External(url))
         .title("Nexus")

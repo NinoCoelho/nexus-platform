@@ -22,6 +22,7 @@ from typing import TYPE_CHECKING
 from ..edition import is_standalone
 from ..skills.availability import Availability as SkillAvailability
 from ..skills.registry import SkillRegistry
+from .context import ALLOWED_TOOLS, UNATTENDED
 from ..home import vault_root
 
 if TYPE_CHECKING:
@@ -1125,6 +1126,17 @@ def build_system_prompt(
     if lang_block:
         parts.append("")
         parts.append(lang_block)
+
+    # dashboard operations are started by a user who is watching their result
+    if (UNATTENDED.get() and ALLOWED_TOOLS.get() is None
+            and not (context or "").startswith("Dashboard op:")):
+        parts.append("")
+        parts.append(
+            "## Background run\n\n"
+            "Nobody is watching this run and nobody reads your reply. If the user asked for a "
+            "result or report, or something needs their attention, call `deliver_message` once "
+            "at the end with the outcome. If it was routine and there is nothing new, stay silent."
+        )
 
     user_block = _user_block(home)
     if user_block:

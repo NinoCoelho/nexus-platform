@@ -34,6 +34,7 @@ import { SatellitePairDialog } from "../components/settings/SatellitePairDialog"
 import { loadReasoning, saveReasoning, type ReasoningChoice } from "../apiRouting";
 import { useChatStream } from "../components/chat/useChatStream";
 import { useGlobalEvents } from "../hooks/useGlobalEvents";
+import { setOpenChat } from "../components/collab/openChat";
 import { useNotifications } from "../components/notifications/NotificationsProvider";
 import { errorMessage, useT } from "../i18n";
 
@@ -45,12 +46,15 @@ function browserStorage(): Storage | null {
 export default function Chat({
   openSessionId,
   onConsumedOpenSession,
+  unreadByBot,
   onOpenInVault,
 }: {
   /** Session to open (Sessions screen → "Open in chat"); null when nothing is pending. */
   openSessionId?: string | null;
   /** Tells App the id was consumed — lets the same session be reopened later. */
   onConsumedOpenSession?: () => void;
+  /** Unread notices per bot id. */
+  unreadByBot?: Record<string, number>;
   /** Note popup → "Open in Vault" (effective path, already resolved). */
   onOpenInVault?: (path: string) => void;
 }) {
@@ -226,6 +230,12 @@ export default function Chat({
   const threadOverrideRef = useRef<string | null>(null);
   const { load, resetThread } = chat;
 
+  // Looking at a conversation reads its notices.
+  useEffect(() => {
+    setOpenChat(sid ?? null);
+    return () => setOpenChat(null);
+  }, [sid]);
+
   useEffect(() => {
     if (!selectedId) { resetThread(); return; }
     // Consumed here to open THIS session instead of the bot's current thread.
@@ -243,12 +253,15 @@ export default function Chat({
   const consumedOpenRef = useRef<string | null>(null);
 
   useEffect(() => {
-    if (!openSessionId || consumedOpenRef.current === openSessionId) return;
+    if (!openSessionId) { consumedOpenRef.current = null; return; }
+    if (consumedOpenRef.current === openSessionId) return;
     if (bots.length === 0) return; // espera o bootstrap carregar os bots
     consumedOpenRef.current = openSessionId;
     const owner = bots.find((b) => b.session_id === openSessionId);
     if (owner) {
       // common case: it is the bot's current thread — selecting it already opens correctly
+      // (when the bot is already selected but showing another session, load its thread).
+      if (owner.id === selectedId && sid !== openSessionId) void load(owner.id);
       setSelectedId(owner.id);
       onConsumedOpenSession?.();
       return;
@@ -333,6 +346,10 @@ export default function Chat({
   }, [botSessions]);
 
   useGlobalEvents((e) => {
+    if (e.kind === "chat_message" && e.sessionId) {
+      if (e.sessionId === sid) void chat.refresh();
+      void loadBots().catch(() => { /* the list refreshes on the next cycle */ });
+    }
     if (!e.sessionId || (e.kind !== "turn_started" && e.kind !== "turn_settled")) return;
     const s = e.sessionId;
     snapshotted.current.add(s);
@@ -626,6 +643,7 @@ export default function Chat({
         {selected && (
           <div className="bot-header">
             <BotSwitcher
+              unread={unreadByBot}
               bots={botsView}
               filtered={filtered}
               selected={selected}

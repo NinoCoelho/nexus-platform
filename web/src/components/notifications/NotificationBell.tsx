@@ -102,7 +102,7 @@ export function NotificationBell() {
                   </li>
                 ) : e.type === "news" ? (
                   <li key={e.item.key}>
-                    <button className="nt-item" onClick={() => { openNews(); setOpen(false); }}>
+                    <button className="nt-item" onClick={() => { openNews(e.item); setOpen(false); }}>
                       <span className="nt-item-top">
                         <span className="nt-status">{e.item.label}</span>
                         <span className="nt-time">{relativeTime(e.at)}</span>

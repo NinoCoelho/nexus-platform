@@ -46,6 +46,13 @@ fails when a registered tool, flag or config section is missing from the KB.
 - Definition in the vault (`dashboards/<id>.yaml`), snapshot on the gateway, enabled per group with `can_dashboards`. Rules: "Publishable dashboards" section of `core/CLAUDE.md`.
 - Tests: `cd core && uv run pytest tests -q` (`test_dashboards_*.py`, `test_dashboard_publish_tool.py`); gateway: `server/tests/test_dashboards_pub.py`, `test_branding.py`, `test_directory.py`, `test_worker_keepalive_dashboards.py`; web: `npm run test:dashboards`.
 
+## On-screen notices and bot messages
+
+- Core: `agent/deliver_message_tool.py` (unattended runs only), `server/services/bot_messages.py` (durable outbox `notice_outbox`: chat message first, then the notice; failures, HITL, alarms).
+- Gateway: `notices.py` (frames), `routes_notices.py` (`/internal/notices`), the inbox is the source of "unread"; worker sender in `shared_tools.install_notice_sender`.
+- Satellite: `notices.rs`, `notice_window.rs`, `public/notices.html`. Web: `chatLink.ts` (`#/chat/<session>`).
+- Rules: never send form fields; title/body are untrusted text (textContent only); hiding a card never reads or approves; no answer buttons while desktop control is active; publish the gateway before the satellite.
+
 ## Admin Connections (MCP + REST APIs)
 
 - Gateway: `server/src/nexus_platform_server/connections.py` (pure: validation, secret split/merge, overlay), `routes_connections.py` (`/admin/connections`, `/api/connections`), tables `connections`/`connection_access` in `db.py`, delivery in `supervisor.py` (`_reconcile_connections`, `PUT /internal/connections`) and `spawn_env.py` (`NEXUS_PLATFORM_CONNECTIONS`), personal-MCP guard in `proxy.py` (`can_personal_mcp`).

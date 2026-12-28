@@ -22,6 +22,7 @@ from pydantic import BaseModel, Field
 
 from . import shared_folders as SF
 from .errors import ApiProblem
+from .notices import announce_gone
 from .notify import notify
 from .routes_shared import _ctx, _push
 
@@ -115,7 +116,10 @@ async def decide(req_id: str, payload: DecidePayload, request: Request) -> dict[
     status = "approved" if payload.approve else "denied"
     if not store.decide_access_request(req_id, status, str(user["id"]), role if payload.approve else ""):
         raise ApiProblem(409, "already decided", code="already_decided")
+    asked = store.inbox_request_recipients(req_id)
     store.inbox_mark_request_read(req_id)
+    for manager_id, nid in asked:
+        await announce_gone(platform, manager_id, [nid])
     if payload.approve:
         current = store.shared_role_for_user(folder, store.get_user(req["requester_id"]) or {"id": req["requester_id"]})
         if not current or SF.ROLE_RANK[current] < SF.ROLE_RANK[role]:
@@ -138,6 +142,7 @@ async def decide(req_id: str, payload: DecidePayload, request: Request) -> dict[
 
 class ReadPayload(BaseModel):
     ids: list[int] | None = None  # None = everything
+    session_id: str = ""  # everything about one chat (opening it reads it)
 
 
 @inbox_router.get("")
@@ -154,9 +159,17 @@ def list_inbox(
 
 
 @inbox_router.post("/read")
-def mark_read(payload: ReadPayload, request: Request) -> dict[str, Any]:
+async def mark_read(payload: ReadPayload, request: Request) -> dict[str, Any]:
     platform, user = _ctx(request)
-    return {"ok": True, "marked": platform.store.inbox_mark_read(str(user["id"]), payload.ids)}
+    uid = str(user["id"])
+    ids = payload.ids
+    if payload.session_id:
+        ids = platform.store.inbox_unread_ids(uid, session_id=payload.session_id[:80])
+    gone = ids if ids is not None else platform.store.inbox_unread_ids(uid)
+    marked = platform.store.inbox_mark_read(uid, ids)
+    if marked:
+        await announce_gone(platform, uid, gone)
+    return {"ok": True, "marked": marked}
 
 
 @inbox_router.post("/unread")

@@ -1115,6 +1115,8 @@
 }
 .bot-switch-btn svg:last-child { color: var(--text-muted); }
 .bot-switch-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--attention); }
+.bot-switch-dot.unread { background: var(--accent); }
+.bot-item-unread { min-width: 18px; padding: 0 5px; border-radius: 9px; background: var(--accent); color: var(--bg); font-size: 11px; line-height: 18px; text-align: center; flex: none; }
 .bot-avatar {
   width: 30px;
   height: 30px;

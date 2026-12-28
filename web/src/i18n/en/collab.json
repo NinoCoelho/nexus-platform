@@ -180,5 +180,9 @@
   "collab.team.openTitle": "Open",
   "collab.team.doneTitle": "Done",
   "collab.team.runs": "Automatic runs",
-  "collab.team.runsHint": "What your bots ran on their own."
+  "collab.team.runsHint": "What your bots ran on their own.",
+  "collab.news.botMessage": "Bot message",
+  "collab.news.botFailure": "Failure",
+  "collab.news.alarm": "Alarm",
+  "collab.news.other": "Notice"
 }

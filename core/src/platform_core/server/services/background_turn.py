@@ -26,6 +26,8 @@ a ``TurnResult`` and publishes a ``SessionEvent`` (default kind
 from __future__ import annotations
 
 import logging
+import time
+from collections import Counter
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
@@ -76,6 +78,20 @@ if TYPE_CHECKING:
 
 log = logging.getLogger(__name__)
 
+# Sessions with a background turn in flight (count: two may overlap). Like a chat turn, it
+# rewrites the history when it ends, so nobody else may write to the session meanwhile.
+_running: Counter[str] = Counter()
+_started: dict[str, float] = {}
+
+
+def is_running(session_id: str) -> bool:
+    return _running[session_id] > 0
+
+
+def started_at(session_id: str) -> float:
+    """When the run in flight began — sessions are reused across runs, per-run limits are not."""
+    return _started.get(session_id, 0.0)
+
 
 @dataclass
 class TurnResult:
@@ -115,6 +131,25 @@ class TurnResult:
             if isinstance(content, str) and content.strip():
                 return content.strip()
         return self.accumulated_text.strip()
+
+
+_NOTIFY_MODEL_ERRORS = frozenset({"workflow", "heartbeat", "vault_dispatch"})
+
+
+def _notify_model_error(session: Any, session_id: str, job_type: str, job_label: str | None, reason: str) -> None:
+    from .bot_messages import get_service
+
+    svc = get_service()
+    if svc is None:
+        return
+    try:
+        svc.deliver_failure(
+            what=job_label or job_type, reason=reason, run_session=session_id,
+            project_id=getattr(session, "project_id", None),
+            dedupe_key=f"model:{session_id}", since=started_at(session_id),
+        )
+    except Exception:  # noqa: BLE001 — a notice never breaks the run
+        log.exception("background turn: model error notice failed")
 
 
 async def run_background_turn(
@@ -172,6 +207,9 @@ async def run_background_turn(
         session_id=session_id,
     )
     job.__enter__()
+    if not _running[session_id]:
+        _started[session_id] = time.time()
+    _running[session_id] += 1
     allowed_token = None
     try:
         session = store.get_or_create(session_id)
@@ -190,6 +228,7 @@ async def run_background_turn(
                 log.exception("background turn: pre-turn persist failed")
 
         result = TurnResult(status="done")
+        model_error = ""
         try:
             async for event in agent_.run_turn_stream(
                 seed_message,
@@ -218,6 +257,8 @@ async def run_background_turn(
                                 t["result_preview"] = event.get("result_preview")
                                 t["result"] = event.get("result")
                                 break
+                elif etype == "error":
+                    model_error = str(event.get("detail") or event.get("reason") or "model error")
                 elif etype == "limit_reached":
                     result.limit_reached = True
                     result.error_kind = "iteration_limit"
@@ -275,8 +316,16 @@ async def run_background_turn(
                     )
                 except Exception:
                     log.exception("background turn: partial persist failed")
+        # A model error still ends the turn as "done": with nothing to show, the run
+        # did not do its job and the user has to hear about it.
+        if model_error and job_type in _NOTIFY_MODEL_ERRORS and not result.final_reply():
+            _notify_model_error(session, session_id, job_type, job_label, model_error)
         return result
     finally:
+        _running[session_id] -= 1
+        if _running[session_id] <= 0:
+            del _running[session_id]
+            _started.pop(session_id, None)
         if allowed_token is not None:
             ALLOWED_TOOLS.reset(allowed_token)
         TURN_MAX_ITERATIONS.reset(budget_token)

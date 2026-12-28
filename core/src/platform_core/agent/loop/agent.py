@@ -170,6 +170,31 @@ def _strip_dead_placeholders(history: list[ChatMessage]) -> list[ChatMessage]:
     return out
 
 
+def _merge_assistant_runs(history: list[ChatMessage]) -> list[ChatMessage]:
+    """Fold consecutive plain assistant messages into one, for the model only.
+
+    A background run leaves its message right after the last reply (services/bot_messages),
+    and some providers reject two assistant messages in a row. The stored history keeps both.
+    """
+    out: list[ChatMessage] = []
+    for m in history:
+        prev = out[-1] if out else None
+        if (
+            prev is not None
+            and prev.role == m.role == Role.ASSISTANT
+            and not prev.tool_calls
+            and isinstance(prev.content, str)
+            and isinstance(m.content or "", str)
+        ):
+            text = "\n\n".join(x for x in (prev.content, m.content) if x)
+            out[-1] = m.model_copy(update={
+                "content": text, "reasoning_content": m.reasoning_content or prev.reasoning_content,
+            })
+            continue
+        out.append(m)
+    return out
+
+
 def _sanitize_tool_pairs(history: list[ChatMessage]) -> list[ChatMessage]:
     """Ensure every assistant(tool_calls) is immediately followed by tool results.
 
@@ -1117,9 +1142,9 @@ class Agent:
             loom_messages = list(resume_working_messages)
             stripped_history = [_from_loom_message(m) for m in resume_working_messages]
         elif history:
-            stripped_history = fold_repeated_tool_pairs(
+            stripped_history = _merge_assistant_runs(fold_repeated_tool_pairs(
                 _sanitize_tool_pairs(_strip_dead_placeholders(history))
-            )
+            ))
             if session_id:
                 stripped_history = self._seed_session_notes(stripped_history, session_id)
             if session_id:

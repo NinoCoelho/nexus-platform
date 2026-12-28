@@ -15,6 +15,8 @@ from __future__ import annotations
 import logging
 from typing import Any
 
+from .notices import announce
+
 log = logging.getLogger(__name__)
 
 
@@ -23,6 +25,7 @@ async def notify(
     ref: dict[str, Any] | None = None, actor_id: str = "",
 ) -> int:
     nid = platform.store.inbox_add(user_id, kind, title, body, ref, actor_id)
+    await announce(platform, user_id, nid)
     sender = getattr(platform, "push_sender", None)
     if sender is None or not getattr(sender, "enabled", False):
         return nid

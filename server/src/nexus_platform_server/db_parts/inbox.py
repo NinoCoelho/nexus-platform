@@ -107,3 +107,50 @@ class InboxMixin(StoreBase):
             )
             self._conn.commit()
             return cur.rowcount
+
+    def inbox_get(self, user_id: str, nid: int) -> dict[str, Any] | None:
+        with self.write_lock:
+            row = self._conn.execute("SELECT * FROM inbox WHERE user_id=? AND id=?", (user_id, nid)).fetchone()
+        if row is None:
+            return None
+        item = dict(row)
+        item["ref"] = json.loads(item.pop("ref_json") or "{}")
+        return item
+
+    def inbox_find_dedupe(self, user_id: str, dedupe_key: str) -> int | None:
+        """A notice already raised under this key, read or not: it is never raised twice."""
+        with self.write_lock:
+            row = self._conn.execute(
+                "SELECT id FROM inbox WHERE user_id=? AND json_extract(ref_json, '$.dedupe_key')=? LIMIT 1",
+                (user_id, dedupe_key),
+            ).fetchone()
+        return int(row["id"]) if row else None
+
+    def inbox_unread_ids(
+        self, user_id: str, *, session_id: str = "", dedupe_key: str = "", prefix: str = "",
+        keep: list[str] | None = None,
+    ) -> list[int]:
+        """Unread rows about a chat, or raised under a key (or key prefix, minus ``keep``)."""
+        sql = "SELECT id, json_extract(ref_json, '$.dedupe_key') AS k FROM inbox WHERE user_id=? AND read_at IS NULL"
+        args: list[Any] = [user_id]
+        if session_id:
+            sql += " AND json_extract(ref_json, '$.session_id')=?"
+            args.append(session_id)
+        if dedupe_key:
+            sql += " AND json_extract(ref_json, '$.dedupe_key')=?"
+            args.append(dedupe_key)
+        with self.write_lock:
+            rows = self._conn.execute(sql, args).fetchall()
+        kept = set(keep or [])
+        return [int(r["id"]) for r in rows
+                if not prefix or (str(r["k"] or "").startswith(prefix) and r["k"] not in kept)]
+
+    def inbox_request_recipients(self, request_id: str) -> list[tuple[str, int]]:
+        """``(user_id, inbox id)`` of the unread notices about one access request."""
+        with self.write_lock:
+            rows = self._conn.execute(
+                "SELECT user_id, id FROM inbox WHERE kind='shared_access_request' AND read_at IS NULL"
+                " AND json_extract(ref_json, '$.request_id')=?",
+                (request_id,),
+            ).fetchall()
+        return [(str(r["user_id"]), int(r["id"])) for r in rows]

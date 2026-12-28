@@ -5,6 +5,7 @@
   "windows": [
     "panel",
     "hud",
+    "notices",
     "dock",
     "cursor-*",
     "pick-*",

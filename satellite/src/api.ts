@@ -21,6 +21,7 @@ export interface Status {
   min_app_version: string | null;
   last_error: string | null;
   awaiting_confirmation: number;
+  notices_unread: number;
   running_calls: number;
   catalog: string[];
 }
@@ -65,7 +66,11 @@ export type ScriptsData = {
   pending: { path: string; sha256: string; size: number; first_seen: string; last_seen: string; count: number }[];
 };
 
+export type NoticeKind = "enabled" | "messages" | "hitl" | "failures" | "alarms" | "team" | "confirms";
+export type Notice = { id: number; kind: string; title: string; body: string };
+
 export interface Settings {
+  notices: Record<NoticeKind, boolean>;
   server: string | null;
   device_name: string;
   allowed_dirs: string[];
@@ -114,6 +119,7 @@ const mockStatus = (): Status => ({
   min_app_version: "0.1.0",
   last_error: null,
   awaiting_confirmation: mockMode === "pending" ? 2 : 0,
+  notices_unread: 0,
   running_calls: 0,
   catalog: ["terminal", "terminal_job", "filesystem", "browser", "agent_delegate"],
 });
@@ -147,6 +153,7 @@ const mockActivity = (): Activity[] => {
 };
 
 const mockSettings = (): Settings => ({
+  notices: { enabled: true, messages: true, hitl: true, failures: true, alarms: true, team: true, confirms: true },
   server: "https://nexus.adimax.com.br", device_name: "Ana's MacBook Pro",
   allowed_dirs: ["/Users/ana/Projetos", "/Users/ana/Documentos/contratos"],
   trusted_dirs: ["/Users/ana/Projetos/nexus-api"],
@@ -160,6 +167,7 @@ export async function call<T>(cmd: string, args?: Record<string, unknown>): Prom
     case "get_status": return mockStatus() as T;
     case "get_confirms": return mockConfirms() as T;
     case "get_activity": return mockActivity() as T;
+    case "notice_list": return [{ id: 1, kind: "bot_message", title: "Relatório semanal pronto", body: "3 contas vencem até sexta." }] as T;
     case "get_settings": return mockSettings() as T;
     case "get_identity": return { alias: "macbook-ana", profile: "interactive", credential: "rotating", signed: "enforced" } as T;
     case "app_info": return { version: "0.1.0", data_dir: "~/Library/Application Support/br.com.opex.nexus-platform.satellite", logs_dir: "…/logs", platform: "macos" } as T;

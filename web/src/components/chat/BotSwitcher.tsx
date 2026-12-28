@@ -17,6 +17,8 @@ type Props = {
   filtered: BotItem[];
   selected: BotItem;
   working: boolean; // the open bot is responding
+  /** Unread notices per bot id. */
+  unread?: Record<string, number>;
   open: boolean;
   setOpen: (v: boolean) => void;
   search: string;
@@ -74,6 +76,7 @@ export function BotSwitcher(p: Props) {
         </span>
         <span className="bot-switch-name">{p.teamName || selected.name}</span>
         {p.bots.some((b) => b.working && b.id !== selected.id) && <span className="bot-switch-dot" title={t("chat.switcher.otherWorking")} />}
+        {p.bots.some((b) => p.unread?.[b.id] && b.id !== selected.id) && <span className="bot-switch-dot unread" title={t("chat.switcher.otherUnread")} />}
         <ChevronDown size={15} />
       </button>
       {open && (
@@ -110,6 +113,11 @@ export function BotSwitcher(p: Props) {
                         : b.lastMessage || t("chat.switcher.newBot")}
                     </span>
                   </span>
+                  {!!p.unread?.[b.id] && (
+                    <span className="bot-item-unread" aria-label={t("chat.switcher.unread", { n: p.unread[b.id] })}>
+                      {p.unread[b.id] > 9 ? "9+" : p.unread[b.id]}
+                    </span>
+                  )}
                   {p.onDuplicate && b.id !== "main" && (
                     <button
                       className="icon-btn bot-more"

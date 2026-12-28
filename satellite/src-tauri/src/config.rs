@@ -63,6 +63,50 @@ pub struct Settings {
     pub onboarded: bool,
     /// Meeting mode: transcribe on this computer (whisper.cpp) instead of on the server. Needs the model downloaded.
     pub local_stt: bool,
+    /// Which on-screen notices this computer shows.
+    pub notices: Notices,
+}
+
+/// One switch per kind of dialog. A Mac shows everything; on other systems only the confirmation of
+/// commands that was already there. Turning one off only hides it: nothing is read or approved.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct Notices {
+    pub enabled: bool,
+    pub messages: bool,
+    pub hitl: bool,
+    pub failures: bool,
+    pub alarms: bool,
+    pub team: bool,
+    pub confirms: bool,
+}
+
+impl Default for Notices {
+    fn default() -> Self {
+        let on = cfg!(target_os = "macos");
+        Notices { enabled: true, messages: on, hitl: on, failures: on, alarms: on, team: on, confirms: true }
+    }
+}
+
+impl Notices {
+    pub fn set(&mut self, kind: &str, on: bool) -> bool {
+        let slot = match kind {
+            "enabled" => &mut self.enabled,
+            "messages" => &mut self.messages,
+            "hitl" => &mut self.hitl,
+            "failures" => &mut self.failures,
+            "alarms" => &mut self.alarms,
+            "team" => &mut self.team,
+            "confirms" => &mut self.confirms,
+            _ => return false,
+        };
+        *slot = on;
+        true
+    }
+
+    pub fn shows_confirms(&self) -> bool {
+        self.enabled && self.confirms
+    }
 }
 
 impl Default for Settings {
@@ -95,6 +139,7 @@ impl Default for Settings {
             max_concurrent_calls: 8,
             onboarded: false,
             local_stt: false,
+            notices: Notices::default(),
         }
     }
 }
@@ -471,5 +516,19 @@ mod tests {
         assert_eq!(m.get("s").as_deref(), Some("t"));
         m.delete("s");
         assert!(m.get("s").is_none());
+    }
+
+    #[test]
+    fn a_mac_shows_every_notice_and_older_settings_get_the_default() {
+        let mac = cfg!(target_os = "macos");
+        let old: Settings = serde_json::from_str(r#"{"server": "https://x.test"}"#).unwrap();
+        let n = old.notices;
+        assert_eq!([n.messages, n.hitl, n.failures, n.alarms, n.team], [mac; 5]);
+        assert!(n.enabled && n.shows_confirms());
+        let partial: Settings = serde_json::from_str(r#"{"notices": {"hitl": false}}"#).unwrap();
+        assert_eq!((partial.notices.hitl, partial.notices.messages), (false, mac));
+        let mut n = partial.notices;
+        assert!(n.set("confirms", false) && !n.shows_confirms());
+        assert!(!n.set("unknown", true));
     }
 }

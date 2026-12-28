@@ -11,7 +11,7 @@ import { api } from "../api";
 import { errorMessage, useT } from "../i18n";
 import { Tabs } from "../components/Tabs";
 import { Badge } from "../components/ui";
-import type { InboxItem } from "../components/collab/model";
+import { isNotice, type InboxItem } from "../components/collab/model";
 import FoldersPane from "../components/collab/FoldersPane";
 import InboxPane, { type TabId } from "../components/collab/InboxPane";
 import TeamPane from "../components/collab/TeamPane";
@@ -41,8 +41,9 @@ export default function Collab({ onOpenInVault, onUnread, me = "", tick = 0 }: {
   const loadInbox = useCallback(() => guard(async () => {
     const r = await api<{ items: InboxItem[]; unread: number }>("GET", "/api/inbox?limit=100");
     setInbox(r.items);
-    setUnread(r.unread);
-    onUnread?.(r.unread);
+    // Bot notices are counted on the bell and on each bot, not in this tab.
+    setUnread(Math.max(0, r.unread - r.items.filter((i) => isNotice(i) && !i.read_at).length));
+    onUnread?.(r.unread); // the shell subtracts them itself
   }), [guard, onUnread]);
   useEffect(() => { void loadInbox(); }, [loadInbox, tick]);
 

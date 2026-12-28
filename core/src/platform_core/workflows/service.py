@@ -72,7 +72,7 @@ SubflowRun = Callable[[str, dict[str, Any], dict[str, Any]], Awaitable[dict[str,
 # (possibly agent-authored) manifest reach interactive or privileged surfaces.
 DENIED_TOOLS = frozenset({
     "terminal", "ask_user", "browser", "page", "site_credentials",
-    "skill_manage", "notify_user", "edit_profile", "workflow_manage",
+    "skill_manage", "notify_user", "deliver_message", "edit_profile", "workflow_manage",
 })
 
 
@@ -201,6 +201,8 @@ class WorkflowService:
         sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
         allowed: Callable[[], bool] = lambda: True,
         on_gate: Callable[[dict[str, Any]], Awaitable[None] | None] | None = None,
+        on_gate_closed: Callable[[str], None] | None = None,
+        on_failed: Callable[[dict[str, Any]], None] | None = None,
     ) -> None:
         self.store = store
         # Group permission (``can_workflows``), re-read on every call so that
@@ -212,6 +214,8 @@ class WorkflowService:
         )
         self._tasks: dict[str, asyncio.Task[Any]] = {}
         self._on_gate = on_gate
+        self._on_gate_closed = on_gate_closed
+        self._on_failed = on_failed
         # called (sync, best-effort) whenever the set of enabled workflows may have changed
         self.on_triggers_changed: Callable[[], None] | None = None
         self._loop: asyncio.AbstractEventLoop | None = None
@@ -476,6 +480,13 @@ class WorkflowService:
                 depth=depth,
             )
             self._nudge()
+            # a failed subflow fails its parent, which is the one that speaks
+            if (status == FAILED and self._on_failed is not None
+                    and (run.get("trigger") or {}).get("type") != "subflow"):
+                try:
+                    self._on_failed(self._failure_info(wf, run_id))
+                except Exception:  # noqa: BLE001 — a notifier bug must not fail the run
+                    log.exception("workflow failure notifier failed")
         elif status == PAUSED and self._on_gate is not None:
             try:
                 res = self._on_gate(self._gate_info(wf, run_id))
@@ -484,6 +495,17 @@ class WorkflowService:
             except Exception:  # noqa: BLE001 — a notifier bug must not fail the run
                 log.exception("workflow gate notifier failed")
         return status
+
+    def _failure_info(self, wf: Workflow, run_id: str) -> dict[str, Any]:
+        info = {"workflow_id": wf.id, "workflow_name": wf.name or wf.id, "run_id": run_id,
+                "error": "", "session_id": ""}
+        for ev in self.store.stage_states(run_id).values():
+            if ev["status"] == FAILED:
+                out = ev.get("output")
+                info["error"] = str(ev.get("error") or "")
+                info["session_id"] = str(out.get("session_id") or "") if isinstance(out, dict) else ""
+                break
+        return info
 
     def _gate_info(self, wf: Workflow, run_id: str) -> dict[str, Any]:
         for sid, ev in self.store.stage_states(run_id).items():
@@ -510,6 +532,11 @@ class WorkflowService:
             raise KeyError(run_id)
         wf, _ = self.load(run["workflow_id"])
         self.executor.resume(wf, run_id, answer=answer)
+        if self._on_gate_closed is not None:
+            try:
+                self._on_gate_closed(run_id)
+            except Exception:  # noqa: BLE001
+                log.exception("workflow gate-closed notifier failed")
         return await self._launch(wf, run_id, wait)
 
     def status(self, run_id: str, *, outputs: bool = False) -> dict[str, Any]:

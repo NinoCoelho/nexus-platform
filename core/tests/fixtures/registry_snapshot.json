@@ -63,6 +63,7 @@
    "page",
    "site_credentials",
    "notify_user",
+   "deliver_message",
    "agent_delegate",
    "delegate_status",
    "nexus_sessions",
@@ -95,7 +96,7 @@
    "history_recall",
    "tool_search"
   ],
-  "registered_hash": "8a44488fe24ee751f58887f0aa9e7771e9477ddad99e5028a8ca1022156c8d3d"
+  "registered_hash": "6572ed8c5855ec2b5d8bafb64813a57069c62ec04ee99f925ad157b1df1c743c"
  },
  "default_discovery_off": {
   "advertised": [
@@ -119,6 +120,7 @@
    "site_credentials",
    "browser",
    "notify_user",
+   "deliver_message",
    "nexus_sessions",
    "session_dispatch",
    "bot_config",
@@ -148,7 +150,7 @@
    "context_status",
    "history_recall"
   ],
-  "advertised_hash": "fe550e903c1082642cc07078778ab3fc40cb3d3177d6f18075baba694cc04d1d",
+  "advertised_hash": "2477253953756d1c076d955af8b4a109d8184cca97764ef7b646d91cac47dcf8",
   "registered": [
    "skills_list",
    "skill_view",
@@ -170,6 +172,7 @@
    "site_credentials",
    "browser",
    "notify_user",
+   "deliver_message",
    "nexus_sessions",
    "session_dispatch",
    "bot_config",
@@ -199,7 +202,7 @@
    "context_status",
    "history_recall"
   ],
-  "registered_hash": "fe550e903c1082642cc07078778ab3fc40cb3d3177d6f18075baba694cc04d1d"
+  "registered_hash": "2477253953756d1c076d955af8b4a109d8184cca97764ef7b646d91cac47dcf8"
  },
  "default_discovery_on": {
   "advertised": [
@@ -243,6 +246,7 @@
    "site_credentials",
    "browser",
    "notify_user",
+   "deliver_message",
    "nexus_sessions",
    "session_dispatch",
    "bot_config",
@@ -273,7 +277,7 @@
    "history_recall",
    "tool_search"
   ],
-  "registered_hash": "9fb077e7019bc9f550f2958ac2f2bc7ebf16a3dda557ef8a19ad47dd0d8ce9ff"
+  "registered_hash": "3d72323c827294cf11eeb34b23e437a555c723f5222ce9924272cd9ae42f580f"
  },
  "delegate": {
   "advertised": [
@@ -297,6 +301,7 @@
    "site_credentials",
    "browser",
    "notify_user",
+   "deliver_message",
    "agent_delegate",
    "delegate_status",
    "nexus_sessions",
@@ -328,7 +333,7 @@
    "context_status",
    "history_recall"
   ],
-  "advertised_hash": "771f7dfdba05de42f6c141ac8fd2f97bb3cbfd9a0a2a171bac9f9ef823bde8a0",
+  "advertised_hash": "25dfa57c4145c3443e9b6f5dce1dd6c538ce43094c04f987f346efbee744bce2",
   "registered": [
    "skills_list",
    "skill_view",
@@ -350,6 +355,7 @@
    "site_credentials",
    "browser",
    "notify_user",
+   "deliver_message",
    "agent_delegate",
    "delegate_status",
    "nexus_sessions",
@@ -381,7 +387,7 @@
    "context_status",
    "history_recall"
   ],
-  "registered_hash": "771f7dfdba05de42f6c141ac8fd2f97bb3cbfd9a0a2a171bac9f9ef823bde8a0"
+  "registered_hash": "25dfa57c4145c3443e9b6f5dce1dd6c538ce43094c04f987f346efbee744bce2"
  },
  "delegate_acp": {
   "advertised": [
@@ -406,6 +412,7 @@
    "site_credentials",
    "browser",
    "notify_user",
+   "deliver_message",
    "agent_delegate",
    "delegate_status",
    "nexus_sessions",
@@ -437,7 +444,7 @@
    "context_status",
    "history_recall"
   ],
-  "advertised_hash": "b3793d6af4b95ae58fcacd47be69e2e35689ca17e807b0c0eb436ff5d43547ef",
+  "advertised_hash": "1e322a9ae1e1cc040ebcb0e3942474606037e97c5bfc75cda20957eb7b4ec7fb",
   "registered": [
    "skills_list",
    "skill_view",
@@ -460,6 +467,7 @@
    "site_credentials",
    "browser",
    "notify_user",
+   "deliver_message",
    "agent_delegate",
    "delegate_status",
    "nexus_sessions",
@@ -491,7 +499,7 @@
    "context_status",
    "history_recall"
   ],
-  "registered_hash": "b3793d6af4b95ae58fcacd47be69e2e35689ca17e807b0c0eb436ff5d43547ef"
+  "registered_hash": "1e322a9ae1e1cc040ebcb0e3942474606037e97c5bfc75cda20957eb7b4ec7fb"
  },
  "delegate_acp_discovery": {
   "advertised": [
@@ -538,6 +546,7 @@
    "site_credentials",
    "browser",
    "notify_user",
+   "deliver_message",
    "agent_delegate",
    "delegate_status",
    "nexus_sessions",
@@ -570,7 +579,7 @@
    "history_recall",
    "tool_search"
   ],
-  "registered_hash": "af43d0a809771f1e55b124b97f15549b7b2fc91cce05d8e83963f323ca4cc4a7"
+  "registered_hash": "2099b7242988f28bf8b210d0612d54b74fac1a9ce0c216018fca891b5261b675"
  },
  "profile_tool": {
   "advertised": [
@@ -617,6 +626,7 @@
    "site_credentials",
    "browser",
    "notify_user",
+   "deliver_message",
    "agent_delegate",
    "delegate_status",
    "nexus_sessions",
@@ -650,7 +660,7 @@
    "history_recall",
    "tool_search"
   ],
-  "registered_hash": "897181b36cfbd0a3e01c3237127d401d92183cee9ff9688b222d61f7c995ce9c"
+  "registered_hash": "0b432e34273515caa6110830e76b59e7fe688cb2be535a38b6624fcd9911aed9"
  },
  "search_ddgs": {
   "advertised": [
@@ -697,6 +707,7 @@
    "site_credentials",
    "browser",
    "notify_user",
+   "deliver_message",
    "agent_delegate",
    "delegate_status",
    "nexus_sessions",
@@ -730,7 +741,7 @@
    "history_recall",
    "tool_search"
   ],
-  "registered_hash": "f5e99b5d982dba69ac730ba703ba7e0f65f90a7e96aa60daa6825d44ea1d6f40"
+  "registered_hash": "b105a7db8d411237a2763411f1489f0cf1bab6387d3c26f4e9ed905efdd5bfa1"
  },
  "search_no_key": {
   "advertised": [
@@ -777,6 +788,7 @@
    "site_credentials",
    "browser",
    "notify_user",
+   "deliver_message",
    "agent_delegate",
    "delegate_status",
    "nexus_sessions",
@@ -809,6 +821,6 @@
    "history_recall",
    "tool_search"
   ],
-  "registered_hash": "af43d0a809771f1e55b124b97f15549b7b2fc91cce05d8e83963f323ca4cc4a7"
+  "registered_hash": "2099b7242988f28bf8b210d0612d54b74fac1a9ce0c216018fca891b5261b675"
  }
 }
