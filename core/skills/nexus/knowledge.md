@@ -306,6 +306,8 @@ Per group (set in Admin > Groups or `POST/PATCH /admin/groups`):
 
 **Cached input tokens:** Admin > Usage shows how many of the input tokens the provider read from its prompt cache (`cached_input_tokens` in `usage_events`, from `prompt_tokens_details.cached_tokens`). They are already part of the input total; cost and quota are computed as before. 0 = nothing cached or the provider does not report it; calls made before this was recorded also show 0. To keep the cache working, the clock and the context-pressure hint travel at the end of the last message, not in the system prompt.
 
+**Claude Code cache marker:** the gateway marks the end of the conversation for caching, with a 1 hour lifetime (subscription sign-in) or 5 minutes (API key, or past the plan's usage). If the API refuses both, it answers without the marker and logs `claude refused our cache breakpoint`; then only instructions and tools are cached and usage is higher.
+
 Keywords: quota, quota_monthly_usd, gate_weekly_pct, resets_per_month, reset_release_pct, reset_source, 402, quota_exceeded, usage, cost, cost_usd, spending, cota, limite mensal, gate semanal, reset de cota, consumo, custo, uso, cached tokens, prompt cache, tokens em cache
 
 ## admin console tabs and org-wide settings endpoints
