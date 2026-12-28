@@ -18,6 +18,9 @@ import re
 import time
 from typing import Awaitable, Callable
 
+from .kb import KbRetriever
+from .profile import MeetingContext, system_block
+
 log = logging.getLogger(__name__)
 
 # (system, user, fast) -> text. ``fast`` picks the cheap non-thinking model; otherwise the default model.
@@ -53,7 +56,7 @@ CATALOG: dict[str, str] = {
     "catch_up": "Summarize the last part of the meeting for someone who just joined: topic, decisions, what is being discussed now.",
 }
 
-_LANG = {"pt": "Portuguese (Brazil)", "en": "English", "es": "Spanish"}
+_LANG = {"pt": "Portuguese (Brazil)", "en": "English", "es": "Spanish", "fr": "French", "de": "German", "it": "Italian"}
 
 _TOPIC_SYSTEM = (
     "You follow a live meeting transcript. Decide what the meeting is REALLY about. Ignore small talk, greetings "
@@ -157,8 +160,10 @@ class TopicTracker:
 
 
 class InsightEngine:
-    def __init__(self, complete: Complete, emit: Emit, lang: str = "pt", clock: Callable[[], float] = time.monotonic) -> None:
+    def __init__(self, complete: Complete, emit: Emit, lang: str = "pt", clock: Callable[[], float] = time.monotonic, context: "MeetingContext | None" = None, kb: "KbRetriever | None" = None) -> None:
         self._complete, self._emit, self._clock = complete, emit, clock
+        self._kb = kb
+        self._pin = system_block(context)  # persona + brief: in every system prompt, so the history summary cannot drop them
         self._lang = _LANG.get(lang) or "the language the meeting is mostly spoken in"
         self.enabled = False
         self.topic = TopicTracker()
@@ -179,6 +184,10 @@ class InsightEngine:
         self._topic_due = clock() + TOPIC_EVERY_S
         self._busy = False
         self._task: asyncio.Task | None = None
+
+    def set_language(self, code: str) -> None:
+        """The meeting language was detected or chosen after the start: later cards, drafts and the report follow it."""
+        self._lang = _LANG.get(code) or "the language the meeting is mostly spoken in"
 
     def feed(self, line: str) -> None:
         self.lines.append(line)
@@ -247,7 +256,7 @@ class InsightEngine:
         try:
             self._topic_due = self._clock() + TOPIC_EVERY_S
             user = f"Previous topic: {self.topic.topic or '(none yet)'}\n\nTranscript:\n{self._recent()}"
-            data = parse_json(await self._complete(_TOPIC_SYSTEM.replace("{lang}", self._lang), user, True))
+            data = parse_json(await self._complete(_TOPIC_SYSTEM.replace("{lang}", self._lang) + self._pin, user, True))
             self.topic.update(str(data.get("topic") or ""), bool(data.get("same_as_previous")))
             await self._emit({"type": "topic", "topic": self.topic.topic, "locked": self.topic.locked})
         finally:
@@ -313,10 +322,11 @@ class InsightEngine:
             end = len(self.lines)
             start = min(self._cursor, end)
             await self._compact()
-            system = _INSIGHT_SYSTEM.format(n=_MAX_CARDS, m=_MAX_ACTIONS, kinds=list(_KINDS), lang=self._lang)
+            system = _INSIGHT_SYSTEM.format(n=_MAX_CARDS, m=_MAX_ACTIONS, kinds=list(_KINDS), lang=self._lang) + self._pin
             user = self._round_message(start, end)
             log.info("[meeting] insight round: +%d lines, history %d msgs / %d chars", end - start, len(self._hist), self._hist_chars())
-            raw = await self._ask(system, user, True, list(self._hist))
+            ref = await self._kb.block("\n".join(self.lines[start:end])[-1500:]) if self._kb else ""
+            raw = await self._ask(system, f"{user}\n\n{ref}" if ref else user, True, list(self._hist))
             self._cursor, self._last_run = end, self._clock()
             cards, actions = parse_insights(raw, self._shown, {r.lower() for r in self.rejected} | {d.lower() for d in self.done})
             self._hist += [("user", user), ("assistant", self._abbreviate(cards, actions))]
@@ -343,7 +353,10 @@ class InsightEngine:
         )
         if notes:
             user += f"\n\nNotes:\n{notes[:2000]}"
-        return (await self._complete(_ARTIFACT_SYSTEM.replace("{lang}", self._lang), user, False)).strip()
+        ref = await self._kb.block(f"{prompt}\n{self.topic.topic}\n{chr(10).join(self.lines[-12:])}"[-1500:]) if self._kb else ""
+        if ref:
+            user += f"\n\n{ref}"
+        return (await self._complete(_ARTIFACT_SYSTEM.replace("{lang}", self._lang) + self._pin, user, False)).strip()
 
 
 def make_complete(agent) -> Complete:

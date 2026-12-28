@@ -65,6 +65,8 @@ pub struct Settings {
     pub local_stt: bool,
     /// Which on-screen notices this computer shows.
     pub notices: Notices,
+    /// Meeting language: `auto` (detect from the first utterances, then keep it) or a Whisper code (`pt`, `en`…).
+    pub meeting_language: String,
 }
 
 /// One switch per kind of dialog. A Mac shows everything; on other systems only the confirmation of
@@ -140,6 +142,7 @@ impl Default for Settings {
             onboarded: false,
             local_stt: false,
             notices: Notices::default(),
+            meeting_language: "auto".into(),
         }
     }
 }

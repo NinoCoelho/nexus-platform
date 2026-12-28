@@ -127,6 +127,21 @@ pub async fn meeting_targets(core: State<'_, Arc<crate::core::Core>>) -> Result<
     r.json().await.map_err(|e| e.to_string())
 }
 
+/// The meeting profiles in the user's vault (`meetings/_profiles/*.md`): `{profiles: [{id, name, refs, template}]}`.
+#[tauri::command]
+pub async fn meeting_profiles(core: State<'_, Arc<crate::core::Core>>) -> Result<serde_json::Value, String> {
+    let core = core.inner().clone();
+    let server = crate::pointchat::server_of(&core)?;
+    let mut token = crate::auth::access_token(&core, &server, false).await.map_err(|e| format!("auth: {e:?}"))?;
+    let client = crate::pointchat::http()?;
+    let url = format!("{server}/api/meetings/profiles");
+    let r = crate::pointchat::send_authed(&core, &server, &mut token, |t| client.get(url.clone()).bearer_auth(t).timeout(Duration::from_secs(10))).await?;
+    if !r.status().is_success() {
+        return Err(format!("http {}", r.status().as_u16()));
+    }
+    r.json().await.map_err(|e| e.to_string())
+}
+
 /// Creates the chosen items as cards / all-day events. Nothing is sent without a destination.
 #[tauri::command]
 pub async fn meeting_send_actions(

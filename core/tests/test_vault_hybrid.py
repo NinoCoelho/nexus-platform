@@ -179,3 +179,11 @@ def test_vector_pool_is_capped_for_large_limits(idx):
     eng = FakeEngine([_chunk("misc.md")])
     run(vh.hybrid_search("budget", limit=100, engine=eng))
     assert eng.calls == [("budget", vh._VECTOR_POOL_MAX)]
+
+
+def test_scoped_loose_search_over_a_real_index(idx):
+    from platform_core import vault_hybrid as vh
+
+    res = asyncio.run(vh.hybrid_search("scheduler budget latency", 5, engine=None, scope=["notes"], any_term=True))
+    assert [r["path"] for r in res["results"]] == ["notes/kernel.md"]
+    assert asyncio.run(vh.hybrid_search("scheduler budget latency", 5, engine=None))["results"] == [], "all-words stays strict"
