@@ -77,6 +77,17 @@ pub async fn stt_download(core: State<'_, Arc<Core>>, events: Channel<InvokeResp
     r
 }
 
+/// First meeting of the standalone app without the model: fetch it for the next one (this one transcribes on the
+/// server). `download` itself refuses a second one at a time; a failure only means trying again next meeting.
+pub fn download_in_background(dir: std::path::PathBuf) {
+    let Some(m) = models::find(models::default_id()) else { return };
+    tauri::async_runtime::spawn(async move {
+        if let Err(e) = models::download(&dir, m, |_, _| {}).await {
+            crate::warn!("meeting: background model download failed: {e}");
+        }
+    });
+}
+
 #[tauri::command]
 pub fn stt_remove(core: State<'_, Arc<Core>>) -> SttStatus {
     if let Some(m) = models::find(models::default_id()) {

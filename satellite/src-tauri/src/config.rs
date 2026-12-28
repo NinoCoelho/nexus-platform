@@ -140,7 +140,8 @@ impl Default for Settings {
             delegate_agents: agents,
             max_concurrent_calls: 8,
             onboarded: false,
-            local_stt: false,
+            // the standalone app has its server on this computer: transcribing here is the better default
+            local_stt: crate::flavor::STANDALONE,
             notices: Notices::default(),
             meeting_language: "auto".into(),
         }

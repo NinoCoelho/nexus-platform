@@ -1200,7 +1200,8 @@ on<string>("panel-view", (v) => { state.view = v as View; render(); });
 on<string>("panel-mode", (m) => { state.expanded = m === "window"; render(); });
 // The pill (src/../public/dock.html) asks for mute/stop here: this page owns the call and the conversation.
 on<string>("dock-action", (a) => {
-  if (a === "mute") { if (meetingOn()) state.meeting?.toggleMute(); else state.voice?.toggleMute(); }
+  if (a === "meeting") { if (!meetingOn() && !state.meetingAsk && !state.meetingPick) void toggleMeeting(); }
+  else if (a === "mute") { if (meetingOn()) state.meeting?.toggleMute(); else state.voice?.toggleMute(); }
   else if (a === "stop") void (meetingOn() ? state.meeting?.stop() : voiceOn() ? state.voice?.stop() : state.chat.busy ? stopChat() : undefined);
 });
 on<null>("notices", () => void call<Notice[]>("notice_list").then((l) => { state.notices = l; if (state.view === "notices") render(); }));

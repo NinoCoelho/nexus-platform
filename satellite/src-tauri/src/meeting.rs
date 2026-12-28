@@ -152,6 +152,9 @@ pub async fn meeting_start(
             Ok(t) => (Some(t), String::new()),
             Err(e) => {
                 crate::warn!("meeting: local transcription unavailable: {e}");
+                if crate::flavor::STANDALONE && e == "model_missing" {
+                    crate::localstt::download_in_background(core.data_dir.clone());
+                }
                 (None, e)
             }
         }
@@ -369,9 +372,9 @@ pub fn meeting_stop() {
             let _ = m.tx.try_send(stop);
         }
         let abort = m.abort.clone();
-        // The server drains and files the transcript, then writes the final report (a minute or two for a long meeting); a hung socket must not outlive that.
+        // The server drains and files the transcript, then writes the final report (minutes for a long meeting on a small local model; the server gives up at 930 s); a hung socket must not outlive that.
         tauri::async_runtime::spawn(async move {
-            tokio::time::sleep(Duration::from_secs(300)).await;
+            tokio::time::sleep(Duration::from_secs(960)).await;
             abort.abort();
         });
     }

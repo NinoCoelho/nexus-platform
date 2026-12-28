@@ -728,6 +728,16 @@ API (all gated by `can_voice`): `GET /meetings?q=&tag=`, `GET|PATCH|DELETE /meet
 
 Keywords: meetings list, search meetings, meeting history, rename meeting, delete meeting, tags, redo report, export, import, profiles; reuniões, histórico de reuniões, buscar reunião, renomear, apagar, etiquetas, refazer relatório, exportar, importar, perfis
 
+## meeting transcript cleanup, long-meeting reports, meeting shortcut
+
+Transcript cleanup (server and on-device speech-to-text): noise without speech is not transcribed (server STT), and the usual Whisper inventions are dropped live: lone fillers ("ok", "tchau", "gracias"), subtitle phrases, loops, wrong alphabet for the chosen language, and microphone lines that only repeat what the system audio said seconds earlier (speaker echo). At the end a second pass removes out-of-order echoes and bursts of tiny lines; the untouched text is then kept as `meetings/<id>/transcript.raw.md`. "A line I said is missing": check the raw file.
+
+Report on long meetings or small local models: direct, then in parts (rolling note), then by sections, and if no model answers a report made without AI (front matter `report: fallback`). Redo report never replaces a good report with the no-AI one; it answers 502 and keeps the old one. It may take up to 15 minutes.
+
+Satellite shortcut Ctrl+Alt+M (Control+Option+M on a Mac) opens the chat and starts a meeting (it never stops one). The standalone Mac app transcribes on the computer by default on new installs; without the model the first meeting uses the server and the model (574 MB) downloads in the background.
+
+Keywords: meeting transcript missing lines, hallucination, echo, long meeting report, fallback report, meeting shortcut, local transcription; linhas faltando na transcrição, alucinação, eco, relatório de reunião longa, atalho de reunião, transcrição local
+
 ## satellite meeting mode: listen to a meeting and keep a live transcript in the vault (/meeting/ws, system audio, limits)
 
 Meeting mode (record icon in the satellite chat box) listens to the user's microphone AND the system audio (the other participants of Meet/Teams/Zoom), transcribes in real time and files the transcript at `meetings/<YYYY-MM-DD-HHMM>/transcript.md` in the user's vault (frontmatter `type: meeting-transcript`, lines like `[00:03:12] **Você:** ...` / `**Outros:** ...`). It is listen-only: the agent never speaks and no chat turn is started.

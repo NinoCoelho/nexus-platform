@@ -156,7 +156,10 @@ async def meeting_ws(ws: WebSocket) -> None:
 
     client_stt = start.get("stt") == "client"
     stt_fn = _stt_for(_start_language(start))
-    meeting = MeetingSession(rate, stt_fn, tf, emit_and_feed, client_stt=client_stt)
+    # Only a language the client actually sent: the account fallback is a guess, and a wrong one would drop speech.
+    spoken = start.get("language")
+    spoken = spoken if isinstance(spoken, str) and _LANG_CODE.match(spoken) else None
+    meeting = MeetingSession(rate, stt_fn, tf, emit_and_feed, client_stt=client_stt, language=spoken)
     meeting.start()
     engine.start()
     await ws.send_json({"type": "ready", "meeting_id": tf.meeting_id, "folder": tf.folder, "sample_rate": rate, "stt": "client" if client_stt else "server", "profile": mctx.name, "vocab": vocabulary(mctx, title)})
@@ -197,8 +200,11 @@ async def meeting_ws(ws: WebSocket) -> None:
                     if pin:
                         pin(code)
                     engine.set_language(code)
-                elif code == "auto" and pin:
-                    pin(None)
+                    meeting.language = code
+                elif code == "auto":
+                    meeting.language = None
+                    if pin:
+                        pin(None)
             elif kind == "insights":
                 await engine.set_enabled(bool(ctl.get("enabled")))
             elif kind == "dismiss":
@@ -248,7 +254,7 @@ async def meeting_ws(ws: WebSocket) -> None:
                     artifacts=drafts,
                     context=mctx,
                 ),
-                timeout=200,
+                timeout=meeting_report.BUDGET_S + 30,
             )
         except Exception as exc:  # noqa: BLE001 — the transcript is already safe; a failed report is a message, not a loss
             log.warning("[meeting] report failed: %s", exc)
@@ -380,7 +386,7 @@ async def meeting_regenerate(meeting_id: str, body: ReportRequest, request: Requ
     with _meeting_errors():
         complete = make_complete(getattr(request.app.state, "agent", None))
         try:
-            await asyncio.wait_for(meeting_report.regenerate(complete, meeting_id, body.instructions), timeout=200)
+            await asyncio.wait_for(meeting_report.regenerate(complete, meeting_id, body.instructions), timeout=meeting_report.BUDGET_S + 30)
         except meeting_store.MeetingError:
             raise
         except Exception as exc:  # noqa: BLE001 — model down or slow: the old report stays

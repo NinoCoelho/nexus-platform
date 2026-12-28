@@ -1,6 +1,7 @@
 """Meeting mode: two-channel capture -> ordered transcript in the vault, /meeting/ws protocol."""
 import array
 import json
+import math
 
 import pytest
 from fastapi import FastAPI
@@ -17,7 +18,9 @@ FRAME = RATE * 2 // 50  # 20 ms
 
 
 def _tone(ms, amp=3000):
-    return array.array("h", [amp if i % 2 else -amp for i in range(RATE * ms // 1000)]).tobytes()
+    """Speech-like enough for the audio gate: a 200 Hz square wave with a syllable-rate envelope."""
+    env = lambda i: 0.6 + 0.4 * math.sin(2 * math.pi * 4 * i / RATE)  # noqa: E731
+    return array.array("h", [int((amp if i // 40 % 2 else -amp) * env(i)) for i in range(RATE * ms // 1000)]).tobytes()
 
 
 def _silence(ms):

@@ -92,6 +92,12 @@ fn pointchat_shortcut() -> tauri_plugin_global_shortcut::Shortcut {
     Shortcut::new(Some(m | Modifiers::SHIFT), Code::Space)
 }
 
+/// Ctrl+Alt+M (Control+Option+M on a Mac): opens the chat and starts a meeting. Never stops one.
+fn meeting_shortcut() -> tauri_plugin_global_shortcut::Shortcut {
+    use tauri_plugin_global_shortcut::{Code, Modifiers, Shortcut};
+    Shortcut::new(Some(Modifiers::CONTROL | Modifiers::ALT), Code::KeyM)
+}
+
 fn build_menu(app: &AppHandle, s: &StatusView, lang: Lang) -> tauri::Result<tauri::menu::Menu<tauri::Wry>> {
     let paused = s.state == ConnState::Paused;
     let paired = s.state != ConnState::Unpaired;
@@ -633,6 +639,10 @@ pub fn run() {
                     if ev.state() == tauri_plugin_global_shortcut::ShortcutState::Pressed {
                         if *sc == pointchat_shortcut() {
                             crate::pointchat::toggle(app);
+                        } else if *sc == meeting_shortcut() {
+                            use tauri::Emitter;
+                            crate::panel::show_view(app, "chat");
+                            let _ = app.emit_to(crate::panel::LABEL, "dock-action", "meeting");
                         } else {
                             let core = app.state::<Arc<Core>>().inner().clone();
                             crate::hud::stop(app, &core);
@@ -868,6 +878,12 @@ pub fn run() {
                 let sc = Shortcut::new(Some(Modifiers::CONTROL | Modifiers::ALT | Modifiers::SHIFT), Code::Escape);
                 if let Err(e) = handle.global_shortcut().register(sc) {
                     crate::warn!("desktop stop shortcut unavailable: {e}");
+                }
+            }
+            {
+                use tauri_plugin_global_shortcut::GlobalShortcutExt;
+                if let Err(e) = handle.global_shortcut().register(meeting_shortcut()) {
+                    crate::warn!("meeting shortcut unavailable: {e}");
                 }
             }
             if crate::pointchat::supported() {
