@@ -86,7 +86,7 @@ def _loops(text: str) -> bool:
     w = _words(text)
     if len(w) < 8:
         return False
-    return max(Counter(zip(w, w[1:], w[2:])).values()) >= 4 or len(set(w)) < len(w) * 0.3
+    return max(Counter(zip(w, w[1:], w[2:], strict=False)).values()) >= 4 or len(set(w)) < len(w) * 0.3
 
 
 def is_hallucination(text: str, lang: str | None = None, duration: float | None = None) -> bool:
@@ -125,7 +125,7 @@ def has_speech(pcm: bytes, rate: int = 16000) -> bool:
         level = math.sqrt(sum(s * s for s in f) / size)
         if level < _MIN_RMS:
             continue
-        crossings = sum((a >= 0) != (b >= 0) for a, b in zip(f, f[1:]))
+        crossings = sum((a >= 0) != (b >= 0) for a, b in zip(f, f[1:], strict=False))
         if _ZCR_MIN <= crossings / size * rate / 16000 <= _ZCR_MAX:
             levels.append(level)
     voiced = len(levels)

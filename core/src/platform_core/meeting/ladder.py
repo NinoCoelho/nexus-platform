@@ -163,7 +163,7 @@ def invalid(report: str, template: str, transcript: str) -> str:
     if len(transcript) > 4000 and wanted >= 2 and sum(r.startswith("#") for r in rows) * 2 < wanted:
         return "the report ignores the template"
     run = 1
-    for a, b in zip(rows, rows[1:]):
+    for a, b in zip(rows, rows[1:], strict=False):
         run = run + 1 if a == b and len(a) >= 6 else 1
         if run >= 8:
             return "the model got stuck in a loop"

@@ -74,7 +74,7 @@ def coverage(chunks: list[str], report: str) -> float:
     bodies = ["\n".join(s) for s in said]
     df = Counter(w for b in bodies for w in {w for w in _words(b) if len(w) >= 6})
     note, total, found = report.lower(), 0, 0
-    for lines_said, body in zip(said, bodies):
+    for lines_said, body in zip(said, bodies, strict=True):
         terms = set(_top([w for w in _words(body) if len(w) >= 2 and any(ch.isdigit() for ch in w)]))
         terms |= set(_top(_proper(lines_said)))
         terms |= set(_keywords(body, df, max(len(chunks), 1), 6))
