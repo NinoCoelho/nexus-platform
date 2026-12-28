@@ -25,6 +25,15 @@ def out(*cmd: str) -> str:
     return subprocess.run(cmd, capture_output=True, text=True, check=True).stdout
 
 
+def sign(cmd: list[str], path: Path, attempts: int = 3) -> None:
+    for attempt in range(1, attempts + 1):
+        r = subprocess.run([*cmd, str(path)], capture_output=True, text=True)
+        if r.returncode == 0:
+            return
+        print(f"codesign failed ({attempt}/{attempts}) {path}: {r.stderr.strip()[-300:]}", file=sys.stderr)
+    raise subprocess.CalledProcessError(r.returncode, [*cmd, str(path)])
+
+
 def machos(root: Path) -> list[Path]:
     found = []
     for p in root.rglob("*"):
@@ -86,9 +95,9 @@ def main() -> int:
         # Not for ad hoc: hardened runtime validates the Team ID of every library,
         # and an ad hoc signature has none (nothing would load).
         cmd += ["--options", "runtime", "--timestamp"]
-    batches = [files[i:i + 25] for i in range(0, len(files), 25)]
+    # One file per call: in a long batch codesign can fail with "timestamps differ by N seconds".
     # list(): re-raises the first signing failure
-    list(pool.map(lambda b: out(*cmd, *map(str, b)), batches))
+    list(pool.map(lambda f: sign(cmd, f), files))
     print(f"{len(files)} native files checked and signed")
     return 0
 
