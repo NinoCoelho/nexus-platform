@@ -972,7 +972,10 @@ def build_system_prompt(
     coordinator: bool = False,
     coordinator_guest: bool = False,
     profile: str = "full",
+    include_time: bool = True,
 ) -> str:
+    """``include_time=False``: the caller sends the clock itself, after the conversation
+    (``platform_core.turn_note``), so that a new minute does not void the prompt cache."""
     _migrate_legacy_memory()
     austere = profile in ("compact", "minimal")
     minimal = profile == "minimal"
@@ -1107,11 +1110,12 @@ def build_system_prompt(
     parts.append(CACHE_BREAKPOINT_MARKER)
 
     # ── volatile zone ──────────────────────────────────────────────────────
-    # Per-call or per-session content. The time block in particular changes
-    # every minute, and it used to sit second in the prompt — which made the
-    # whole prefix byte-unstable and left nothing cacheable at all.
-    parts.append("")
-    parts.append(_time_location_block())
+    # Per-session content. It must stay the same between the calls of a turn:
+    # the conversation comes after it, so any change here re-sends all of it
+    # uncached. What changes per call goes in ``platform_core.turn_note``.
+    if include_time:
+        parts.append("")
+        parts.append(_time_location_block())
 
     surface_block = _surface_block()
     if surface_block:

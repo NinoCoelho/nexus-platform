@@ -131,6 +131,10 @@ export default function UsageSection({ users }: { users: UserRow[] }) {
               <input readOnly className="num" value={fmtNumber(detail.input_tokens ?? 0)} />
             </label>
             <label className="settings-field">
+              <span>{t("org.usage.tokensCached")}</span>
+              <input readOnly className="num" value={fmtNumber(detail.cached_input_tokens ?? 0)} />
+            </label>
+            <label className="settings-field">
               <span>{t("org.usage.tokensOut")}</span>
               <input readOnly className="num" value={fmtNumber(detail.output_tokens ?? 0)} />
             </label>
@@ -223,6 +227,7 @@ function UsageByModel() {
               <th>{t("org.usage.colStrategy")}</th>
               <th>{t("org.usage.colCalls")}</th>
               <th>{t("org.usage.colTokens")}</th>
+              <th title={t("org.usage.cachedHelp")}>{t("org.usage.colCached")}</th>
               <th>{t("org.usage.colCost")}</th>
             </tr>
           </thead>
@@ -239,6 +244,7 @@ function UsageByModel() {
                 <td className="num">
                   {fmtNumber((r.input_tokens ?? 0) + (r.output_tokens ?? 0))}
                 </td>
+                <td className="num">{fmtNumber(r.cached_input_tokens)}</td>
                 <td className="num">{fmtCurrency(Number(r.cost_usd), "USD", 4)}</td>
               </tr>
             ))}

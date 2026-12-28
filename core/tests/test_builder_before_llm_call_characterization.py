@@ -17,6 +17,7 @@ from platform_core.agent.context import (
     CONTEXT_PRESSURE,
     CURRENT_SESSION_ID,
     TOOL_BUDGET_EXCEEDED,
+    TURN_NOTE,
 )
 from platform_core.agent.loop import _builder
 from platform_core.skills.registry import SkillRegistry
@@ -119,10 +120,10 @@ def test_carried_context_budget_and_pressure_folded_into_prompt(hook):
     sysmsg = out[0].content
     from platform_core.agent.loop.budget import BUDGET_EXCEEDED_HINT
 
-    assert sysmsg == (
-        "PROMPT" + BUDGET_EXCEEDED_HINT + "<PRESSURE>"
-        + "\n\n[Session Memory\nnotes\n\n[nx:elided] x"
-    )
+    # Only what stays the same between calls is in the prompt; the rest follows the conversation.
+    assert sysmsg == "PROMPT\n\n[Session Memory\nnotes\n\n[nx:elided] x"
+    assert out[1].content == "hi"  # history is never touched
+    assert TURN_NOTE.get().endswith(BUDGET_EXCEEDED_HINT + "<PRESSURE>")
     assert len(out) == 2
 
 

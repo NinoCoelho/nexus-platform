@@ -73,7 +73,9 @@ class TurnAccounting:
         # Real cost from settle (the SAME one the usage_event receives) — the audit reads it
         self.settled: dict[str, float] = {}
 
-    def reconcile(self, used: ModelEntry, input_tokens: int, output_tokens: int) -> None:
+    def reconcile(
+        self, used: ModelEntry, input_tokens: int, output_tokens: int, cached_tokens: int = 0
+    ) -> None:
         # The reservation is the est of the ORIGINAL request (same reservation, no double-
         # booking); the real cost uses the prices of whoever served. The strategy
         # label is the request's (the fallback does not change the strategy) — it goes
@@ -93,6 +95,7 @@ class TurnAccounting:
                 model=used.name,
                 input_tokens=input_tokens,
                 output_tokens=output_tokens,
+                cached_input_tokens=cached_tokens,
             )
         finally:
             USAGE_SESSION.reset(sess_token)
@@ -104,7 +107,7 @@ class TurnAccounting:
         usage = usage or {}
         in_tok = int(usage.get("prompt_tokens") or self.est_in)
         out_tok = int(usage.get("completion_tokens") or self.est_out)
-        self.reconcile(used, in_tok, out_tok)
+        self.reconcile(used, in_tok, out_tok, min(in_tok, cached_input_tokens(usage)))
 
     def release(self) -> None:
         self.platform.quota.release(self.user_id, self.est_usd)
@@ -156,6 +159,17 @@ def candidates_json(ranking: list[Any]) -> str | None:
         dropped = dropped[: len(dropped) // 2]
         text = json.dumps({"ranked": ranked, "discarded": dropped}, ensure_ascii=False)
     return text
+
+
+def cached_input_tokens(usage: dict[str, Any]) -> int:
+    """Input tokens served from the provider's prompt cache; 0 when it does not say.
+
+    ``prompt_tokens_details.cached_tokens`` is the OpenAI field (Z.AI and Claude Code use it too);
+    ``cache_read_input_tokens`` comes from proxies in front of Anthropic."""
+    details = usage.get("prompt_tokens_details")
+    raw = details.get("cached_tokens") if isinstance(details, dict) else None
+    raw = raw or usage.get("cache_read_input_tokens")
+    return max(0, int(raw)) if isinstance(raw, (int, float)) else 0
 
 
 def last_stream_usage(buf: bytes) -> dict[str, Any] | None:

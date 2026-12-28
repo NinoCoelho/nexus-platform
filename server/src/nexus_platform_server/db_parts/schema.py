@@ -60,7 +60,8 @@ CREATE TABLE IF NOT EXISTS usage_events(
   kind TEXT NOT NULL, model TEXT, input_tokens INTEGER DEFAULT 0,
   output_tokens INTEGER DEFAULT 0, cost_usd REAL DEFAULT 0,
   session_id TEXT, call_ref TEXT, strategy TEXT NOT NULL DEFAULT '',
-  upstream_model TEXT NOT NULL DEFAULT '', provider_id TEXT NOT NULL DEFAULT ''
+  upstream_model TEXT NOT NULL DEFAULT '', provider_id TEXT NOT NULL DEFAULT '',
+  cached_input_tokens INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS ix_usage_user_ts ON usage_events(user_id, ts);
 CREATE TABLE IF NOT EXISTS quota_state(
@@ -364,6 +365,8 @@ def apply_schema(store: StoreBase) -> None:
     # NAIE §0.1: who actually served (the logical name stays in `model`)
     self._ensure_column("usage_events", "upstream_model", "TEXT NOT NULL DEFAULT ''")
     self._ensure_column("usage_events", "provider_id", "TEXT NOT NULL DEFAULT ''")
+    # Part of input_tokens the provider served from its prompt cache (0 = none or not reported)
+    self._ensure_column("usage_events", "cached_input_tokens", "INTEGER NOT NULL DEFAULT 0")
     # Old databases already have session_id (original CREATE); ensure
     # covers those created without the column.
     self._ensure_column("usage_events", "session_id", "TEXT")

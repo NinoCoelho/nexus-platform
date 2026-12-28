@@ -626,6 +626,8 @@ export type ModelUsageRow = {
   calls: number;
   input_tokens: number | null;
   output_tokens: number | null;
+  /** Part of input_tokens read from the prompt cache (0 on an old gateway). */
+  cached_input_tokens: number;
   cost_usd: number;
 };
 
@@ -637,6 +639,7 @@ export async function listUsageByModel(): Promise<ModelUsageRow[]> {
     calls: Number(r.calls ?? 0),
     input_tokens: typeof r.input_tokens === "number" ? r.input_tokens : null,
     output_tokens: typeof r.output_tokens === "number" ? r.output_tokens : null,
+    cached_input_tokens: Number(r.cached_input_tokens ?? 0),
     cost_usd: Number(r.cost_usd ?? 0),
   }));
 }

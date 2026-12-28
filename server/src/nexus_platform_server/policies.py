@@ -25,6 +25,8 @@ import re
 from dataclasses import dataclass, field
 from typing import Any, Callable, NamedTuple
 
+from platform_core.turn_note import split as split_note
+
 from .config import ModelEntry
 from .cost_estimator import TurnEstimate, estimate_cost
 
@@ -123,7 +125,7 @@ def _last_user_text(messages: Any) -> str:
     if isinstance(messages, list):
         for msg in reversed(messages):
             if isinstance(msg, dict) and msg.get("role") == "user":
-                return message_texts([msg])
+                return split_note(message_texts([msg]).rstrip())[0]
     return ""
 
 

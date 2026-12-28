@@ -304,7 +304,9 @@ Per group (set in Admin > Groups or `POST/PATCH /admin/groups`):
 - Admin: `POST /admin/users/{id}/quota-reset` (ignores the resets-left limit; does not count as used), `GET /admin/users/{id}/quota`.
 - Usage/cost: `GET /admin/usage?user_id=&start=&end=` (ISO) aggregates per user: calls, input_tokens, output_tokens, cost_usd. Cost uses `input_price_per_mtok` / `output_price_per_mtok` of the model entry. UI: Admin > Usage & Quota.
 
-Keywords: quota, quota_monthly_usd, gate_weekly_pct, resets_per_month, reset_release_pct, reset_source, 402, quota_exceeded, usage, cost, cost_usd, spending, cota, limite mensal, gate semanal, reset de cota, consumo, custo, uso
+**Cached input tokens:** Admin > Usage shows how many of the input tokens the provider read from its prompt cache (`cached_input_tokens` in `usage_events`, from `prompt_tokens_details.cached_tokens`). They are already part of the input total; cost and quota are computed as before. 0 = nothing cached or the provider does not report it; calls made before this was recorded also show 0. To keep the cache working, the clock and the context-pressure hint travel at the end of the last message, not in the system prompt.
+
+Keywords: quota, quota_monthly_usd, gate_weekly_pct, resets_per_month, reset_release_pct, reset_source, 402, quota_exceeded, usage, cost, cost_usd, spending, cota, limite mensal, gate semanal, reset de cota, consumo, custo, uso, cached tokens, prompt cache, tokens em cache
 
 ## admin console tabs and org-wide settings endpoints
 
@@ -1374,7 +1376,7 @@ Platform only. If Claude Code is installed and signed in on the **gateway host**
 - **Terms of use:** Anthropic's terms may not allow using a personal plan through another product. The provider is off until a master creates it, and whoever creates it accepts that risk. For a model everyone can use, create an Anthropic provider with an API key instead.
 - **Never automatic:** `auto`, strategies, routing and fallback skip these models; pick them by name. They never count as local (prompts go to Anthropic), so "Local only" excludes them. Keep another model as the default: with Claude Code alone, `auto` and background tasks (titles, summaries) fail with `no_routable_model` (503).
 - **Sign in on the host** as the OS user that runs the gateway: `claude auth login`. The provider dialog shows the state (`GET /admin/providers/claude-code/status`). CLI not found by the service: set `NEXUS_PLATFORM_CLAUDE_BIN` to its full path.
-- **Limits:** 2 calls at a time (others wait), 10 minutes per call; `temperature`, `max_tokens` and stop sequences are ignored; images work, audio does not. Each tool round resends the conversation (mostly from prompt cache), so long agent sessions use the plan window faster.
+- **Limits:** 2 calls at a time (others wait), 10 minutes per call; `temperature`, `max_tokens` and stop sequences are ignored; images work, audio does not. Each tool round resends the conversation; what was already sent is read from the prompt cache for about 5 minutes, so a long session still uses the plan window faster than a short one. Admin > Usage shows how much came from the cache.
 - **Errors:** `claude_code_missing` (not installed), `claude_code_login` (sign in again), `insufficient_quota` (plan limit reached, wait for the reset), `claude_code_outdated` (update the CLI), `claude_code_timeout`, `provider_url_reserved` (the internal address cannot be typed as a base URL).
 - Running it on each user's own machine through the satellite is not available yet.
 

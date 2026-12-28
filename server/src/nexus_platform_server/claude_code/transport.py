@@ -12,16 +12,26 @@ metering and the model probe need no special case.
 from __future__ import annotations
 
 import json
+import logging
 import time
 from collections.abc import AsyncIterator
 from contextlib import aclosing
+from dataclasses import replace
 from typing import Any
 from urllib.parse import urlsplit
 
 import httpx
 
-from .openai_adapter import ChunkBuilder, ClaudeRequest, build_request, collect
+from .openai_adapter import (
+    ChunkBuilder,
+    ClaudeRequest,
+    build_request,
+    collect,
+    without_breakpoint,
+)
 from .runner import ClaudeCodeError, ClaudeExecutor, LocalClaudeExecutor
+
+_log = logging.getLogger(__name__)
 
 KIND = "claude_code"
 CLAUDE_CODE_HOST = "claude-code.invalid"  # RFC 2606: can never be a real server
@@ -73,6 +83,7 @@ def _data(obj: dict[str, Any]) -> bytes:
 class ClaudeCodeTransport(httpx.AsyncBaseTransport):
     def __init__(self, executor: ClaudeExecutor | None = None) -> None:
         self.executor: ClaudeExecutor = executor or LocalClaudeExecutor()
+        self._breakpoint = True
 
     async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
         if request.method == "GET" and request.url.path == "/v1/models":
@@ -80,7 +91,7 @@ class ClaudeCodeTransport(httpx.AsyncBaseTransport):
         if request.method == "POST" and request.url.path == "/v1/chat/completions":
             body = json.loads(await request.aread())
             try:
-                return await self._chat(build_request(body), bool(body.get("stream")))
+                return await self._answer(build_request(body), bool(body.get("stream")))
             except ClaudeCodeError as exc:
                 return _error(exc)
         return httpx.Response(404, json={"error": {"message": "not found", "code": "not_found"}})
@@ -93,6 +104,19 @@ class ClaudeCodeTransport(httpx.AsyncBaseTransport):
             return _error(ClaudeCodeError(401, "claude_code_login", "not signed in"))
         data = [{"id": m, "object": "model", "context_length": _CONTEXT_WINDOW} for m in MODELS]
         return httpx.Response(200, json={"object": "list", "data": data})
+
+    async def _answer(self, req: ClaudeRequest, stream: bool) -> httpx.Response:
+        if self._breakpoint:
+            try:
+                return await self._chat(req, stream)
+            except ClaudeCodeError as exc:
+                # The API takes four breakpoints and the CLI uses three today. If a later CLI
+                # uses them all, answering without the cache beats not answering.
+                if "cache_control" not in exc.message:
+                    raise
+                _log.warning("claude refused our cache breakpoint; continuing without it")
+                self._breakpoint = False
+        return await self._chat(replace(req, content=without_breakpoint(req.content)), stream)
 
     async def _chat(self, req: ClaudeRequest, stream: bool) -> httpx.Response:
         events: Any = self.executor.run(req)

@@ -222,6 +222,11 @@ TOOL_BUDGET_EXCEEDED: ContextVar[bool] = ContextVar(
 # on the shared Agent never read each other's pressure.
 CONTEXT_PRESSURE: ContextVar[str] = ContextVar("CONTEXT_PRESSURE", default="")
 
+# What changes between two model calls (clock, pressure, budget), written by the
+# ``before_llm_call`` hook for the call that follows. The provider adapter appends it
+# to a COPY of the outgoing messages: what the loop keeps as history never carries it.
+TURN_NOTE: ContextVar[str] = ContextVar("TURN_NOTE", default="")
+
 # True when this session has been pushed to the minimal prompt/tool tier by the
 # overflow rescue ladder (see loop/overflow_rescue.py), independently of what
 # the model's window would otherwise choose. Set at turn entry from the

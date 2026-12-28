@@ -51,6 +51,7 @@ class UsageMixin(StoreBase):
         strategy: str | None = None,
         upstream_model: str | None = None,
         provider_id: str | None = None,
+        cached_input_tokens: int = 0,
     ) -> None:
         if session_id is None:
             session_id = USAGE_SESSION.get() or None
@@ -65,8 +66,8 @@ class UsageMixin(StoreBase):
             self._conn.execute(
                 "INSERT INTO usage_events(user_id, ts, kind, model, input_tokens,"
                 " output_tokens, cost_usd, session_id, call_ref, strategy,"
-                " upstream_model, provider_id)"
-                " VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
+                " upstream_model, provider_id, cached_input_tokens)"
+                " VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
                 (
                     user_id,
                     ts or _now_iso(),
@@ -80,6 +81,7 @@ class UsageMixin(StoreBase):
                     strategy,
                     upstream_model,
                     provider_id,
+                    cached_input_tokens,
                 ),
             )
             self._conn.commit()
@@ -114,7 +116,8 @@ class UsageMixin(StoreBase):
             args.append(end_iso)
         sql = (
             "SELECT user_id, COUNT(*) AS calls, SUM(input_tokens) AS input_tokens,"
-            " SUM(output_tokens) AS output_tokens, SUM(cost_usd) AS cost_usd"
+            " SUM(output_tokens) AS output_tokens,"
+            " SUM(cached_input_tokens) AS cached_input_tokens, SUM(cost_usd) AS cost_usd"
             " FROM usage_events"
         )
         if where:
@@ -151,6 +154,7 @@ class UsageMixin(StoreBase):
             "SELECT model, strategy, COUNT(*) AS calls,"
             " COALESCE(SUM(input_tokens), 0) AS input_tokens,"
             " COALESCE(SUM(output_tokens), 0) AS output_tokens,"
+            " COALESCE(SUM(cached_input_tokens), 0) AS cached_input_tokens,"
             " COALESCE(SUM(cost_usd), 0) AS cost_usd"
             " FROM usage_events"
         )

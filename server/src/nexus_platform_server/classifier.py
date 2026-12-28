@@ -41,6 +41,8 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any, Callable, NamedTuple, Protocol, runtime_checkable
 
+from platform_core.turn_note import split as split_note
+
 from .config import ClassifierConfig
 from .policies import TIERS, TurnSignal, classify_turn, message_texts
 
@@ -129,7 +131,7 @@ def _text_of(msg: Any) -> str:
     """Text of a user/assistant message; tool and system messages never get in."""
     if not isinstance(msg, dict) or msg.get("role") not in ("user", "assistant"):
         return ""
-    return message_texts([msg]).strip()
+    return split_note(message_texts([msg]).rstrip())[0].strip()
 
 
 class ContextAnalyzer:

@@ -3062,6 +3062,14 @@
     "1",
     "''",
     "0"
+   ],
+   [
+    "13",
+    "cached_input_tokens",
+    "INTEGER",
+    "1",
+    "0",
+    "0"
    ]
   ],
   "users": [
@@ -3498,7 +3506,7 @@
    "table",
    "usage_events",
    "usage_events",
-   "CREATE TABLE usage_events(\n  id INTEGER PRIMARY KEY AUTOINCREMENT, user_id TEXT NOT NULL, ts TEXT NOT NULL,\n  kind TEXT NOT NULL, model TEXT, input_tokens INTEGER DEFAULT 0,\n  output_tokens INTEGER DEFAULT 0, cost_usd REAL DEFAULT 0,\n  session_id TEXT, call_ref TEXT, strategy TEXT NOT NULL DEFAULT '',\n  upstream_model TEXT NOT NULL DEFAULT '', provider_id TEXT NOT NULL DEFAULT ''\n)"
+   "CREATE TABLE usage_events(\n  id INTEGER PRIMARY KEY AUTOINCREMENT, user_id TEXT NOT NULL, ts TEXT NOT NULL,\n  kind TEXT NOT NULL, model TEXT, input_tokens INTEGER DEFAULT 0,\n  output_tokens INTEGER DEFAULT 0, cost_usd REAL DEFAULT 0,\n  session_id TEXT, call_ref TEXT, strategy TEXT NOT NULL DEFAULT '',\n  upstream_model TEXT NOT NULL DEFAULT '', provider_id TEXT NOT NULL DEFAULT '',\n  cached_input_tokens INTEGER NOT NULL DEFAULT 0\n)"
   ],
   [
    "table",
@@ -3625,7 +3633,7 @@
   "insert_shared_audit": "(self, *, actor: 'str', folder_id: 'str', action: 'str', detail: 'dict[str, Any] | None' = None) -> 'None'",
   "insert_socket_audit": "(self, *, user_id: 'str', op_id: 'str', host: 'str', port: 'int', protocol: 'str', ip: 'str', status: 'str', duration_ms: 'int', bytes_out: 'int', bytes_in: 'int') -> 'None'",
   "insert_terminal_audit": "(self, *, user_id: 'str', op_id: 'str', command: 'str', cwd: 'str', exit_code: 'int | None', status: 'str', duration_ms: 'int', out_bytes: 'int', container: 'str', destination: 'str' = 'server') -> 'None'",
-  "insert_usage": "(self, user_id: 'str', kind: 'str', model: 'str', input_tokens: 'int', output_tokens: 'int', cost_usd: 'float', session_id: 'str | None' = None, call_ref: 'str | None' = None, ts: 'str | None' = None, strategy: 'str | None' = None, upstream_model: 'str | None' = None, provider_id: 'str | None' = None) -> 'None'",
+  "insert_usage": "(self, user_id: 'str', kind: 'str', model: 'str', input_tokens: 'int', output_tokens: 'int', cost_usd: 'float', session_id: 'str | None' = None, call_ref: 'str | None' = None, ts: 'str | None' = None, strategy: 'str | None' = None, upstream_model: 'str | None' = None, provider_id: 'str | None' = None, cached_input_tokens: 'int' = 0) -> 'None'",
   "invite_keys": "(token: 'str') -> 'tuple[str, ...]'",
   "list_access_requests": "(self, *, folder_ids: 'list[str] | None' = None, requester_id: 'str | None' = None, status: 'str | None' = None, limit: 'int' = 100) -> 'list[dict[str, Any]]'",
   "list_connection_access": "(self, conn_id: 'str') -> 'list[str]'",
