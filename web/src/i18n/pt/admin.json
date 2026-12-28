@@ -313,7 +313,7 @@
   "admin.suggest.vision": "visão",
   "admin.claudeCode.checking": "Verificando…",
   "admin.claudeCode.hint": "Usa o login e os limites de uso da conta Claude do host do gateway. O Nexus nunca lê nem guarda esse login. Os prompts são enviados à Anthropic. Os termos da Anthropic podem não permitir o uso de um plano pessoal por meio de outro produto: quem ativa assume esse risco.",
-  "admin.claudeCode.intro": "Usa como modelo o Claude Code instalado no host do gateway. Só você pode usar os modelos dele, e só escolhendo pelo nome: o roteamento automático e o fallback nunca os usam.",
+  "admin.claudeCode.intro": "Usa como modelo o Claude Code instalado na máquina do gateway. Você pode usar os modelos dele, e também os grupos para os quais você liberar (Grupos > Modelos). Só são usados quando escolhidos: o roteamento automático e o fallback nunca os usam.",
   "admin.claudeCode.kind": "Tipo",
   "admin.claudeCode.kindApi": "API (compatível com OpenAI)",
   "admin.claudeCode.notInstalled": "O Claude Code não está instalado no host do gateway.",

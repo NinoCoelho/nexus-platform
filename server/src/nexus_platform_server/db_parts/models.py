@@ -160,7 +160,7 @@ class ModelsMixin(StoreBase):
     def rename_model(self, old: str, new: str) -> bool:
         """Renames the model (PK change) and CASCADES the references in a
         SINGLE transaction: model_strategies (model and fallback), router_config
-        (default/fallback/complex) and the {"models": [...]} gates of ALL
+        (default/fallback/complex) and the {"models"/"personal_models": [...]} gates of ALL
         groups (flags_json — JSON surgery in the same pattern as
         capabilities.plan_flags/routes_groups: tolerant parse, rewrites only
         the group whose gate contains the old name, preserves the rest of the object).
@@ -209,10 +209,14 @@ class ModelsMixin(StoreBase):
                     continue  # unreadable flags: do not corrupt the rest of the cascade
                 if not isinstance(flags, dict):
                     continue
-                gate = flags.get("models")
-                if not isinstance(gate, list) or not any(str(m) == old for m in gate):
+                changed = False
+                for key in ("models", "personal_models"):
+                    gate = flags.get(key)
+                    if isinstance(gate, list) and any(str(m) == old for m in gate):
+                        flags[key] = [new if str(m) == old else m for m in gate]
+                        changed = True
+                if not changed:
                     continue
-                flags["models"] = [new if str(m) == old else m for m in gate]
                 self._conn.execute(
                     "UPDATE plans SET flags_json = ? WHERE id = ?",
                     (json.dumps(flags, ensure_ascii=False), plan["id"]),

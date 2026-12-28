@@ -5,7 +5,7 @@
 
 // Group dialog (wide, side nav of sections — SettingsShell pattern):
 // General (name/quota/gate) · Members (membership via PUT /admin/users/{id})
-// · Skills (allow/deny toggles) · Models (model-phase slot).
+// · Skills (allow/deny toggles) · Models (restriction and personal-model grants).
 //
 // Create and edit share the same dialog: "New group" opens with
 // `group=null` and, after the POST, the dialog switches to the created group.
@@ -16,6 +16,7 @@ import { errorMessage, useT, type I18nKey } from "../../i18n";
 import type { GroupRow, UserRow } from "../../types";
 import { Button } from "../Button";
 import { ConfirmDialog, Dialog } from "../ui";
+import GroupModels from "./GroupModels";
 
 type SkillMap = Record<string, boolean>; // ausente = segue o seed/grants
 
@@ -525,21 +526,15 @@ export default function GroupDialog({
             </section>
           )}
 
-          {/* ── Models (model-phase slot) ──────────────────────── */}
-          {!creating && section === "modelos" && (
-            <section className="settings-section admin-dsec">
-              <h3>{t("org.groupDialog.secModels")}</h3>
-              <p className="settings-help">
-                {t("org.groupDialog.modelsHelp", { flags: "{models: […]}" })}
-              </p>
-              {flags != null && Array.isArray(flags.models) && flags.models.length > 0 ? (
-                <p className="t-caption">
-                  {t("org.groupDialog.currentRestriction")} <code>{(flags.models as string[]).join(", ")}</code>
-                </p>
-              ) : (
-                <p className="muted">{t("org.groupDialog.noRestriction")}</p>
-              )}
-            </section>
+          {/* ── Models ─────────────────────────────────────────── */}
+          {!creating && section === "modelos" && current && (
+            <GroupModels
+              group={current}
+              onSaved={(updated) => {
+                setCurrent(updated);
+                onGroupsChanged();
+              }}
+            />
           )}
           {/* ── Server terminal ───────────────────────────────────── */}
           {!creating && section === "terminal" && (
