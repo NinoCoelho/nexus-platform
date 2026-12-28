@@ -12,6 +12,9 @@ Protocol (one meeting per socket):
 * client -> server, binary: ONE channel byte (0 = microphone "me", 1 = system audio "others") followed by mono
   PCM16 little-endian audio. Text JSON ``{"type":"note","kind":"text|capture|mark","text":"...","label":"..."}`` adds
   something the user wrote or pointed at to the transcript; ``{"type":"stop"}`` ends the meeting.
+  ``memory`` (``enabled``), ``ask`` (``id``, ``title``, ``prompt``), ``refine`` (``id``, ``prompt``) and ``undo``
+  (``id``) exist when ``ready.features`` lists them; they answer with ``memory_state``, ``answer``/``ask_error`` and
+  ``refine_pending``/``refined``/``refine_error``. Unknown frames and events are ignored by both sides.
 * server -> client, text JSON: ``transcript`` (``channel``, ``speaker``, ``text``, ``at`` seconds), ``note``,
   ``error``, and a final ``end`` (``meeting_id``, ``folder``, ``lines``).
 
@@ -37,9 +40,11 @@ from ...i18n import ACCOUNT_LANG_HEADER, account_language, remember_account_lang
 from ... import vault
 from ...meeting import MeetingSession, TranscriptFile, new_meeting_id
 from ...meeting import actions as meeting_actions
+from ...meeting import drafts as meeting_drafts
 from ...meeting import report as meeting_report
 from ...meeting import store as meeting_store
 from ...meeting.kb import KbRetriever
+from ...meeting.memory import PastMeetings
 from ...meeting.presets import ensure_presets
 from ...meeting.profile import MeetingContext, build_context, list_profiles, vocabulary
 from ...meeting.insights import CATALOG, InsightEngine, make_complete, slugify
@@ -143,6 +148,7 @@ async def meeting_ws(ws: WebSocket) -> None:
             rel = f"{tf.folder}/artifacts/{slugify(label)}-{int(meeting.elapsed())}.md"
             vault.write_file(rel, f"---\ntype: meeting-artifact\nmeeting: {tf.meeting_id}\ntitle: {label}\n---\n\n# {label}\n\n{body}\n")
             drafts.append((label, rel))
+            paths[aid] = rel
             await emit({"type": "artifact", "id": aid, "label": label, "path": rel})
         except asyncio.CancelledError:  # the user pressed cancel on the running button
             if label in engine.done:
@@ -154,6 +160,30 @@ async def meeting_ws(ws: WebSocket) -> None:
         finally:
             by_id.pop(aid, None)
 
+    paths: dict[str, str] = {}  # draft id -> vault path, for refine/undo
+    asks: set[asyncio.Task] = set()
+
+    async def run_ask(aid: str, title: str, question: str) -> None:
+        try:
+            answer, sources = await engine.ask(title, question)
+            await emit({"type": "answer", "id": aid, "text": answer, "sources": sources})
+        except Exception as exc:  # noqa: BLE001 — a failed answer is a note on the card, never a crash
+            log.warning("[meeting] ask failed: %s", exc)
+            await emit({"type": "ask_error", "id": aid})
+
+    async def run_refine(aid: str, rel: str, instruction: str) -> None:
+        await emit({"type": "refine_pending", "id": aid})
+        try:
+            await meeting_drafts.refine(engine, rel, instruction)
+            await emit({"type": "refined", "id": aid, "path": rel, "undo": True})
+        except asyncio.CancelledError:  # nothing was written: the draft stays as it was
+            await emit({"type": "refine_error", "id": aid, "cancelled": True})
+        except Exception as exc:  # noqa: BLE001
+            log.warning("[meeting] refine failed: %s", exc)
+            await emit({"type": "refine_error", "id": aid})
+        finally:
+            by_id.pop(aid, None)
+
     client_stt = start.get("stt") == "client"
     stt_fn = _stt_for(_start_language(start))
     # Only a language the client actually sent: the account fallback is a guess, and a wrong one would drop speech.
@@ -162,7 +192,7 @@ async def meeting_ws(ws: WebSocket) -> None:
     meeting = MeetingSession(rate, stt_fn, tf, emit_and_feed, client_stt=client_stt, language=spoken)
     meeting.start()
     engine.start()
-    await ws.send_json({"type": "ready", "meeting_id": tf.meeting_id, "folder": tf.folder, "sample_rate": rate, "stt": "client" if client_stt else "server", "profile": mctx.name, "vocab": vocabulary(mctx, title)})
+    await ws.send_json({"type": "ready", "meeting_id": tf.meeting_id, "folder": tf.folder, "sample_rate": rate, "stt": "client" if client_stt else "server", "profile": mctx.name, "vocab": vocabulary(mctx, title), "features": ["memory", "ask", "refine"]})
     try:
         while True:
             msg = await ws.receive()
@@ -211,6 +241,37 @@ async def meeting_ws(ws: WebSocket) -> None:
                 engine.reject(str(ctl.get("text") or ""))
             elif kind == "refresh":
                 engine.refresh()
+            elif kind == "memory":
+                on = bool(ctl.get("enabled"))
+                if on != bool(engine.memory):
+                    engine.memory = PastMeetings(tf.folder) if on else None
+                await emit({"type": "memory_state", "enabled": on})
+            elif kind == "ask":
+                aid = str(ctl.get("id") or "")[:40]
+                title_, question = str(ctl.get("title") or "")[:80], str(ctl.get("prompt") or "").strip()[:500]
+                if question and len(asks) < 3:
+                    t = asyncio.create_task(run_ask(aid, title_, question))
+                    asks.add(t)
+                    t.add_done_callback(asks.discard)
+                else:
+                    await emit({"type": "ask_error", "id": aid})
+            elif kind in ("refine", "undo"):
+                aid = str(ctl.get("id") or "")[:40]
+                rel, instruction = paths.get(aid), str(ctl.get("prompt") or "").strip()[:800]
+                if rel and aid not in by_id and kind == "refine" and instruction and len(jobs) < 4:
+                    t = asyncio.create_task(run_refine(aid, rel, instruction))
+                    by_id[aid] = t
+                    jobs.add(t)
+                    t.add_done_callback(jobs.discard)
+                elif rel and aid not in by_id and kind == "undo":
+                    try:
+                        meeting_drafts.undo(rel)
+                        await emit({"type": "refined", "id": aid, "path": rel, "undo": False})
+                    except Exception as exc:  # noqa: BLE001 — nothing to undo
+                        log.warning("[meeting] undo failed: %s", exc)
+                        await emit({"type": "refine_error", "id": aid})
+                else:
+                    await emit({"type": "refine_error", "id": aid})
             elif kind == "cancel":
                 job = by_id.get(str(ctl.get("id") or ""))
                 if job:
@@ -232,6 +293,8 @@ async def meeting_ws(ws: WebSocket) -> None:
     finally:
         # Even when the socket dropped: what was captured is filed, never lost.
         await engine.stop()
+        for t in asks:  # nobody is left to read an answer
+            t.cancel()
         await meeting.close()
         if jobs:  # drafts the user asked for still finish
             await asyncio.wait(jobs, timeout=90)

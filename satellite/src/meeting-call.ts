@@ -8,10 +8,12 @@
 // are in meeting.ts.
 
 import { Channel, invoke } from "@tauri-apps/api/core";
-import { applyMeetingEvent, chooseMic, classifySystemAudioError, newMeeting, pcmPeak, SilenceWatch, type MeetingEvent, type MeetingState, type MicInfo } from "./meeting.ts";
+import { applyMeetingEvent, chooseMic, classifySystemAudioError, newInsights, newMeeting, pcmPeak, SilenceWatch, type MeetingEvent, type MeetingState, type MicInfo } from "./meeting.ts";
 
 const RATE = 16000;
 const MIC_KEY = "nexus.meeting.mic";
+const MEMORY_KEY = "nexus.meeting.memory";
+const savedMemory = (): boolean => { try { return localStorage.getItem(MEMORY_KEY) === "1"; } catch { return false; } };
 const savedMic = (): string | null => { try { return localStorage.getItem(MIC_KEY); } catch { return null; } };
 
 /** Who the user is in this meeting and what the assistant should know (all optional; the server validates). */
@@ -54,6 +56,9 @@ export class MeetingCall {
     this.state.folder = "";
     this.state.lines = [];
     this.state.sent = 0;
+    this.state.features = [];
+    this.state.memory = false;
+    this.state.insights = newInsights();
     this.muted = false;
     this.state.phase = "connecting";
     this.onChange();
@@ -85,6 +90,7 @@ export class MeetingCall {
         this.state.msgs.push({ role: "t", text: this.fmtSystem(classifySystemAudioError(r.system_error), r.system_error) });
       }
       this.ready = true;
+      this.restoreMemory();
       this.onChange();
     } catch (e) {
       this.fail(e);
@@ -170,6 +176,25 @@ export class MeetingCall {
   dismiss(text: string): void { void invoke("meeting_ctl", { kind: "dismiss", enabled: false, id: "", label: text, prompt: "" }).catch(() => {}); }
   /** "Other insights, now": a round without waiting for a pause. */
   refresh(): void { void invoke("meeting_ctl", { kind: "refresh", enabled: false, id: "", label: "", prompt: "" }).catch(() => {}); }
+  /** Use the reports of earlier meetings as reference material (remembered for the next meetings). */
+  setMemory(on: boolean): void {
+    this.state.memory = on;
+    try { localStorage.setItem(MEMORY_KEY, on ? "1" : "0"); } catch { /* private mode */ }
+    this.ctl("memory", { enabled: on });
+    this.onChange();
+  }
+  /** Turns memory back on for a new meeting. Needs both `ready` and the started command: before that the frame is lost. */
+  private restoreMemory(): void {
+    if (this.ready && !this.state.memory && this.state.features.includes("memory") && savedMemory()) this.setMemory(true);
+  }
+  /** A question about a card; `title` is how the server knows it. */
+  ask(id: string, title: string, question: string): void { this.ctl("ask", { id, label: title, prompt: question }); }
+  /** Rewrite a draft following an instruction, or bring the previous version back. */
+  refine(id: string, instruction: string): void { this.ctl("refine", { id, prompt: instruction }); }
+  undoRefine(id: string): void { this.ctl("undo", { id }); }
+  private ctl(kind: string, a: { enabled?: boolean; id?: string; label?: string; prompt?: string }): void {
+    void invoke("meeting_ctl", { kind, enabled: false, id: "", label: "", prompt: "", ...a }).catch(() => {});
+  }
   /** A draft for the assistant to write into the meeting folder while the user keeps listening. */
   cancel(id: string): void { void invoke("meeting_ctl", { kind: "cancel", enabled: false, id, label: "", prompt: "" }).catch(() => {}); }
   runAction(id: string, label: string, prompt: string): void { void invoke("meeting_ctl", { kind: "action", enabled: false, id, label, prompt }).catch(() => {}); }
@@ -192,7 +217,9 @@ export class MeetingCall {
     // a chip the user clicked finished: show the draft right away (the chip stays as a shortcut to reopen it)
     const wasPending = m.type === "artifact" && !!m.path && this.state.insights.arts.some((x) => x.id === m.id && x.state === "pending");
     applyMeetingEvent(this.state, m, this.fmtErr, this.fmtSaved, this.lab);
-    if (wasPending) void invoke("artifact_open", { path: m.path }).catch(() => {});
+    if (m.type === "ready") this.restoreMemory();
+    // a finished rewrite (or undo) reloads the draft's window
+    if (wasPending || (m.type === "refined" && m.path)) void invoke("artifact_open", { path: m.path }).catch(() => {});
     if (m.type === "end" || m.type === "closed") this.teardown();
     this.onChange();
   }

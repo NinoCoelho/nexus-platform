@@ -323,7 +323,7 @@ pub fn meeting_note(kind: String, text: String, label: String) -> Result<(), Str
     Ok(())
 }
 
-/// Insights on/off and drafts on request; both only travel as a small JSON frame.
+/// Insights on/off, drafts, questions about cards and rewrites; all only travel as a small JSON frame.
 #[tauri::command]
 pub fn meeting_ctl(kind: String, enabled: bool, id: String, label: String, prompt: String) -> Result<(), String> {
     let frame = match kind.as_str() {
@@ -339,6 +339,16 @@ pub fn meeting_ctl(kind: String, enabled: bool, id: String, label: String, promp
             "label": label.chars().take(60).collect::<String>(),
             "prompt": prompt.chars().take(800).collect::<String>(),
         }),
+        "memory" => serde_json::json!({ "type": "memory", "enabled": enabled }),
+        // `label` is the card's title, `prompt` the question
+        "ask" => serde_json::json!({
+            "type": "ask",
+            "id": id.chars().take(40).collect::<String>(),
+            "title": label.chars().take(80).collect::<String>(),
+            "prompt": prompt.chars().take(500).collect::<String>(),
+        }),
+        "refine" => serde_json::json!({ "type": "refine", "id": id.chars().take(40).collect::<String>(), "prompt": prompt.chars().take(800).collect::<String>() }),
+        "undo" => serde_json::json!({ "type": "undo", "id": id.chars().take(40).collect::<String>() }),
         _ => return Err("bad_kind".into()),
     };
     if let Some(m) = meeting().as_ref() {

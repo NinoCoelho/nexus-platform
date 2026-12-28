@@ -13,7 +13,7 @@ import { applyEvent, beginTurn, classifyError, clearQueue, newChat, queueTurn, t
 import { renderMd } from "./md.ts";
 import { VoiceCall } from "./voice-call.ts";
 import { MeetingCall, type MeetingWho } from "./meeting-call.ts";
-import { classifyMeetingError, elapsedLabel, meetingContext, type Artifact } from "./meeting.ts";
+import { classifyMeetingError, elapsedLabel, meetingContext, type Artifact, type InsightCard } from "./meeting.ts";
 import { classifyVoiceError } from "./voice.ts";
 import { keepScroll } from "./scroll.ts";
 import { cmdMatches, parseCommand, applyPick, botLabel, botMatches, fileInsert, pickTrigger, route, type Bot } from "./route.ts";
@@ -655,7 +655,23 @@ function meetingBarHtml(): string {
   return `<span class="pulse ${st.phase === "live" && !m.muted ? "rec" : st.phase === "live" ? "muted" : "connecting"}"></span><span class="vlabel">${esc(label)}</span>
     ${st.phase === "live" ? micPickHtml(m) : ""}
     ${st.phase === "live" ? `<select class="lang-pick" data-lang title="${esc(t("meeting.lang.title"))}" aria-label="${esc(t("meeting.lang.title"))}">${langOptionsHtml(st.lang, st.langDetected, true)}</select>` : ""}
-    ${st.phase === "live" ? `<button type="button" class="ins-toggle${st.insights.on ? " on" : ""}" data-act="ins-toggle" title="${esc(t(st.insights.on ? "meeting.hint.ins.off" : "meeting.hint.ins.on"))}">${IC.spark} ${esc(t("meeting.ins.title"))}</button>` + iconBtn("ins-open-tpl", t("meeting.hint.template"), IC.doc) + iconBtn("meeting-mark", t("meeting.hint.mark"), IC.flag) : ""}`;
+    ${st.phase === "live" ? `<button type="button" class="ins-toggle${st.insights.on ? " on" : ""}" data-act="ins-toggle" title="${esc(t(st.insights.on ? "meeting.hint.ins.off" : "meeting.hint.ins.on"))}">${IC.spark} ${esc(t("meeting.ins.title"))}</button>` + (st.features.includes("memory") ? `<button type="button" class="ins-toggle${st.memory ? " on" : ""}" data-act="ins-memory" aria-pressed="${st.memory}" title="${esc(t("meeting.hint.memory"))}">${esc(t("meeting.memory"))}</button>` : "") + iconBtn("ins-open-tpl", t("meeting.hint.template"), IC.doc) + iconBtn("meeting-mark", t("meeting.hint.mark"), IC.flag) : ""}`;
+}
+
+const sourcesHtml = (s?: string[]): string =>
+  s?.length ? `<p class="ins-src">${esc(t("meeting.ins.sources"))}: ${esc(s.join(", "))}</p>` : "";
+
+/** A text box in the insights UI: Enter sends it (`data-q` also keeps focus across repaints). */
+const askBox = (key: string, value: string, ph: string): string =>
+  `<input type="text" class="ins-q" data-q="${esc(key)}" value="${esc(value)}" placeholder="${esc(ph)}" aria-label="${esc(ph)}" maxlength="500" autocomplete="off">`;
+
+function cardHtml(c: InsightCard, canAsk: boolean): string {
+  const btn = (act: string, title: string, glyph: string) => `<button type="button" class="ins-x" data-act="${act}" data-id="${c.id}" title="${esc(title)}" aria-label="${esc(title)}">${glyph}</button>`;
+  return `<div class="ins-card k-${esc(c.kind)}"><div><b>${esc(c.title)}</b><span>${canAsk ? btn("ins-ask", t("meeting.ins.ask"), "?") : ""}${btn("ins-dismiss", t("meeting.ins.dismiss"), "×")}</span></div><p>${esc(c.body)}</p>
+    ${c.evidence ? `<p class="ins-ev">“${esc(c.evidence)}”</p>` : ""}${sourcesHtml(c.sources)}
+    ${c.answer ? `<p class="ins-answer">${esc(c.answer)}</p>${sourcesHtml(c.answerSources)}` : ""}
+    ${c.pending ? `<p class="ins-wait"><i class="ins-spin"></i> ${esc(t("meeting.ins.ask.pending"))}</p>` : c.asking ? askBox(`card:${c.id}`, c.q ?? "", t("meeting.ins.ask.ph")) : ""}
+    ${c.failed ? `<p class="ins-fail">${esc(t("meeting.ins.ask.fail"))}</p>` : ""}</div>`;
 }
 
 function insightsHtml(): string {
@@ -664,8 +680,9 @@ function insightsHtml(): string {
   const i = m.state.insights;
   if (!i.on) return "";
   const topic = i.topic ? `<div class="ins-topic"><b>${esc(t("meeting.ins.topic"))}:</b> ${esc(i.topic)}${i.locked ? ` <span class="ins-lock">· ${esc(t("meeting.ins.topicLocked"))}</span>` : ""}</div>` : "";
+  const canAsk = m.state.features.includes("ask");
   const cards = i.cards.length
-    ? i.cards.map((c) => `<div class="ins-card k-${esc(c.kind)}"><div><b>${esc(c.title)}</b><button type="button" class="ins-x" data-act="ins-dismiss" data-id="${c.id}" title="${esc(t("meeting.ins.dismiss"))}" aria-label="${esc(t("meeting.ins.dismiss"))}">×</button></div><p>${esc(c.body)}</p></div>`).join("")
+    ? i.cards.map((c) => cardHtml(c, canAsk)).join("")
     : `<p class="ins-wait">${esc(t("meeting.ins.waiting"))}</p>`;
   return `${topic}<div class="ins-cards">${cards}</div>`;
 }
@@ -676,7 +693,14 @@ function insightsHtml(): string {
 function artChipHtml(a: Artifact): string {
   const x = (act: string, title: string, glyph: string) => `<button type="button" class="ins-x art-x" data-act="${act}" data-id="${esc(a.id)}" title="${esc(title)}" aria-label="${esc(title)}">${glyph}</button>`;
   if (a.state === "pending") return `<span class="ins-chip run"><span class="ins-go"><i class="ins-spin"></i>${esc(a.label)}</span>${x("art-cancel", t("meeting.ins.art.cancel"), "×")}</span>`;
-  if (a.state === "ready" && a.path) return `<span class="ins-chip ready"><button type="button" class="ins-go" data-act="ins-open" data-path="${esc(a.path)}" title="${esc(t("meeting.ins.art.open"))}">✓ ${esc(a.label)}</button></span>`;
+  if (a.refining) return `<span class="ins-chip run"><span class="ins-go"><i class="ins-spin"></i>${esc(a.label)}</span>${x("art-cancel", t("meeting.ins.art.cancel"), "×")}</span>`;
+  if (a.state === "ready" && a.path) {
+    const tools = state.meeting?.state.features.includes("refine")
+      ? x("art-edit", t("meeting.ins.art.refine"), "✎") + (a.undo ? x("art-undo", t("meeting.ins.art.undo"), "↶") : "") : "";
+    const failed = a.failed ? `<span class="ins-fail">${esc(t("meeting.ins.art.error"))}</span>` : "";
+    return `<span class="ins-chip ready"><button type="button" class="ins-go" data-act="ins-open" data-path="${esc(a.path)}" title="${esc(t("meeting.ins.art.open"))}">✓ ${esc(a.label)}</button>${tools}</span>${failed}`
+      + (a.editing ? askBox(`art:${a.id}`, a.q ?? "", t("meeting.ins.art.refine.ph")) : "");
+  }
   return `<span class="ins-chip err"><span class="ins-go">${esc(a.label)} — ${esc(t("meeting.ins.art.error"))}</span>${x("art-drop", t("meeting.ins.dismiss"), "×")}</span>`;
 }
 
@@ -694,6 +718,10 @@ function paintInsights(): void {
   const el = document.getElementById("ins-panel");
   if (!el) return;
   const html = insightsHtml();
+  // a repaint while the user types a question must not take the box away from under them
+  const typing = document.activeElement as HTMLInputElement | null;
+  const key = typing?.dataset?.q;
+  const caret = key ? typing!.selectionStart : null;
   el.hidden = !html;
   if (el.innerHTML !== html) el.innerHTML = html;
   const ac = document.getElementById("ins-actions");
@@ -701,6 +729,10 @@ function paintInsights(): void {
     const h = actionsHtml();
     ac.hidden = !h;
     if (ac.innerHTML !== h) ac.innerHTML = h;
+  }
+  if (key) {
+    const box = [...document.querySelectorAll<HTMLInputElement>("input[data-q]")].find((b) => b.dataset.q === key);
+    if (box && box !== document.activeElement) { box.focus(); box.setSelectionRange(caret, caret); }
   }
 }
 
@@ -983,7 +1015,11 @@ async function act(name: string, el: HTMLElement): Promise<void> {
       m.state.insights.arts.unshift({ id, label: a.label, state: "pending" });
       m.state.insights.actions = m.state.insights.actions.filter((y) => y !== a); paintInsights();
     } return; }
-    case "art-cancel": { const m = state.meeting; if (m) { m.cancel(el.dataset.id ?? ""); m.state.insights.arts = m.state.insights.arts.filter((x) => x.id !== el.dataset.id); paintInsights(); } return; }
+    case "art-cancel": { const m = state.meeting; if (m) { m.cancel(el.dataset.id ?? ""); m.state.insights.arts = m.state.insights.arts.filter((x) => x.id !== el.dataset.id || x.refining); paintInsights(); } return; }
+    case "art-edit": { const a = state.meeting?.state.insights.arts.find((x) => x.id === el.dataset.id); if (a) { a.editing = !a.editing; a.failed = false; paintInsights(); focusBox(`art:${a.id}`); } return; }
+    case "art-undo": state.meeting?.undoRefine(el.dataset.id ?? ""); return;
+    case "ins-ask": { const c = state.meeting?.state.insights.cards.find((x) => x.id === Number(el.dataset.id)); if (c) { c.asking = !c.asking; c.failed = false; paintInsights(); focusBox(`card:${c.id}`); } return; }
+    case "ins-memory": { const m = state.meeting; if (m?.live) { m.setMemory(!m.state.memory); paintMeeting(); } return; }
     case "art-drop": { const m = state.meeting; if (m) { m.state.insights.arts = m.state.insights.arts.filter((x) => x.id !== el.dataset.id); paintInsights(); } return; }
     case "ins-act-x": { const m = state.meeting; const i = m?.state.insights; const x = i?.actions[Number(el.dataset.n)]; if (m && i && x) { m.dismiss(x.label); i.actions = i.actions.filter((y) => y !== x); paintInsights(); } return; }
     case "ins-open": await call("artifact_open", { path: el.dataset.path }).catch(() => { state.chat.msgs.push({ role: "e", text: t("meeting.ins.art.openFail") }); patchChat(); }); return;
@@ -1125,8 +1161,30 @@ app.addEventListener("click", (ev) => {
   }
 });
 
+const focusBox = (key: string): void => {
+  [...document.querySelectorAll<HTMLInputElement>("input[data-q]")].find((b) => b.dataset.q === key)?.focus();
+};
+
+/** What a `data-q` box belongs to: a card ("card:3") or a draft ("art:a1b2"). */
+function boxTarget(key: string): { card?: InsightCard; art?: Artifact } {
+  const [kind, id] = key.split(":");
+  const i = state.meeting?.state.insights;
+  return kind === "card" ? { card: i?.cards.find((c) => c.id === Number(id)) } : { art: i?.arts.find((a) => a.id === id) };
+}
+
+function sendBox(key: string): void {
+  const m = state.meeting;
+  const { card, art } = boxTarget(key);
+  const text = (card?.q ?? art?.q ?? "").trim();
+  if (!m?.live || !text) return;
+  if (card && !card.pending) { card.pending = true; card.failed = false; card.answer = ""; m.ask(String(card.id), card.title, text); }
+  if (art && !art.refining) { art.refining = true; art.editing = false; m.refine(art.id, text); }
+  paintInsights();
+}
+
 app.addEventListener("input", (ev) => {
   const i = ev.target as HTMLInputElement;
+  if (i.dataset?.q) { const { card, art } = boxTarget(i.dataset.q); const x = card ?? art; if (x) x.q = i.value; return; }
   if (i.name === "server") state.form.server = i.value;
   if (i.name === "code") state.form.code = i.value;
   if (state.meetingPick) {
@@ -1142,6 +1200,8 @@ app.addEventListener("input", (ev) => {
 });
 app.addEventListener("keydown", (ev) => {
   const el = ev.target as HTMLElement;
+  // these boxes sit inside the chat form: Enter must not send the chat message
+  if (el.dataset?.q) { if (ev.key === "Enter" && !ev.isComposing) { ev.preventDefault(); sendBox(el.dataset.q); } return; }
   if (el.getAttribute?.("name") !== "chatq") return;
   const pk = state.chat.pick;
   if (pk && pk.items.length && !ev.isComposing) {

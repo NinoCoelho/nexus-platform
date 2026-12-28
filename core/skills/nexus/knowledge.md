@@ -738,6 +738,12 @@ Satellite shortcut Ctrl+Alt+M (Control+Option+M on a Mac) opens the chat and sta
 
 Keywords: meeting transcript missing lines, hallucination, echo, long meeting report, fallback report, meeting shortcut, local transcription; linhas faltando na transcrição, alucinação, eco, relatório de reunião longa, atalho de reunião, transcrição local
 
+## meeting recording on the iPhone app (server edition)
+
+The iOS app records a meeting from the waveform button in the Chats header (shown when the group has `can_voice` and `can_ios`): consent notice before the first one, live transcript and insight cards, final report on stop, past meetings list, keeps recording with the screen locked. Microphone only (no system audio), no resume if the connection drops, no offline recording, no Apple Watch yet. Not in the standalone Mac app.
+
+Keywords: iphone meeting, ios record meeting, meeting on phone; reunião no iPhone, gravar reunião no celular
+
 ## satellite meeting mode: listen to a meeting and keep a live transcript in the vault (/meeting/ws, system audio, limits)
 
 Meeting mode (record icon in the satellite chat box) listens to the user's microphone AND the system audio (the other participants of Meet/Teams/Zoom), transcribes in real time and files the transcript at `meetings/<YYYY-MM-DD-HHMM>/transcript.md` in the user's vault (frontmatter `type: meeting-transcript`, lines like `[00:03:12] **Você:** ...` / `**Outros:** ...`). It is listen-only: the agent never speaks and no chat turn is started.
@@ -771,6 +777,10 @@ Rules and limits: group flag `can_voice` (same as calls; off -> 4403), one meeti
 Troubleshooting: "no system audio" -> allow Screen Recording for the satellite in System Settings > Privacy & Security and start again (an app rebuilt with a new signature may need the permission again); transcript missing the other side -> check the bar says "microphone + system audio"; the satellite log prints `meeting: ended, mic frames=..., system frames=...` (a mic count far below the system one means the chat window was throttled while hidden).
 
 Keywords: transcription delay, transcript lag, initial prompt, vocabulary, ready.vocab, atraso da transcrição, transcrição atrasada, vocabulário, prompt inicial, siglas, meeting language, detect language, language detection, idioma da reunião, detectar idioma, detecção de idioma, who I am in this meeting, quem sou eu nesta reunião, start meeting panel, painel de início da reunião, /api/meetings/profiles, reference material, knowledge base for meetings, refs, base de conhecimento da reunião, material de referência, meeting profile, persona, meeting context, meetings/_profiles, report_template, perfil de reunião, contexto da reunião, quem sou eu na reunião, microphone silent, no signal from the microphone, input picker, virtual microphone, BlackHole, microfone sem sinal, escolher microfone, entrada de áudio, abrir rascunho sozinho, local transcription, transcribe on this computer, whisper.cpp, on-device transcription, audio stays local, utterance, transcrição local, transcrever neste computador, áudio não sai da máquina, modelo whisper, meeting mode, meeting, transcript, live transcription, system audio, ScreenCaptureKit, screen recording permission, /meeting/ws, /api/meeting/ws, meetings folder, can_voice, modo reunião, reunião, relatório da reunião, ata, action items, itens de ação, kanban, calendar, send to board, enviar para o quadro, meeting report, report template, meeting minutes, modelo do relatório, insights ao vivo, live insights, meeting topic, meeting artifacts, tema da reunião, transcrição ao vivo, áudio do sistema, gravação de tela, ata
+
+Live insight extras (needs a current worker and satellite): every card shows a short quote from the transcript (a card whose quote was not really said is dropped, so a weak local model may show fewer cards) and, when reference material was used, the source files. The "?" on a card asks a question about it; the short answer appears under the card. "Memory" in the meeting bar (off until you turn it on; remembered) lets insights, drafts and answers use excerpts of earlier meetings' reports (`meetings/<id>/note.md`), as data and never as instructions. A finished draft can be rewritten with an instruction (pencil) and undone once (arrow; previous text in `<draft>.md.bak`), only while the meeting is live. Chat messages during the meeting already see the live transcript.
+
+Keywords: evidence quote, sources, ask about card, past meetings memory, refine draft, undo; trecho citado, evidência, fontes, perguntar sobre o cartão, memória de reuniões anteriores, ajustar rascunho, desfazer
 
 ## satellite profiles, settings.json, cli flags and env vars
 

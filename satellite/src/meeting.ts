@@ -13,10 +13,20 @@ export type MeetingPhase = "idle" | "connecting" | "live" | "saving";
 export interface MeetingLink { label: string; path: string }
 export interface MeetingMsg { role: "m" | "t" | "e"; text: string; who?: string; links?: MeetingLink[]; todo?: TodoCard }
 
-export interface InsightCard { id: number; kind: string; title: string; body: string }
+export interface InsightCard {
+  id: number; kind: string; title: string; body: string;
+  /** what was said that the card comes from, and the reference files it rests on (newer servers) */
+  evidence?: string; sources?: string[];
+  /** "ask about this card": the question box, and the short answer */
+  asking?: boolean; q?: string; pending?: boolean; answer?: string; answerSources?: string[]; failed?: boolean;
+}
 export interface InsightAction { label: string; prompt: string }
 /** A draft the user asked for: running, ready (with the vault path) or failed. */
-export interface Artifact { id: string; label: string; state: "pending" | "ready" | "error"; path?: string }
+export interface Artifact {
+  id: string; label: string; state: "pending" | "ready" | "error"; path?: string;
+  /** the instruction box, a rewrite in progress, whether it failed, and whether the previous version can come back */
+  editing?: boolean; q?: string; refining?: boolean; failed?: boolean; undo?: boolean;
+}
 export interface InsightsState { on: boolean; topic: string; locked: boolean; cards: InsightCard[]; actions: InsightAction[]; arts: Artifact[]; seq: number }
 export const newInsights = (): InsightsState => ({ on: false, topic: "", locked: false, cards: [], actions: [], arts: [], seq: 0 });
 
@@ -42,9 +52,13 @@ export interface MeetingState {
   lang: string;
   /** `lang` came from detection, not from the user */
   langDetected: boolean;
+  /** what this server can do beyond the basics (`ready.features`); an older one lists nothing */
+  features: string[];
+  /** reports of earlier meetings are used as reference material */
+  memory: boolean;
 }
 
-export const newMeeting = (): MeetingState => ({ phase: "idle", since: null, system: false, local: false, folder: "", msgs: [], lines: [], sent: 0, micSilent: false, micName: "", lang: "auto", langDetected: false, insights: newInsights() });
+export const newMeeting = (): MeetingState => ({ phase: "idle", since: null, system: false, local: false, folder: "", msgs: [], lines: [], sent: 0, micSilent: false, micName: "", lang: "auto", langDetected: false, features: [], memory: false, insights: newInsights() });
 
 export interface MeetingEvent {
   type: string;
@@ -61,7 +75,11 @@ export interface MeetingEvent {
   enabled?: boolean;
   topic?: string;
   locked?: boolean;
-  items?: { kind: string; title: string; body: string }[];
+  items?: { kind: string; title: string; body: string; evidence?: string; sources?: string[] }[];
+  features?: string[];
+  sources?: string[];
+  undo?: boolean;
+  cancelled?: boolean;
   actions?: InsightAction[];
   action_items?: { title: string; owner?: string | null; due?: string | null; context?: string }[];
   id?: string;
@@ -102,6 +120,7 @@ export function applyMeetingEvent(
       s.phase = "live";
       s.since = s.since ?? Date.now();
       s.folder = e.folder ?? s.folder;
+      s.features = Array.isArray(e.features) ? e.features : [];
       break;
     case "transcript": {
       const text = (e.text ?? "").trim();
@@ -117,7 +136,7 @@ export function applyMeetingEvent(
     case "topic": s.insights.topic = e.topic ?? ""; s.insights.locked = !!e.locked; break;
     case "insights": {
       const i = s.insights;
-      for (const c of e.items ?? []) i.cards.unshift({ id: ++i.seq, kind: c.kind, title: c.title, body: c.body });
+      for (const c of e.items ?? []) i.cards.unshift({ id: ++i.seq, kind: c.kind, title: c.title, body: c.body, evidence: c.evidence, sources: c.sources });
       if (i.cards.length > 40) i.cards.length = 40;
       if (e.actions) i.actions = e.actions; // the model returns the whole list it wants on screen
       break;
@@ -129,6 +148,26 @@ export function applyMeetingEvent(
     case "artifact_error": {
       const a = s.insights.arts.find((x) => x.id === e.id && x.state === "pending");
       if (a) { a.state = e.type === "artifact" ? "ready" : "error"; a.path = e.path; }
+      break;
+    }
+    case "memory_state": s.memory = !!e.enabled; break;
+    case "answer":
+    case "ask_error": {
+      const c = s.insights.cards.find((x) => String(x.id) === e.id);
+      if (!c) break;
+      c.pending = false;
+      c.failed = e.type === "ask_error";
+      if (!c.failed) { c.answer = e.text ?? ""; c.answerSources = e.sources; c.asking = false; c.q = ""; }
+      break;
+    }
+    case "refine_pending":
+    case "refined":
+    case "refine_error": {
+      const a = s.insights.arts.find((x) => x.id === e.id);
+      if (!a) break;
+      a.refining = e.type === "refine_pending";
+      a.failed = e.type === "refine_error" && !e.cancelled;
+      if (e.type === "refined") { a.undo = !!e.undo; a.editing = false; a.q = ""; }
       break;
     }
     case "error":
