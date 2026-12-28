@@ -720,6 +720,14 @@ Troubleshooting: "no microphone access" -> grant the permission and restart the 
 Docs: `docs/satellite-desktop.md` (Voice call).
 Keywords: voice, voice call, talk, speak, microphone, mic permission, barge-in, interrupt, speech to text, text to speech, whisper, piper, /voice/ws, /api/voice/ws, can_voice, 4403, 4429, voz, falar, conversa por voz, chamada de voz, microfone, permissão do microfone, interromper, satélite
 
+## filed meetings: list, search, rename, tags, delete, redo the report, export/import (/meetings, web Meetings screen)
+
+Every meeting is a folder `meetings/<id>/` in the vault (`transcript.md`, `note.md`, `artifacts/`); the folder is the only store. Two meetings started in the same minute get `-2`, `-3`. The web screen **Meetings** (`can_voice`) lists them newest first, searches title, report and transcript, filters by tag, renames, tags, deletes (the whole folder), writes the report again with extra instructions (the previous one is kept as `note.md.bak` and Undo swaps them), proposes action items to send to kanban/calendar, and exports/imports a `.zip` in the Nexus Meeting Notes format (`nmn-export.json`). Import always creates a new folder, accepts only the known files, and is limited by the gateway upload cap (32 MiB). Meetings without `transcript.md` (for example minutes written by the meeting-notes skill under `meetings/atas/`) are not listed.
+
+API (all gated by `can_voice`): `GET /meetings?q=&tag=`, `GET|PATCH|DELETE /meetings/{id}`, `GET /meetings/{id}/export`, `POST /meetings/import`, `POST /meetings/{id}/report` and `/report/undo`, `POST /meetings/{id}/actions/extract`. A 422 explains what was refused (too short for a report, not a meeting export, no previous version); 502 means the model could not write the report and the old one is untouched. Example profiles (Vendas, Entrevistador, Entrevistado, Suporte) are created in `meetings/_profiles/` the first time the profile list is asked for, only if that folder does not exist.
+
+Keywords: meetings list, search meetings, meeting history, rename meeting, delete meeting, tags, redo report, export, import, profiles; reuniões, histórico de reuniões, buscar reunião, renomear, apagar, etiquetas, refazer relatório, exportar, importar, perfis
+
 ## satellite meeting mode: listen to a meeting and keep a live transcript in the vault (/meeting/ws, system audio, limits)
 
 Meeting mode (record icon in the satellite chat box) listens to the user's microphone AND the system audio (the other participants of Meet/Teams/Zoom), transcribes in real time and files the transcript at `meetings/<YYYY-MM-DD-HHMM>/transcript.md` in the user's vault (frontmatter `type: meeting-transcript`, lines like `[00:03:12] **Você:** ...` / `**Outros:** ...`). It is listen-only: the agent never speaks and no chat turn is started.

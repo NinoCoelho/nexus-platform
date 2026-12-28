@@ -22,7 +22,13 @@ CHANNEL_LABEL = {"me": "Você", "others": "Outros"}
 
 
 def new_meeting_id(now: _dt.datetime | None = None) -> str:
-    return (now or _dt.datetime.now()).strftime("%Y-%m-%d-%H%M")
+    """``YYYY-MM-DD-HHMM``, with a suffix when a meeting of that minute already exists (never write over one)."""
+    base = (now or _dt.datetime.now()).strftime("%Y-%m-%d-%H%M")
+    candidate, n = base, 1
+    while vault.resolve_path(f"meetings/{candidate}").exists():
+        n += 1
+        candidate = f"{base}-{n}"
+    return candidate
 
 
 def _clock(seconds: float) -> str:

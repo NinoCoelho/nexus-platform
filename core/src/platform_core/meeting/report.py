@@ -146,6 +146,7 @@ async def generate(
     artifacts: list[tuple[str, str]],
     now: "_dt.datetime | None" = None,
     context: "MeetingContext | None" = None,
+    instructions: str = "",
 ) -> str | None:
     """Writes ``<folder>/note.md`` and returns its vault path (None when the meeting was too short to report on)."""
     if lines < MIN_LINES:
@@ -164,7 +165,10 @@ async def generate(
         f"Meeting: {title or meeting_id}\nTopic detected: {topic or 'unknown'}\nDuration: {duration_label(elapsed)}\n"
         f"Drafts written during the meeting:\n{listing}\n\nTRANSCRIPT AND NOTES:\n{body}"
     )
-    report = (await complete(_SYSTEM.replace("{template}", template) + system_block(context), user, False)).strip()
+    system = _SYSTEM.replace("{template}", template) + system_block(context)
+    if instructions.strip():
+        system += f"\n\nThe user asked for this version of the report:\n{instructions.strip()[:2000]}"
+    report = (await complete(system, user, False)).strip()
     if not report:
         return None
     links = ["- [Transcrição](transcript.md)"] + [f"- [{label}](artifacts/{path.rsplit('/', 1)[-1]})" for label, path in artifacts]
@@ -179,3 +183,42 @@ async def generate(
     rel = f"{folder}/note.md"
     vault.write_file(rel, head + report + "\n\n## Arquivos da reunião\n" + "\n".join(links) + "\n")
     return rel
+
+
+async def regenerate(complete: Complete, meeting_id: str, instructions: str = "") -> None:
+    """Writes the report of a filed meeting again, keeping the current one so it can be brought back."""
+    from . import store
+    from .profile import MeetingContext
+
+    m = store.read_meeting(meeting_id)
+    old = vault.resolve_path(f"{m['folder']}/note.md")
+    previous = old.read_text(encoding="utf-8") if old.is_file() else ""
+    template = store.front(previous).get("template", "")
+    lines = store.spoken_lines(m["transcript"])
+    if lines < MIN_LINES:
+        raise store.MeetingError("the meeting is too short for a report")
+    try:
+        started = _dt.datetime.fromisoformat(m["started"])
+    except ValueError:
+        started = None
+    written = await generate(
+        complete,
+        meeting_id=meeting_id,
+        folder=m["folder"],
+        title=m["title"],
+        topic=m["topic"],
+        transcript=m["transcript"],
+        lines=lines,
+        elapsed=m["duration_s"],
+        artifacts=[(a["label"], a["path"]) for a in m["artifacts"]],
+        now=started,
+        context=MeetingContext(name=m["profile"], report_template="" if template == TEMPLATE_PATH else template),
+        instructions=instructions,
+    )
+    if not written:
+        raise RuntimeError("the model returned an empty report")
+    if previous:
+        vault.write_file_bytes(f"{m['folder']}/{store.NOTE_BACKUP}", previous.encode("utf-8"))
+    if m["tags"]:
+        store.update_meeting(meeting_id, tags=m["tags"])
+

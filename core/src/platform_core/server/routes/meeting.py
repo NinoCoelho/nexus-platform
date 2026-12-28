@@ -24,10 +24,11 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+from contextlib import contextmanager
 import re
 from typing import Any
 
-from fastapi import APIRouter, HTTPException, WebSocket
+from fastapi import APIRouter, File, HTTPException, Request, Response, UploadFile, WebSocket
 from pydantic import BaseModel
 from starlette.websockets import WebSocketDisconnect
 
@@ -37,6 +38,7 @@ from ... import vault
 from ...meeting import MeetingSession, TranscriptFile, new_meeting_id
 from ...meeting import actions as meeting_actions
 from ...meeting import report as meeting_report
+from ...meeting import store as meeting_store
 from ...meeting.kb import KbRetriever
 from ...meeting.presets import ensure_presets
 from ...meeting.profile import MeetingContext, build_context, list_profiles, vocabulary
@@ -306,3 +308,98 @@ def meeting_send_actions(body: SendActions) -> dict:
         raise HTTPException(status_code=422, detail="choose a board or a calendar")
     return meeting_actions.send(
         body.items, body.meeting_id, board=body.board, lane=body.lane, calendar=body.calendar)
+
+
+# ── filed meetings ────────────────────────────────────────────────────────
+# Declared after /meetings/targets and /meetings/profiles: ``{meeting_id}`` would capture them.
+
+
+@contextmanager
+def _meeting_errors():
+    _gate()
+    try:
+        yield
+    except meeting_store.MeetingNotFound as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except (meeting_store.MeetingError, PermissionError) as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@router.get("/meetings")
+def meeting_list(q: str = "", tag: str = "") -> dict:
+    with _meeting_errors():
+        return meeting_store.list_meetings(q[:200], tag[:40])
+
+
+@router.post("/meetings/import")
+async def meeting_import(file: UploadFile = File(...)) -> dict:
+    with _meeting_errors():
+        return meeting_store.import_bundle(await file.read(meeting_store.MAX_UPLOAD + 1))
+
+
+@router.get("/meetings/{meeting_id}")
+def meeting_read(meeting_id: str) -> dict:
+    with _meeting_errors():
+        return meeting_store.read_meeting(meeting_id)
+
+
+class MeetingPatch(BaseModel):
+    title: str | None = None
+    tags: list[str] | None = None
+
+
+@router.patch("/meetings/{meeting_id}")
+def meeting_update(meeting_id: str, body: MeetingPatch) -> dict:
+    with _meeting_errors():
+        return meeting_store.update_meeting(meeting_id, title=body.title, tags=body.tags)
+
+
+@router.delete("/meetings/{meeting_id}")
+def meeting_delete(meeting_id: str) -> dict:
+    with _meeting_errors():
+        meeting_store.delete_meeting(meeting_id)
+        return {"ok": True}
+
+
+@router.get("/meetings/{meeting_id}/export")
+def meeting_export(meeting_id: str) -> Response:
+    with _meeting_errors():
+        data = meeting_store.export_bundle(meeting_id)
+    return Response(
+        data, media_type="application/zip",
+        headers={"Content-Disposition": f'attachment; filename="meeting-{meeting_id}.zip"'},
+    )
+
+
+class ReportRequest(BaseModel):
+    instructions: str = ""
+
+
+@router.post("/meetings/{meeting_id}/report")
+async def meeting_regenerate(meeting_id: str, body: ReportRequest, request: Request) -> dict:
+    with _meeting_errors():
+        complete = make_complete(getattr(request.app.state, "agent", None))
+        try:
+            await asyncio.wait_for(meeting_report.regenerate(complete, meeting_id, body.instructions), timeout=200)
+        except meeting_store.MeetingError:
+            raise
+        except Exception as exc:  # noqa: BLE001 — model down or slow: the old report stays
+            log.warning("[meeting] report regeneration failed: %s", exc)
+            raise HTTPException(status_code=502, detail="the model could not write the report") from exc
+        return meeting_store.read_meeting(meeting_id)
+
+
+@router.post("/meetings/{meeting_id}/report/undo")
+def meeting_undo_report(meeting_id: str) -> dict:
+    with _meeting_errors():
+        return meeting_store.undo_note(meeting_id)
+
+
+@router.post("/meetings/{meeting_id}/actions/extract")
+async def meeting_extract_actions(meeting_id: str, request: Request) -> dict:
+    """Proposals only, like at the end of a meeting: nothing is sent anywhere."""
+    with _meeting_errors():
+        m = meeting_store.read_meeting(meeting_id)
+        complete = make_complete(getattr(request.app.state, "agent", None))
+        items = await meeting_actions.extract(complete, m["note"] or m["transcript"], meeting_id[:10])
+        return {"items": items}

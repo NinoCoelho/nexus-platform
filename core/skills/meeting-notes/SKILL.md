@@ -24,8 +24,8 @@ Use when input is a meeting transcript or messy notes and the output is a struct
    - **Itens de ação** - table: Ação | Responsável | Prazo (`YYYY-MM-DD`) | Status.
    - **Pontos em aberto** - questions left unresolved.
 4. Mark missing owner or due date as `a definir`; never guess them. Convert relative deadlines ("sexta") to ISO dates using today's date.
-5. Save with `vault_write` to `reunioes/<YYYY-MM-DD>-<slug>.md` using the template below. Check with `vault_list` first; never overwrite an existing ata, add a `-2` suffix instead.
-6. Reply with a short digest (decisions + action items) and the `vault://reunioes/<file>.md` link.
+5. Save with `vault_write` to `meetings/atas/<YYYY-MM-DD>-<slug>.md` using the template below. Check with `vault_list` first; never overwrite an existing ata, add a `-2` suffix instead.
+6. Reply with a short digest (decisions + action items) and the `vault://meetings/atas/<file>.md` link.
 7. Only if the user asks for Word: follow `docx-design` with the ata as input, then deliver as below.
 
 ## Template
@@ -48,7 +48,7 @@ attendees: [<names>]
 ```
 
 ## Delivering the file
-Only for the optional `.docx`. The `terminal` usually runs in the server sandbox, which cannot see the vault. Build the file under `/workspace`, then deliver it with `workspace_transfer` (`direction: "to_vault"`, `workspace_path: "/workspace/<file>.docx"`, `vault_path: "reunioes/<file>.docx"`) and cite the returned `link`. If `executed_on` in the `terminal` result shows the user's own computer, the file is already on their disk and no transfer is needed. The markdown ata is written with `vault_write` and needs no transfer.
+Only for the optional `.docx`. The `terminal` usually runs in the server sandbox, which cannot see the vault. Build the file under `/workspace`, then deliver it with `workspace_transfer` (`direction: "to_vault"`, `workspace_path: "/workspace/<file>.docx"`, `vault_path: "meetings/atas/<file>.docx"`) and cite the returned `link`. If `executed_on` in the `terminal` result shows the user's own computer, the file is already on their disk and no transfer is needed. The markdown ata is written with `vault_write` and needs no transfer.
 
 ## Constraints
 
