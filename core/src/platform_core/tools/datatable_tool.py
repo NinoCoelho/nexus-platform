@@ -371,13 +371,35 @@ def _list_rows(args: dict[str, Any]) -> str:
     })
 
 
+def _bad_arg(args: dict[str, Any], name: str, expected: type) -> str:
+    """Error for a missing or mistyped `row`/`rows`, saying what was received."""
+    value = args.get(name)
+    kind = "object" if expected is dict else "array"
+    if value is None or isinstance(value, expected):
+        error = f"`{name}` is required for {args.get('action')}"
+        unknown = sorted(set(args) - set(DATATABLE_MANAGE_TOOL.parameters["properties"]))
+        if unknown:
+            error += "; unknown parameter(s): " + ", ".join(f"`{k}`" for k in unknown)
+    else:
+        if isinstance(value, str):
+            try:
+                json.loads(value)
+                got = "string"
+            except ValueError:
+                got = "a string that is not valid JSON"
+        else:
+            got = {dict: "object", list: "array", bool: "boolean"}.get(type(value), "number")
+        error = f"`{name}` must be a JSON {kind}, got {got}"
+    return json.dumps({"ok": False, "error": error})
+
+
 def _add_row(args: dict[str, Any]) -> str:
     from .. import vault_datatable
 
     path = args.get("path", "")
     row = args.get("row")
     if not row or not isinstance(row, dict):
-        return json.dumps({"ok": False, "error": "`row` is required for add_row"})
+        return _bad_arg(args, "row", dict)
     ref_warnings = vault_datatable.validate_refs(path, row)
     added = vault_datatable.add_row(path, row)
     result: dict[str, Any] = {"ok": True, "row": added}
@@ -395,7 +417,7 @@ def _update_row(args: dict[str, Any]) -> str:
     if not row_id:
         return json.dumps({"ok": False, "error": "`row_id` is required for update_row"})
     if not row or not isinstance(row, dict):
-        return json.dumps({"ok": False, "error": "`row` is required for update_row"})
+        return _bad_arg(args, "row", dict)
     ref_warnings = vault_datatable.validate_refs(path, row)
     updated = vault_datatable.update_row(path, row_id, row)
     result: dict[str, Any] = {"ok": True, "row": updated}
@@ -432,7 +454,7 @@ def _add_rows(args: dict[str, Any]) -> str:
     path = args.get("path", "")
     rows = args.get("rows")
     if not isinstance(rows, list):
-        return json.dumps({"ok": False, "error": "`rows` (list) is required for add_rows"})
+        return _bad_arg(args, "rows", list)
     required = _required_fields(vault_datatable, path)
     all_ref_warnings: list[str] = []
     for r in rows:

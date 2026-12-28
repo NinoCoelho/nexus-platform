@@ -27,6 +27,30 @@ if TYPE_CHECKING:
     from loom.permissions import AgentPermissions
 
 
+_JSON_CONTAINERS = {"object": dict, "array": list}
+
+
+def _decode_json_args(parameters: dict, args: dict) -> dict:
+    """Decode object/array params that the model sent as a JSON string.
+
+    A value that does not decode to the declared type is left as it came.
+    """
+    out = dict(args)
+    for name, prop in (parameters.get("properties") or {}).items():
+        declared = prop.get("type")
+        expected = _JSON_CONTAINERS.get(declared) if isinstance(declared, str) else None
+        value = out.get(name)
+        if expected is None or not isinstance(value, str):
+            continue
+        try:
+            decoded = json.loads(value)
+        except ValueError:
+            continue
+        if isinstance(decoded, expected):
+            out[name] = decoded
+    return out
+
+
 class _SimpleToolHandler(ToolHandler):
     """Adapts a sync or async callable(args: dict) -> str into loom ToolHandler."""
 
@@ -41,7 +65,7 @@ class _SimpleToolHandler(ToolHandler):
     async def invoke(self, args: dict) -> ToolResult:
         import inspect
 
-        result = self._fn(args)
+        result = self._fn(_decode_json_args(self._spec.parameters, args))
         if inspect.isawaitable(result):
             result = await result
         text = result if isinstance(result, str) else json.dumps(result)
