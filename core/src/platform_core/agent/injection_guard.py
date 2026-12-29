@@ -42,7 +42,7 @@ UNTRUSTED_SOURCES: frozenset[str] = frozenset(
 # Tool -> actions (None = every call) that are risky once the turn is tainted.
 _SAFE_HTTP = frozenset({"GET", "HEAD", "OPTIONS"})
 _RISKY_ALWAYS: frozenset[str] = frozenset(
-    {"dashboard_publish_manage", "workflow_manage", "site_credentials"}
+    {"dashboard_publish_manage", "workflow_manage", "event_queue", "site_credentials"}
 )
 
 _PATTERNS = [

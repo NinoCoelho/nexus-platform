@@ -81,6 +81,7 @@
    "dispatch_card",
    "manage_heartbeat",
    "workflow_manage",
+   "event_queue",
    "dashboard_publish_manage",
    "team_package",
    "datatable_manage",
@@ -96,7 +97,7 @@
    "history_recall",
    "tool_search"
   ],
-  "registered_hash": "cb4a1aaac53697e1e1ab5f76ed6f3f2dfb8d85aa4ff145103a7169341a86d769"
+  "registered_hash": "395cfb8e8e5b8d04d87ecc784437112b9cd2b76f746ff1f2817bb19252d6f6e3"
  },
  "default_discovery_off": {
   "advertised": [
@@ -136,6 +137,7 @@
    "dispatch_card",
    "manage_heartbeat",
    "workflow_manage",
+   "event_queue",
    "dashboard_publish_manage",
    "team_package",
    "datatable_manage",
@@ -150,7 +152,7 @@
    "context_status",
    "history_recall"
   ],
-  "advertised_hash": "881e22ce4ac80c3510cb08adb3d5a1f3dea0a6fb6e0f1a738b93a39f8b9639d0",
+  "advertised_hash": "9500ab432089b3f2d9901c722093fc640e1d75f3ce5411a8b18fe01d7fe427bf",
   "registered": [
    "skills_list",
    "skill_view",
@@ -188,6 +190,7 @@
    "dispatch_card",
    "manage_heartbeat",
    "workflow_manage",
+   "event_queue",
    "dashboard_publish_manage",
    "team_package",
    "datatable_manage",
@@ -202,7 +205,7 @@
    "context_status",
    "history_recall"
   ],
-  "registered_hash": "881e22ce4ac80c3510cb08adb3d5a1f3dea0a6fb6e0f1a738b93a39f8b9639d0"
+  "registered_hash": "9500ab432089b3f2d9901c722093fc640e1d75f3ce5411a8b18fe01d7fe427bf"
  },
  "default_discovery_on": {
   "advertised": [
@@ -262,6 +265,7 @@
    "dispatch_card",
    "manage_heartbeat",
    "workflow_manage",
+   "event_queue",
    "dashboard_publish_manage",
    "team_package",
    "datatable_manage",
@@ -277,7 +281,7 @@
    "history_recall",
    "tool_search"
   ],
-  "registered_hash": "feafb1f1f37a3c2ad34be48cf446a0f313984b03c22a6b2b71ce87c86ac9011f"
+  "registered_hash": "041f5747c9fa20f8ae21732b4722c03249416f5df60558085ad7a0375c6956a7"
  },
  "delegate": {
   "advertised": [
@@ -319,6 +323,7 @@
    "dispatch_card",
    "manage_heartbeat",
    "workflow_manage",
+   "event_queue",
    "dashboard_publish_manage",
    "team_package",
    "datatable_manage",
@@ -333,7 +338,7 @@
    "context_status",
    "history_recall"
   ],
-  "advertised_hash": "4793ee5c5c20f69db9cbd21aaecfc63bf1d4c0e27f5d089c16a9ba9106bad72a",
+  "advertised_hash": "e3885f15ed1c3d26747f02ce4add182ebcc03584ab24260b4f66f647432050af",
   "registered": [
    "skills_list",
    "skill_view",
@@ -373,6 +378,7 @@
    "dispatch_card",
    "manage_heartbeat",
    "workflow_manage",
+   "event_queue",
    "dashboard_publish_manage",
    "team_package",
    "datatable_manage",
@@ -387,7 +393,7 @@
    "context_status",
    "history_recall"
   ],
-  "registered_hash": "4793ee5c5c20f69db9cbd21aaecfc63bf1d4c0e27f5d089c16a9ba9106bad72a"
+  "registered_hash": "e3885f15ed1c3d26747f02ce4add182ebcc03584ab24260b4f66f647432050af"
  },
  "delegate_acp": {
   "advertised": [
@@ -430,6 +436,7 @@
    "dispatch_card",
    "manage_heartbeat",
    "workflow_manage",
+   "event_queue",
    "dashboard_publish_manage",
    "team_package",
    "datatable_manage",
@@ -444,7 +451,7 @@
    "context_status",
    "history_recall"
   ],
-  "advertised_hash": "4f61ec4e436d0709164d59b2dd7365e245fc696147ae4d50ce3edd08ec8f2a48",
+  "advertised_hash": "a928c8f2a1f40a64b42dd78f40baebccc53069f713d67c2769ecf99ecc37c8f5",
   "registered": [
    "skills_list",
    "skill_view",
@@ -485,6 +492,7 @@
    "dispatch_card",
    "manage_heartbeat",
    "workflow_manage",
+   "event_queue",
    "dashboard_publish_manage",
    "team_package",
    "datatable_manage",
@@ -499,7 +507,7 @@
    "context_status",
    "history_recall"
   ],
-  "registered_hash": "4f61ec4e436d0709164d59b2dd7365e245fc696147ae4d50ce3edd08ec8f2a48"
+  "registered_hash": "a928c8f2a1f40a64b42dd78f40baebccc53069f713d67c2769ecf99ecc37c8f5"
  },
  "delegate_acp_discovery": {
   "advertised": [
@@ -564,6 +572,7 @@
    "dispatch_card",
    "manage_heartbeat",
    "workflow_manage",
+   "event_queue",
    "dashboard_publish_manage",
    "team_package",
    "datatable_manage",
@@ -579,7 +588,7 @@
    "history_recall",
    "tool_search"
   ],
-  "registered_hash": "4a39d9a3a0ef01c8784ef7d3ba6112b3ca887911d477ed67b42658bf64abef9a"
+  "registered_hash": "978c6cbfdd5ccde9f0cf276cc31765b26dd845d9517ecddc2cc3b78a5d7df6ef"
  },
  "profile_tool": {
   "advertised": [
@@ -645,6 +654,7 @@
    "dispatch_card",
    "manage_heartbeat",
    "workflow_manage",
+   "event_queue",
    "dashboard_publish_manage",
    "team_package",
    "datatable_manage",
@@ -660,7 +670,7 @@
    "history_recall",
    "tool_search"
   ],
-  "registered_hash": "0985b137b60c1ffe8af08c9e23baba73b6df2a6dbd9e70d0a41f60e5b9069337"
+  "registered_hash": "780ff548320e4ba4d0c9565842b0ee0c44508e4da1803fb8b0b52cbfcfecd4d2"
  },
  "search_ddgs": {
   "advertised": [
@@ -726,6 +736,7 @@
    "dispatch_card",
    "manage_heartbeat",
    "workflow_manage",
+   "event_queue",
    "dashboard_publish_manage",
    "team_package",
    "datatable_manage",
@@ -741,7 +752,7 @@
    "history_recall",
    "tool_search"
   ],
-  "registered_hash": "fb05f9cdeec8aeb8a86bce9fa2551bb242c1a3be5b945006b0b55e36c5019df0"
+  "registered_hash": "6836127b014a8f73d6b185288b2207a688665a59d7cd97b19ea470c45899b7f4"
  },
  "search_no_key": {
   "advertised": [
@@ -806,6 +817,7 @@
    "dispatch_card",
    "manage_heartbeat",
    "workflow_manage",
+   "event_queue",
    "dashboard_publish_manage",
    "team_package",
    "datatable_manage",
@@ -821,6 +833,6 @@
    "history_recall",
    "tool_search"
   ],
-  "registered_hash": "4a39d9a3a0ef01c8784ef7d3ba6112b3ca887911d477ed67b42658bf64abef9a"
+  "registered_hash": "978c6cbfdd5ccde9f0cf276cc31765b26dd845d9517ecddc2cc3b78a5d7df6ef"
  }
 }

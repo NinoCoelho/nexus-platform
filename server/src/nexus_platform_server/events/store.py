@@ -27,6 +27,9 @@ RETRYABLE = ("failed", "blocked", "discarded")
 DISCARDABLE = ("pending", "failed", "blocked")
 # keys released only by time: a success says nothing about the others
 TIMED = ("rate:", "worker:")
+# what a run nobody is watching (a workflow, a schedule) may retry, and how often per entry
+AUTO_RETRYABLE = ("failed", "blocked")
+MAX_AUTO_RETRIES = 2
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS events (
@@ -57,6 +60,7 @@ CREATE TABLE IF NOT EXISTS deliveries (
     run_id      TEXT,
     fresh       INTEGER NOT NULL DEFAULT 0,
     retried     INTEGER NOT NULL DEFAULT 0,
+    auto_retries INTEGER NOT NULL DEFAULT 0,
     created_at  REAL NOT NULL,
     updated_at  REAL NOT NULL,
     UNIQUE (event_id, workflow_id)
@@ -97,9 +101,12 @@ class EventStore:
         with closing(self._conn()) as c:
             c.execute("PRAGMA journal_mode=WAL")
             c.executescript(_SCHEMA)
-            if "retried" not in {r["name"] for r in c.execute("PRAGMA table_info(deliveries)")}:
+            have = {r["name"] for r in c.execute("PRAGMA table_info(deliveries)")}
+            for column in ("retried", "auto_retries"):
+                if column in have:
+                    continue
                 try:  # the producer process may be opening the same file
-                    c.execute("ALTER TABLE deliveries ADD COLUMN retried INTEGER NOT NULL DEFAULT 0")
+                    c.execute(f"ALTER TABLE deliveries ADD COLUMN {column} INTEGER NOT NULL DEFAULT 0")
                 except sqlite3.OperationalError as e:
                     if "duplicate column" not in str(e):
                         raise
@@ -208,10 +215,11 @@ class EventStore:
     @staticmethod
     def _where(user_id: str | None = None, ids: list[str] | None = None, state: str | None = None,
                workflow_id: str | None = None, block_key: str | None = None, since: float | None = None,
-               until: float | None = None) -> tuple[str, list[Any]]:
+               until: float | None = None, error_code: str | None = None) -> tuple[str, list[Any]]:
         parts, args = ["1=1"], []
         for clause, value in (("d.user_id=?", user_id), ("d.state=?", state), ("d.workflow_id=?", workflow_id),
-                              ("d.block_key=?", block_key), ("d.created_at>=?", since), ("d.created_at<=?", until)):
+                              ("d.block_key=?", block_key), ("d.created_at>=?", since), ("d.created_at<=?", until),
+                              ("d.error_code=?", error_code)):
             if value is not None and value != "":
                 parts.append(clause)
                 args.append(value)
@@ -236,25 +244,55 @@ class EventStore:
         return {"states": {r["state"]: r["n"] for r in states},
                 "blocks": [{"block_key": r["block_key"], "count": r["n"]} for r in blocks]}
 
-    def _act(self, sets: str, values: list[Any], allowed: tuple[str, ...], **filters: Any) -> int:
+    def _act(self, sets: str, values: list[Any], allowed: tuple[str, ...], *, extra: str = "",
+             extra_args: tuple[Any, ...] = (), **filters: Any) -> int:
         where, args = self._where(**filters)
         marks = ",".join("?" * len(allowed))
-        n = self._write(f"UPDATE deliveries AS d SET {sets}, updated_at=? WHERE d.state IN ({marks}) AND {where}",
-                        *values, self.clock(), *allowed, *args)
+        n = self._write(f"UPDATE deliveries AS d SET {sets}, updated_at=? WHERE d.state IN ({marks}) AND {where}{extra}",
+                        *values, self.clock(), *allowed, *args, *extra_args)
         if n and self.on_put is not None:
             self.on_put()
         return n
 
-    def retry(self, *, fresh: bool = False, **filters: Any) -> int:
+    @staticmethod
+    def _auto_limits(caller_workflow: str | None) -> tuple[str, tuple[Any, ...]]:
+        """An automatic retry never loops: a few times per entry, and never a workflow's own."""
+        extra, args = " AND d.auto_retries < ?", (MAX_AUTO_RETRIES,)
+        if caller_workflow:
+            extra, args = extra + " AND d.workflow_id != ?", (*args, caller_workflow)
+        return extra, args
+
+    def retry(self, *, fresh: bool = False, auto: bool = False, caller_workflow: str | None = None,
+              **filters: Any) -> int:
         """Back to ``pending``. Keeps the run (it resumes) unless ``fresh``, which also allows
         repeating a delivery that already finished. The dispatcher runs these one at a time
-        per workflow."""
-        allowed = (*RETRYABLE, "ok") if fresh else RETRYABLE
-        return self._act("state='pending', attempts=0, block_key=NULL, error_code=NULL, error=NULL, next_at=?, "
-                         "fresh=?, retried=1", [self.clock(), int(fresh)], allowed, **filters)
+        per workflow. ``auto``: nobody is watching, so the limits above apply."""
+        sets = "state='pending', attempts=0, block_key=NULL, error_code=NULL, error=NULL, next_at=?, fresh=?, retried=1"
+        values = [self.clock(), int(fresh and not auto)]
+        if auto:
+            extra, extra_args = self._auto_limits(caller_workflow)
+            return self._act(sets + ", auto_retries=auto_retries+1", values, AUTO_RETRYABLE,
+                             extra=extra, extra_args=extra_args, **filters)
+        return self._act(sets, values, (*RETRYABLE, "ok") if fresh else RETRYABLE, **filters)
 
     def discard(self, **filters: Any) -> int:
         return self._act("state='discarded', block_key=NULL, next_at=?", [self.clock()], DISCARDABLE, **filters)
+
+    def affected(self, action: str, *, fresh: bool = False, auto: bool = False,
+                 caller_workflow: str | None = None, **filters: Any) -> list[dict[str, Any]]:
+        """What ``retry``/``discard`` with these arguments would change, changing nothing."""
+        extra, extra_args = "", ()
+        if action == "discard":
+            allowed = DISCARDABLE
+        elif auto:
+            allowed, (extra, extra_args) = AUTO_RETRYABLE, self._auto_limits(caller_workflow)
+        else:
+            allowed = (*RETRYABLE, "ok") if fresh else RETRYABLE
+        where, args = self._where(**filters)
+        marks = ",".join("?" * len(allowed))
+        return self._read(f"SELECT d.id, d.workflow_id, d.error_code, d.state FROM deliveries d "
+                          f"WHERE d.state IN ({marks}) AND {where}{extra} ORDER BY d.event_id",
+                          *allowed, *args, *extra_args)
 
     def release(self, prefix: str, user_id: str | None = None) -> None:
         """The condition behind ``prefix`` may be gone: look at those now. They keep their key,

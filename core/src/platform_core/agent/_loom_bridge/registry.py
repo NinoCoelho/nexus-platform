@@ -527,6 +527,7 @@ def _register_table_tools(registry: ToolRegistry, ctx: _RegistryContext) -> None
     from platform_core.tools.team_package import TEAM_PACKAGE_TOOL, handle_team_package
     from platform_core.tools.vault_tool import VAULT_SEMANTIC_SEARCH_TOOL, handle_vault_tool
     from platform_core.tools.visualize_tool import VISUALIZE_TABLE_TOOL, handle_visualize_tool
+    from platform_core.tools.event_queue_tool import EVENT_QUEUE_TOOL, handle_event_queue_tool
     from platform_core.tools.workflow_tool import WORKFLOW_MANAGE_TOOL, handle_workflow_manage_tool
 
     handlers = ctx.handlers
@@ -548,6 +549,9 @@ def _register_table_tools(registry: ToolRegistry, ctx: _RegistryContext) -> None
 
     async def _workflow_manage(args: dict) -> str:
         return await handle_workflow_manage_tool(args, handlers.workflow_service_getter)
+
+    async def _event_queue(args: dict) -> str:
+        return await handle_event_queue_tool(args, handlers.workflow_service_getter)
 
     async def _dashboard_publish_manage(args: dict) -> str:
         return await handle_dashboard_publish_manage_tool(
@@ -590,6 +594,7 @@ def _register_table_tools(registry: ToolRegistry, ctx: _RegistryContext) -> None
         (DISPATCH_CARD_TOOL, _dispatch_card),
         (HEARTBEAT_MANAGE_TOOL, _manage_heartbeat),
         (WORKFLOW_MANAGE_TOOL, _workflow_manage),
+        (EVENT_QUEUE_TOOL, _event_queue),
         (DASHBOARD_PUBLISH_MANAGE_TOOL, _dashboard_publish_manage),
         (TEAM_PACKAGE_TOOL, _team_package),
         (DATATABLE_MANAGE_TOOL, handle_datatable_tool),
