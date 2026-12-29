@@ -10,6 +10,7 @@ import { Dialog } from "../ui";
 import { errorMessage, t, useT } from "../../i18n";
 import { RichMarkdown, toggleTaskLine } from "../markdown/RichMarkdown";
 import MarkdownEditor from "../markdown/MarkdownEditor";
+import { VaultPreview } from "../chat/VaultLink";
 import { useNotifications } from "../notifications/NotificationsProvider";
 import { AssigneePicker, assigneeLabel, isBotEntry } from "../common/AssigneePicker";
 import { kanban, type Card, type Lane, type Priority } from "./api";
@@ -51,6 +52,7 @@ export function CardDialog({ boardPath, lanes, card, laneId, onClose, onChanged,
   const [lane, setLane] = useState(laneId);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
+  const [previewPath, setPreviewPath] = useState<string | null>(null);
 
   async function run(fn: () => Promise<unknown>, close = false) {
     setBusy(true);
@@ -125,7 +127,7 @@ export function CardDialog({ boardPath, lanes, card, laneId, onClose, onChanged,
   );
 
   return (
-    <Dialog open wide title={create ? t("kanban.card.new") : edit ? t("kanban.card.edit") : (card?.title ?? "")} onClose={onClose} actions={actions}>
+    <Dialog open wide title={create ? t("kanban.card.new") : edit ? t("kanban.card.edit") : (card?.title ?? "")} onClose={onClose} actions={actions} dismissible={!previewPath}>
       {err && <p className="banner kbx-err" role="alert">{err}</p>}
       {edit ? (
         <form className="kbx-form" onSubmit={(e) => { e.preventDefault(); if (title.trim() || !create) void save(); }}>
@@ -178,7 +180,7 @@ export function CardDialog({ boardPath, lanes, card, laneId, onClose, onChanged,
             </div>
           )}
           <div className="kbx-md">
-            {card.body?.trim() ? <RichMarkdown text={card.body} onToggleTask={(line) => { const next = toggleTaskLine(card.body ?? "", line); if (next !== card.body) void run(() => kanban.patchCard(boardPath, card.id, { body: next })); }} /> : <p className="kbx-empty">{t("kanban.card.noBody")}</p>}
+            {card.body?.trim() ? <RichMarkdown text={card.body} onVaultLink={setPreviewPath} onToggleTask={(line) => { const next = toggleTaskLine(card.body ?? "", line); if (next !== card.body) void run(() => kanban.patchCard(boardPath, card.id, { body: next })); }} /> : <p className="kbx-empty">{t("kanban.card.noBody")}</p>}
           </div>
           <section className="kbx-comments" aria-label={t("kanban.comments.title")}>
             <h4 className="kbx-comments-title">{t("kanban.comments.title")}{(card.comments?.length ?? 0) > 0 && <span className="kbx-comments-n">{card.comments!.length}</span>}</h4>
@@ -192,7 +194,7 @@ export function CardDialog({ boardPath, lanes, card, laneId, onClose, onChanged,
                     <button type="button" className="kbx-comment-del" aria-label={t("kanban.comments.delete")} title={t("kanban.comments.delete")} disabled={busy}
                       onClick={() => void run(() => kanban.deleteComment(boardPath, card.id, c.id))}>×</button>
                   </div>
-                  <p className="kbx-comment-text">{c.text}</p>
+                  <div className="kbx-comment-text"><RichMarkdown text={c.text} onVaultLink={setPreviewPath} /></div>
                 </li>
               ))}
             </ul>
@@ -203,6 +205,7 @@ export function CardDialog({ boardPath, lanes, card, laneId, onClose, onChanged,
           </section>
         </div>
       )}
+      {previewPath && <VaultPreview path={previewPath} onClose={() => setPreviewPath(null)} />}
     </Dialog>
   );
 }

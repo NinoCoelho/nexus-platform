@@ -144,14 +144,19 @@
 .kbx-comments { margin-top: var(--space-4); border-top: 1px solid var(--border); padding-top: var(--space-3); }
 .kbx-comments-title { margin: 0 0 var(--space-2); font-size: var(--text-sm); display: flex; gap: var(--space-2); align-items: center; }
 .kbx-comments-n { font-size: var(--text-xs); color: var(--text-secondary); }
-.kbx-comment-list { list-style: none; margin: 0 0 var(--space-3); padding: 0; display: flex; flex-direction: column; gap: var(--space-2); max-height: 260px; overflow: auto; }
+.kbx-comment-list { list-style: none; margin: 0 0 var(--space-3); padding: 0; display: flex; flex-direction: column; gap: var(--space-2); max-height: 50vh; overflow: auto; }
 .kbx-comment { padding: var(--space-2) var(--space-3); border: 1px solid var(--border); border-radius: var(--radius-md); }
 .kbx-comment.is-bot { border-color: var(--accent); }
 .kbx-comment-head { display: flex; gap: var(--space-2); align-items: baseline; font-size: var(--text-xs); color: var(--text-secondary); }
 .kbx-comment-head strong { color: var(--text-primary); }
 .kbx-comment-del { margin-left: auto; border: 0; background: none; color: var(--text-secondary); cursor: pointer; font-size: 16px; line-height: 1; }
 .kbx-comment-del:hover { color: var(--danger); }
-.kbx-comment-text { margin: 4px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--text-sm); }
+.kbx-comment-text { margin: 4px 0 0; overflow-wrap: anywhere; font-size: var(--text-sm); }
+.kbx-comment-text > :first-child { margin-top: 0; }
+.kbx-comment-text > :last-child { margin-bottom: 0; }
+/* comments are often typed/written with single newlines: keep them */
+.kbx-comment-text p { white-space: pre-line; }
+.kbx-comment-text table { overflow-wrap: normal; }
 .kbx-comment-form { display: flex; gap: var(--space-2); }
 .kbx-comment-form .input { flex: 1; }
 .kbx-ncomments { font-size: var(--text-xs); }
