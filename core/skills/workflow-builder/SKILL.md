@@ -134,3 +134,6 @@ A `gate` that pauses a run sends the user a notification (in-app and push).
 - Blocked inside workflows: terminal, ask_user, browser, page, site_credentials,
   skill_manage, notify_user-style interactive tools, and workflow_manage itself.
   Use a `gate` for human input instead of `ask_user`.
+- Retrying or discarding event queue entries is the `event_queue` tool (allowed in stages): it only
+  retries `failed`/`blocked` entries, at most twice each, never this workflow's own. To retry another
+  workflow's truncated runs: `{action: retry, workflow_id: <id>, error_code: truncated}`.

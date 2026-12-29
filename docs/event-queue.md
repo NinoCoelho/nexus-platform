@@ -101,5 +101,11 @@ API: `GET /api/event-queue` (`state`, `workflow_id`, `block_key`, `since`, `unti
 `offset`), `POST /api/event-queue/retry` (`ids` or filters, `fresh`), `POST /api/event-queue/discard`,
 `GET /admin/event-queue`.
 
+**The agent** has the `event_queue` tool (`list`, `retry`, `discard`; filters `state`,
+`workflow_id`, `error_code` or `ids`), over `/internal/event-queue` with the worker's instance token,
+so it only sees its own user's queue. In a chat, more than one entry asks first. Unattended (workflow,
+scheduled or card run) there is no card, and the gateway retries only `failed`/`blocked` entries, never
+from the start, at most 2 times per entry, and never the calling workflow's own.
+
 A disabled account's deliveries are held; an offboarded or deleted account's are erased. Finished
 and discarded deliveries are kept 30 days, the rest 90. State is in `<home>/events.db` (in backups).

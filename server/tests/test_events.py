@@ -406,14 +406,50 @@ async def test_retries_run_one_at_a_time_and_new_events_do_not_wait(env) -> None
     assert env.store.counts("ana")["states"] == {"ok": 4} and w.calls == 4
 
 
+async def test_automatic_retries_are_limited(env) -> None:
+    w = env.workers["ana"]
+    w.add("a")
+    w.add("b")
+    w.fail = True
+    await env.mail()
+    await env.step()
+    await env.step(5)
+    ids = [d["id"] for d in env.store.deliveries("ana")]
+    assert len(ids) == 2
+
+    seen = env.store.affected("retry", auto=True, caller_workflow="b", user_id="ana")
+    assert [r["workflow_id"] for r in seen] == ["a"]
+    assert env.store.counts("ana")["states"] == {"failed": 2}  # looking changes nothing
+
+    for _ in range(2):
+        assert env.store.retry(user_id="ana", ids=ids, auto=True, caller_workflow="b") == 1
+        for _ in range(4):
+            await env.step(5)
+        assert env.store.counts("ana")["states"] == {"failed": 2}
+    assert env.store.retry(user_id="ana", ids=ids, auto=True, caller_workflow="b") == 0  # a third time
+    assert env.store.retry(user_id="ana", ids=ids, auto=True) == 1  # "b", which never had one
+    env.store.discard(user_id="ana")
+    assert env.store.retry(user_id="ana", ids=ids, auto=True) == 0  # discarded stays discarded
+    assert env.store.retry(user_id="ana", ids=ids) == 2  # a person is not limited
+
+
+def test_filter_by_error_code(env) -> None:
+    env.store.put("m365", "ana", "mail.received", {"id": "1"}, "1")
+    eid = env.store.due_events()[0]["id"]
+    env.store.set_matched(eid, "ana", ["a", "b"], missed=True)
+    assert env.store.retry(user_id="ana", error_code="truncated") == 0
+    assert len(env.store.affected("retry", user_id="ana", error_code="missed")) == 2
+
+
 def test_a_queue_from_before_gains_the_retried_column(tmp_path) -> None:
     path = tmp_path / "events.db"
     EventStore(path)
     with sqlite3.connect(path) as c:
         c.execute("ALTER TABLE deliveries DROP COLUMN retried")
+        c.execute("ALTER TABLE deliveries DROP COLUMN auto_retries")
     EventStore(path)
     with sqlite3.connect(path) as c:
-        assert "retried" in {r[1] for r in c.execute("PRAGMA table_info(deliveries)")}
+        assert {"retried", "auto_retries"} <= {r[1] for r in c.execute("PRAGMA table_info(deliveries)")}
 
 
 # -- HTTP: owner and admin views, signals ----------------------------------------
