@@ -78,6 +78,10 @@ provider still has, and webhook senders must resend.
 through, the rest of that user's group follows. A released delivery resumes its run: finished steps
 do not repeat.
 
+A step that did not finish is `failed` too: `truncated` (an agent step ran out of its tool-result
+budget or iterations), `agent_reported_failure` (its reply starts with the stage's `fail_prefix`) and
+`interrupted`. None of these is repeated by itself, whatever `retry.max_attempts` says.
+
 Only these are retried automatically. Any other error stays `failed`, because the step may already
 have sent or saved something. Connector tools (`gmail`, `m365_*`, ...) that answer `ok: false` now
 fail the workflow step. **Limit:** inside an `agent` step a connector error is only part of the
@@ -88,7 +92,9 @@ whole step, including anything it had done before the error.
 
 **Workflows > Event queue**: the owner filters by state or block, reads the error, retries one, the
 selection or everything filtered, discards, or runs again from the first step (which repeats every
-step). Bulk retries run at most 20 per minute per workflow. **Admin > Event queue** (master) shows
+step). Retries (one or many) run one at a time per
+workflow, oldest first: each waits until no run of that workflow is executing, and at most 20 start
+per minute. New events are not held back by them. Discarding a `pending` retry cancels it. **Admin > Event queue** (master) shows
 everyone's state, error code and block, never the content of the events.
 
 API: `GET /api/event-queue` (`state`, `workflow_id`, `block_key`, `since`, `until`, `limit`,

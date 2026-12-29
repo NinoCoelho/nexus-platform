@@ -107,6 +107,8 @@ class TurnResult:
     # must not look finished, so ``status`` becomes "failed" and
     # ``error_note`` says why.
     limit_reached: bool = False
+    # The tool-result budget ran out, so the agent was told to stop calling tools.
+    tool_budget_exhausted: bool = False
     error_note: str = ""
     # Why a failed run failed: "iteration_limit" | "exception" | "incomplete"
     # (stream ended without a ``done``). Empty on success. Lets callers (the
@@ -268,6 +270,7 @@ async def run_background_turn(
                     )
                 elif etype == "done":
                     result.final_messages = event.get("messages")
+                    result.tool_budget_exhausted = bool(event.get("tool_budget_exhausted"))
                     usage = event.get("usage") or {}
                     result.usage = {
                         **usage,

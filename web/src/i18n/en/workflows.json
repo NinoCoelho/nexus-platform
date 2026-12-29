@@ -310,7 +310,7 @@
   "workflows.queue.retry": "Retry",
   "workflows.queue.retrySelected": "Retry selected ({n})",
   "workflows.queue.retryAll": "Retry all in the filter",
-  "workflows.queue.retried": "{n} back in the queue",
+  "workflows.queue.retried": "{n} back in the queue. Retries run one at a time per workflow.",
   "workflows.queue.discard": "Discard",
   "workflows.queue.discardSelected": "Discard selected ({n})",
   "workflows.queue.discarded": "{n} discarded",

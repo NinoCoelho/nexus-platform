@@ -9,6 +9,7 @@ workflow service (in process); only the supervisor and the user table are fakes.
 from __future__ import annotations
 
 import asyncio
+import sqlite3
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -369,10 +370,50 @@ async def test_bulk_retry_is_paced(env) -> None:
     w.fail, w.calls = False, 0
     assert env.store.retry(user_id="ana") == 25
     await env.step()
-    assert w.calls == 20
-    await env.step(61)
-    await env.step(5)
+    assert w.calls == 1
+    for _ in range(80):  # one after another, and at most 20 a minute
+        await env.step(5)
     assert w.calls == 25 and env.store.counts("ana")["states"] == {"ok": 25}
+
+
+async def test_retries_run_one_at_a_time_and_new_events_do_not_wait(env) -> None:
+    w = env.workers["ana"]
+    w.add("a")
+    w.fail = True
+    for n in range(3):
+        await env.mail(mid=f"m{n}")
+    await env.step()
+    await env.step(5)
+    assert env.store.counts("ana")["states"] == {"failed": 3}
+
+    w.fail, w.calls, w.hold = False, 0, asyncio.Event()
+    assert env.store.retry(user_id="ana") == 3
+    for _ in range(3):
+        await env.step(5)
+    assert w.calls == 1
+    assert env.store.counts("ana")["states"] == {"running": 1, "pending": 2}
+
+    await env.mail(mid="new")
+    await env.step(5)
+    assert w.calls == 2  # the new event started beside the retry
+    assert env.store.counts("ana")["states"] == {"running": 2, "pending": 2}
+
+    w.hold.set()
+    w.hold = None
+    await w.settle()
+    for _ in range(6):
+        await env.step(5)
+    assert env.store.counts("ana")["states"] == {"ok": 4} and w.calls == 4
+
+
+def test_a_queue_from_before_gains_the_retried_column(tmp_path) -> None:
+    path = tmp_path / "events.db"
+    EventStore(path)
+    with sqlite3.connect(path) as c:
+        c.execute("ALTER TABLE deliveries DROP COLUMN retried")
+    EventStore(path)
+    with sqlite3.connect(path) as c:
+        assert "retried" in {r[1] for r in c.execute("PRAGMA table_info(deliveries)")}
 
 
 # -- HTTP: owner and admin views, signals ----------------------------------------

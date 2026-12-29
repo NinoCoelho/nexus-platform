@@ -154,6 +154,20 @@ def evaluate_value(src: str, env: dict[str, Any]) -> Any:
 _TEMPLATE_RE = re.compile(r"\$\{([^}]+)\}")
 
 
+def template_errors(value: Any) -> list[tuple[str, str]]:
+    """``(expression, problem)`` of every ``${...}`` in ``value`` that would fail at run time."""
+    if isinstance(value, str):
+        out = []
+        for src in _TEMPLATE_RE.findall(value):
+            try:
+                compile_expr(src)
+            except ExprError as e:
+                out.append((src, str(e)))
+        return out
+    items = value.values() if isinstance(value, dict) else value if isinstance(value, list) else ()
+    return [bad for v in items for bad in template_errors(v)]
+
+
 def render(value: Any, env: dict[str, Any]) -> Any:
     """Resolve ``${expr}`` placeholders recursively in strings/lists/dicts.
 

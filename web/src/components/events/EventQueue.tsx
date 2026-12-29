@@ -161,26 +161,28 @@ export default function EventQueue({ admin = false }: { admin?: boolean }) {
                     {i.attempts > 0 && <div className="evq-sub">{t("workflows.queue.attempts", { n: i.attempts })}</div>}
                   </td>
                   {!admin && (
-                    <td className="evq-actions">
-                      <Button size="compact" variant="ghost" aria-expanded={open === i.id}
-                        onClick={() => setOpen(open === i.id ? null : i.id)}>
-                        {t("workflows.queue.details")}
-                      </Button>
-                      {canRetry(i.state) && (
-                        <Button size="compact" onClick={() => void act("retry", { ids: [i.id] })}>
-                          {t("workflows.queue.retry")}
+                    <td>
+                      <div className="evq-actions">
+                        <Button size="compact" variant="ghost" aria-expanded={open === i.id}
+                          onClick={() => setOpen(open === i.id ? null : i.id)}>
+                          {t("workflows.queue.details")}
                         </Button>
-                      )}
-                      {canRunAgain(i.state) && (
-                        <Button size="compact" variant="ghost" onClick={() => setAgain(i)}>
-                          {t("workflows.queue.fromStart")}
-                        </Button>
-                      )}
-                      {canDiscard(i.state) && (
-                        <Button size="compact" variant="ghost" onClick={() => void act("discard", { ids: [i.id] })}>
-                          {t("workflows.queue.discard")}
-                        </Button>
-                      )}
+                        {canRetry(i.state) && (
+                          <Button size="compact" onClick={() => void act("retry", { ids: [i.id] })}>
+                            {t("workflows.queue.retry")}
+                          </Button>
+                        )}
+                        {canRunAgain(i.state) && (
+                          <Button size="compact" variant="ghost" onClick={() => setAgain(i)}>
+                            {t("workflows.queue.fromStart")}
+                          </Button>
+                        )}
+                        {canDiscard(i.state) && (
+                          <Button size="compact" variant="ghost" onClick={() => void act("discard", { ids: [i.id] })}>
+                            {t("workflows.queue.discard")}
+                          </Button>
+                        )}
+                      </div>
                     </td>
                   )}
                 </tr>

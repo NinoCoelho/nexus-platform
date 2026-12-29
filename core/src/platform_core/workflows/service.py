@@ -29,10 +29,10 @@ from pathlib import Path
 from typing import Any
 
 from .blocks import connector_failure, llm_block, mark
-from .executor import TRIGGER_ONLY, Executor, GatePending, Handler, definition_hash
+from .executor import TRIGGER_ONLY, Executor, GatePending, Handler, StageError, definition_hash
 from .expr import render
 from .model import ManifestError, Stage, Workflow, load_yaml
-from .store import COMPLETED, FAILED, PAUSED, WorkflowStore
+from .store import COMPLETED, FAILED, PAUSED, RUNNING, WorkflowStore
 from .triggers import matches
 from ..secrets_substitute import resolve as resolve_secrets
 
@@ -174,6 +174,11 @@ def build_handlers(
             meta = {k: res[k] for k in ("session_id", "bot", "model", "reasoning") if res.get(k)}
         else:
             text = res
+        prefix = str(stage.config.get("fail_prefix") or "").strip().lower()
+        # leading markdown (**bold**, headings, quotes) does not hide the marker
+        if prefix and text.lstrip(" \t\r\n*_#>`").lower().startswith(prefix):
+            raise StageError(f"agent_reported_failure: {text.strip()[:400]}",
+                             {**meta, "error_code": "agent_reported_failure"}, retryable=False)
         if not choose:
             return {"text": text, **meta}
         text, choice = parse_decision(text, choose, stage.config.get("default"))
@@ -890,6 +895,22 @@ class WorkflowService:
             else:
                 self.store.mark_event(ev["seq"], "DONE", "; ".join(notes) or "no match")
         return fired_total
+
+    def fail_interrupted_runs(self) -> int:
+        """Call once at startup, before anything can start a run: whatever is still RUNNING
+        lost its executor in a restart. Marked FAILED, never re-run by itself (the stage may
+        already have acted); ``resume`` or the event queue's retry continues it."""
+        error = "interrupted: the worker stopped while this run was executing"
+        run_ids = self.store.run_ids_with_status(RUNNING)
+        for run_id in run_ids:
+            for sid, ev in self.store.stage_states(run_id).items():
+                if ev["status"] == RUNNING:
+                    self.store.add_event(run_id, sid, FAILED, attempt=ev["attempt"], error=error,
+                                         output={**(ev["output"] or {}), "error_code": "interrupted"})
+            self.store.set_run_status(run_id, FAILED)
+        if run_ids:
+            log.warning("%d workflow run(s) were interrupted by a restart", len(run_ids))
+        return len(run_ids)
 
     def start_dispatcher(self) -> None:
         """Run the outbox dispatcher on the current loop (idempotent)."""

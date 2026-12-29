@@ -348,6 +348,8 @@ class _StreamTurnState:
     _tool_budget: int
     _cumulative_tool_tokens: int = 0
     _budget_hint_injected: bool = False
+    # The turn went over its tool-result token budget (a call limit does not count).
+    _tool_budget_exhausted: bool = False
     _tool_call_counts: dict[str, int] = field(default_factory=dict)
     _call_limits: dict[str, int] = field(default_factory=dict)
     _saw_loom_error: bool = False
@@ -1186,6 +1188,7 @@ class Agent:
             agent_cfg = getattr(self._nexus_cfg, "agent", None)
             if agent_cfg:
                 from .budget import (
+                    configured_turn_tool_budget,
                     effective_session_tool_budget,
                     effective_turn_tool_budget,
                 )
@@ -1196,9 +1199,7 @@ class Agent:
                 # more than the whole budget, so the "synthesize now" hint
                 # would only fire after the overflow it exists to prevent.
                 _budget_room = _usable_tokens(effective_window)
-                _tool_budget = effective_turn_tool_budget(
-                    int(getattr(agent_cfg, "tool_budget_tokens", 0) or 0), _budget_room
-                )
+                _tool_budget = effective_turn_tool_budget(configured_turn_tool_budget(agent_cfg), _budget_room)
                 _session_tool_budget = effective_session_tool_budget(
                     int(getattr(agent_cfg, "session_tool_budget_tokens", 0) or 0),
                     _budget_room,
@@ -1599,6 +1600,8 @@ class Agent:
             call_limits=st._call_limits,
         )
         st._cumulative_tool_tokens = bc.cumulative_tool_tokens
+        if st._tool_budget > 0 and bc.cumulative_tool_tokens > st._tool_budget:
+            st._tool_budget_exhausted = True
         if bc.exceeded and not st._budget_hint_injected:
             st._budget_hint_injected = True
             from ..context import TOOL_BUDGET_EXCEEDED
@@ -2197,6 +2200,7 @@ class Agent:
             "trace": list(self._turn_trace),
             "skills_touched": ev.get("skills_touched") or list(self._skills_touched),
             "iterations": ev.get("iterations", 0),
+            "tool_budget_exhausted": st._tool_budget_exhausted,
             "messages": persisted_messages,
             "usage": {
                 "input_tokens": ev.get("input_tokens", 0),

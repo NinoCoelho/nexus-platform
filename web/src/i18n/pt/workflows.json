@@ -310,7 +310,7 @@
   "workflows.queue.retry": "Tentar de novo",
   "workflows.queue.retrySelected": "Tentar selecionados ({n})",
   "workflows.queue.retryAll": "Tentar todos do filtro",
-  "workflows.queue.retried": "{n} de volta à fila",
+  "workflows.queue.retried": "{n} de volta à fila. As novas tentativas rodam uma por vez em cada workflow.",
   "workflows.queue.discard": "Descartar",
   "workflows.queue.discardSelected": "Descartar selecionados ({n})",
   "workflows.queue.discarded": "{n} descartados",

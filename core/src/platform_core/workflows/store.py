@@ -142,6 +142,9 @@ class WorkflowStore(SqliteStore):
         )
         self._db.commit()
 
+    def run_ids_with_status(self, status: str) -> list[str]:
+        return [r[0] for r in self._db.execute("SELECT id FROM workflow_runs WHERE status=?", (status,))]
+
     def list_runs(self, workflow_id: str | None = None, limit: int = 50) -> list[dict[str, Any]]:
         sql = "SELECT id, workflow_id, status, owner, created_at, updated_at FROM workflow_runs"
         args: tuple = ()
