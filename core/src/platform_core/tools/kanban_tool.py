@@ -17,6 +17,7 @@ import json
 from typing import Any, Callable
 
 from ..agent.llm import ToolSpec
+from ..vault_kanban.history import without_events
 
 KANBAN_MANAGE_TOOL = ToolSpec(
     name="kanban_manage",
@@ -61,7 +62,9 @@ KANBAN_MANAGE_TOOL = ToolSpec(
                     "view only. By default large boards are returned as a compact "
                     "summary (lane counts + a sample of cards with previewed bodies) "
                     "to avoid flooding the context window. Pass full=true to get the "
-                    "verbatim board with every card body in full."
+                    "verbatim board with every card body in full, plus each card's "
+                    "automatic change history (who moved/edited it and when; "
+                    "otherwise only `history_count`)."
                 ),
             },
             "title": {
@@ -216,6 +219,8 @@ def _view(args: dict[str, Any]) -> str:
     board = vault_kanban.read_board(path)
     full = bool(args.get("full", False))
     bd = board.to_dict()
+    if not full:
+        without_events(bd)
     if full or len(json.dumps(bd, ensure_ascii=False)) <= _VIEW_BUDGET_BYTES:
         return json.dumps({"ok": True, "path": path, "board": bd}, ensure_ascii=False)
     return json.dumps(
@@ -237,7 +242,7 @@ def _update_board(args: dict[str, Any]) -> str:
     if not updates:
         return json.dumps({"ok": False, "error": "no fields to update (title/board_prompt)"})
     board = vault_kanban.update_board(path, updates)
-    return json.dumps({"ok": True, "board": board.to_dict()})
+    return json.dumps({"ok": True, "board": without_events(board.to_dict())})
 
 
 def _add_card(args: dict[str, Any]) -> str:
@@ -248,8 +253,8 @@ def _add_card(args: dict[str, Any]) -> str:
     title = args.get("title", "")
     if not lane or not title:
         return json.dumps({"ok": False, "error": "`lane` and `title` are required"})
-    card = vault_kanban.add_card(path, lane, title, args.get("body", ""))
-    return json.dumps({"ok": True, "card": card.to_dict()})
+    card = vault_kanban.add_card(path, lane, title, args.get("body", ""), actor=_history_actor())
+    return json.dumps({"ok": True, "card": without_events(card.to_dict())})
 
 
 def _move_card(args: dict[str, Any]) -> str:
@@ -260,8 +265,9 @@ def _move_card(args: dict[str, Any]) -> str:
     lane = args.get("lane", "")
     if not card_id or not lane:
         return json.dumps({"ok": False, "error": "`card_id` and `lane` are required"})
-    card = vault_kanban.move_card(path, card_id, lane, args.get("position"), by=_actor())
-    return json.dumps({"ok": True, "card": card.to_dict()})
+    card = vault_kanban.move_card(path, card_id, lane, args.get("position"), by=_actor(),
+                                  actor=_history_actor())
+    return json.dumps({"ok": True, "card": without_events(card.to_dict())})
 
 
 def _actor() -> str | None:
@@ -270,14 +276,21 @@ def _actor() -> str | None:
     return os.environ.get("NEXUS_USER_EMAIL", "").strip().lower() or None
 
 
+def _history_actor() -> str:
+    from ..vault_kanban.history import agent_for
+
+    return agent_for(_actor())
+
+
 def _complete_card(args: dict[str, Any]) -> str:
     from .. import vault_kanban
 
     card_id = args.get("card_id", "")
     if not card_id:
         return json.dumps({"ok": False, "error": "`card_id` is required"})
-    card = vault_kanban.complete_card(args.get("path", ""), card_id, _actor())
-    return json.dumps({"ok": True, "card": card.to_dict()})
+    card = vault_kanban.complete_card(args.get("path", ""), card_id, _actor(),
+                                      actor=_history_actor())
+    return json.dumps({"ok": True, "card": without_events(card.to_dict())})
 
 
 def _reopen_card(args: dict[str, Any]) -> str:
@@ -286,8 +299,9 @@ def _reopen_card(args: dict[str, Any]) -> str:
     card_id = args.get("card_id", "")
     if not card_id:
         return json.dumps({"ok": False, "error": "`card_id` is required"})
-    card = vault_kanban.reopen_card(args.get("path", ""), card_id, _actor())
-    return json.dumps({"ok": True, "card": card.to_dict()})
+    card = vault_kanban.reopen_card(args.get("path", ""), card_id, _actor(),
+                                      actor=_history_actor())
+    return json.dumps({"ok": True, "card": without_events(card.to_dict())})
 
 
 def _update_card(args: dict[str, Any]) -> str:
@@ -301,8 +315,8 @@ def _update_card(args: dict[str, Any]) -> str:
     for key in ("title", "body", "due", "priority", "labels", "assignees", "status", "grant_access"):
         if key in args:
             updates[key] = args[key]
-    card = vault_kanban.update_card(path, card_id, updates)
-    return json.dumps({"ok": True, "card": card.to_dict()})
+    card = vault_kanban.update_card(path, card_id, updates, actor=_history_actor())
+    return json.dumps({"ok": True, "card": without_events(card.to_dict())})
 
 
 def _comment_card(args: dict[str, Any]) -> str:
@@ -335,7 +349,7 @@ def _add_lane(args: dict[str, Any]) -> str:
     if not title:
         return json.dumps({"ok": False, "error": "`title` is required"})
     lane = vault_kanban.add_lane(path, title)
-    return json.dumps({"ok": True, "lane": lane.to_dict()})
+    return json.dumps({"ok": True, "lane": without_events(lane.to_dict())})
 
 
 def _update_lane(args: dict[str, Any]) -> str:
@@ -352,7 +366,7 @@ def _update_lane(args: dict[str, Any]) -> str:
     if not updates:
         return json.dumps({"ok": False, "error": "no fields to update (title/prompt/model/done)"})
     lane = vault_kanban.update_lane(path, lane_id, updates)
-    return json.dumps({"ok": True, "lane": lane.to_dict()})
+    return json.dumps({"ok": True, "lane": without_events(lane.to_dict())})
 
 
 def _move_lane(args: dict[str, Any]) -> str:
@@ -363,7 +377,7 @@ def _move_lane(args: dict[str, Any]) -> str:
     if not lane_id:
         return json.dumps({"ok": False, "error": "`lane` (id) is required"})
     lane = vault_kanban.move_lane(path, lane_id, args.get("position"))
-    return json.dumps({"ok": True, "lane": lane.to_dict()})
+    return json.dumps({"ok": True, "lane": without_events(lane.to_dict())})
 
 
 def _delete_lane(args: dict[str, Any]) -> str:

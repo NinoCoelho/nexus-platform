@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from .. import shared_mounts as _shared
 from .boards import read_board, write_board
 from .models import Board, Lane
 from .parser import _slug
@@ -21,6 +22,7 @@ def _find_lane(board: Board, lane_id: str) -> Lane | None:
     return None
 
 
+@_shared.locked
 def add_lane(path: str, title: str) -> Lane:
     board = read_board(path)
     lane = Lane(id=_slug(title), title=title)
@@ -37,12 +39,14 @@ def add_lane(path: str, title: str) -> Lane:
     return lane
 
 
+@_shared.locked
 def delete_lane(path: str, lane_id: str) -> None:
     board = read_board(path)
     board.lanes = [lane for lane in board.lanes if lane.id != lane_id]
     write_board(path, board)
 
 
+@_shared.locked
 def update_lane(path: str, lane_id: str, updates: dict[str, Any]) -> Lane:
     board = read_board(path)
     lane = _find_lane(board, lane_id)
@@ -80,6 +84,7 @@ def update_lane(path: str, lane_id: str, updates: dict[str, Any]) -> Lane:
     return lane
 
 
+@_shared.locked
 def move_lane(path: str, lane_id: str, position: int | None = None) -> Lane:
     board = read_board(path)
     src_idx = next(

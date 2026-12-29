@@ -91,10 +91,10 @@ async def vault_kanban_patch_card(card_id: str, body: dict, path: str) -> dict:
             # Also apply any content edits in the same call.
             updates = {k: body[k] for k in ("title", "body", "session_id", "status", "due", "priority", "labels", "assignees") if k in body}
             if updates:
-                card = vault_kanban.update_card(path, card_id, updates)
+                card = vault_kanban.update_card(path, card_id, updates, actor=_comment_author())
         else:
             updates = {k: body[k] for k in ("title", "body", "session_id", "status", "due", "priority", "labels", "assignees") if k in body}
-            card = vault_kanban.update_card(path, card_id, updates)
+            card = vault_kanban.update_card(path, card_id, updates, actor=_comment_author())
         if isinstance(body.get("completed"), bool):
             if body["completed"]:
                 card = vault_kanban.complete_card(path, card_id, _comment_author())
@@ -131,15 +131,21 @@ async def vault_kanban_reopen_card(card_id: str, path: str) -> dict:
 
 @router.post("/vault/kanban/cards", status_code=status.HTTP_201_CREATED)
 async def vault_kanban_add_card(body: dict, path: str) -> dict:
+    """Create a card. Body: {lane, title, body?, due?, priority?, labels?, assignees?}."""
     from ... import vault_kanban
     lane = body.get("lane", "")
     title = body.get("title", "")
     if not lane or not title:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="`lane` and `title` required")
     try:
-        card = vault_kanban.add_card(path, lane, title, body.get("body", ""))
+        card = vault_kanban.add_card(
+            path, lane, title, body.get("body", ""), actor=_comment_author(),
+            fields={k: body[k] for k in ("due", "priority", "labels", "assignees") if k in body},
+        )
     except KeyError as exc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc))
+    except ValueError as exc:  # includes AssignmentError
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc))
     return card.to_dict()
 
 
@@ -254,7 +260,7 @@ async def vault_kanban_delete_lane(lane_id: str, path: str) -> None:
 @router.post("/vault/kanban/cards/{card_id}/cancel")
 async def vault_kanban_cancel_card(card_id: str, path: str) -> dict:
     from ..kanban_queue import get_queue
-    cancelled = get_queue().cancel(path, card_id)
+    cancelled = get_queue().cancel(path, card_id, actor=_comment_author())
     if not cancelled:
         from ... import vault_kanban
         from ...vault_kanban.cards import _find_card
@@ -273,6 +279,7 @@ async def vault_kanban_cancel_card(card_id: str, path: str) -> dict:
         try:
             vault_kanban.update_card(
                 path, card_id, {"status": "failed", "error": "cancelled"},
+                actor=_comment_author(),
             )
         except Exception:
             log.exception("cancel: status update failed for card %s", card_id)

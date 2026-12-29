@@ -51,8 +51,10 @@ def _decode_comments(raw: str) -> list[Comment]:
     for line in raw.split("\n"):
         try:
             d = json.loads(line)
+            event = d.get("event")
             out.append(Comment(id=str(d["id"]), author=str(d.get("author") or ""),
-                               at=str(d.get("at") or ""), text=str(d.get("text") or "")))
+                               at=str(d.get("at") or ""), text=str(d.get("text") or ""),
+                               event=event if isinstance(event, dict) and event.get("type") else None))
         except (ValueError, KeyError, TypeError):
             continue  # a hand-mangled line is dropped, never fatal
     return out

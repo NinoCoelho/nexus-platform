@@ -173,7 +173,7 @@ async def webhook_receive(token: str, request: Request) -> Response:
 
     from ... import vault_kanban
     try:
-        card = vault_kanban.add_card(board_path, lane_id, card_title, card_body)
+        card = vault_kanban.add_card(board_path, lane_id, card_title, card_body, actor="webhook")
     except Exception:
         log.exception("webhook: failed to add card to %s lane %s", board_path, lane_id)
         raise HTTPException(

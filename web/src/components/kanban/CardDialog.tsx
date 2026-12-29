@@ -14,6 +14,7 @@ import { VaultPreview } from "../chat/VaultLink";
 import { useNotifications } from "../notifications/NotificationsProvider";
 import { AssigneePicker, assigneeLabel, isBotEntry } from "../common/AssigneePicker";
 import { kanban, type Card, type Lane, type Priority } from "./api";
+import { eventAuthor, eventText, writtenComments } from "./historyModel";
 
 export const PRIORITIES: Priority[] = ["low", "med", "high", "urgent"];
 export const priorityLabel = (p: Priority): string => t(`kanban.priority.${p}`);
@@ -21,6 +22,9 @@ export const statusLabel = (s: "running" | "done" | "failed"): string => t(`kanb
 
 const csv = (s: string) => s.split(",").map((x) => x.trim().replace(/^[#@]/, "")).filter(Boolean);
 const fmtAt = (iso: string) => { const d = new Date(iso); return Number.isNaN(d.getTime()) ? iso : d.toLocaleString(); };
+
+const HISTORY_KEY = "kanban:hideHistory";
+const readHidden = () => { try { return localStorage.getItem(HISTORY_KEY) === "1"; } catch { return false; } };
 
 interface Props {
   boardPath: string;
@@ -52,7 +56,18 @@ export function CardDialog({ boardPath, lanes, card, laneId, onClose, onChanged,
   const [lane, setLane] = useState(laneId);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
+  const [hideHistory, setHideHistory] = useState(readHidden);
   const [previewPath, setPreviewPath] = useState<string | null>(null);
+
+  const written = card ? writtenComments(card) : [];
+  const hasHistory = (card?.comments?.length ?? 0) > written.length;
+  const shown = hideHistory ? written : (card?.comments ?? []);
+
+  function toggleHistory() {
+    const next = !hideHistory;
+    setHideHistory(next);
+    try { localStorage.setItem(HISTORY_KEY, next ? "1" : "0"); } catch { /* preference only */ }
+  }
 
   async function run(fn: () => Promise<unknown>, close = false) {
     setBusy(true);
@@ -72,8 +87,7 @@ export function CardDialog({ boardPath, lanes, card, laneId, onClose, onChanged,
     run(async () => {
       const meta = { due: due || null, priority, labels: csv(labels), assignees };
       if (!card) {
-        const made = await kanban.addCard(boardPath, { lane, title: title.trim(), body });
-        if (due || priority || labels.trim() || assignees.length) await kanban.patchCard(boardPath, made.id, meta);
+        await kanban.addCard(boardPath, { lane, title: title.trim(), body, ...meta });
       } else {
         await kanban.patchCard(boardPath, card.id, {
           title: title.trim() || card.title,
@@ -183,10 +197,17 @@ export function CardDialog({ boardPath, lanes, card, laneId, onClose, onChanged,
             {card.body?.trim() ? <RichMarkdown text={card.body} onVaultLink={setPreviewPath} onToggleTask={(line) => { const next = toggleTaskLine(card.body ?? "", line); if (next !== card.body) void run(() => kanban.patchCard(boardPath, card.id, { body: next })); }} /> : <p className="kbx-empty">{t("kanban.card.noBody")}</p>}
           </div>
           <section className="kbx-comments" aria-label={t("kanban.comments.title")}>
-            <h4 className="kbx-comments-title">{t("kanban.comments.title")}{(card.comments?.length ?? 0) > 0 && <span className="kbx-comments-n">{card.comments!.length}</span>}</h4>
-            {(card.comments?.length ?? 0) === 0 && <p className="kbx-empty">{t("kanban.comments.empty")}</p>}
+            <h4 className="kbx-comments-title">{t("kanban.comments.title")}{written.length > 0 && <span className="kbx-comments-n">{written.length}</span>}
+              {hasHistory && <button type="button" className="kbx-history-toggle" aria-pressed={!hideHistory} onClick={toggleHistory}>{t(hideHistory ? "kanban.history.show" : "kanban.history.hide")}</button>}
+            </h4>
+            {shown.length === 0 && <p className="kbx-empty">{t("kanban.comments.empty")}</p>}
             <ul className="kbx-comment-list">
-              {card.comments?.map((c) => (
+              {shown.map((c) => c.event ? (
+                <li key={c.id} className="kbx-event">
+                  <span className="kbx-event-text"><strong title={c.event.by ?? c.author}>{eventAuthor(c, t, assigneeLabel)}</strong> {eventText(c, t, assigneeLabel)}</span>
+                  <span className="mono">{fmtAt(c.at)}</span>
+                </li>
+              ) : (
                 <li key={c.id} className={`kbx-comment${isBotEntry(c.author) ? " is-bot" : ""}`}>
                   <div className="kbx-comment-head">
                     <strong>{assigneeLabel(c.author)}</strong>

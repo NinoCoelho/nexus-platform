@@ -13,6 +13,7 @@ from typing import Any
 
 from .. import assignments
 from .. import shared_mounts as _shared
+from . import history
 from .boards import read_board, write_board
 from .models import CARD_ERRORS, CARD_PRIORITIES, CARD_STATUSES, Board, Card, Comment, Lane
 
@@ -42,59 +43,9 @@ def _coerce_str_list(raw: Any) -> list[str]:
     return []
 
 
-@_shared.locked
-def add_card(
-    path: str,
-    lane_id: str,
-    title: str,
-    body: str = "",
-) -> Card:
-    import platform_core.vault_kanban.hooks as _hooks_mod
-
-    board = read_board(path)
-    lane = _find_lane(board, lane_id)
-    if lane is None:
-        raise KeyError(f"lane {lane_id!r} not found")
-    card = Card(id=str(uuid.uuid4()), title=title, body=body)
-    lane.cards.append(card)
-    write_board(path, board)
-
-    # Fire the lane-change hook for "card lands in this lane" symmetry: a
-    # new card created directly in a prompt-bearing lane should run the
-    # prompt, just like a move into that lane does. ``src_lane_id`` is empty
-    # to flag a fresh card with no source lane.
-    hook = _hooks_mod._lane_change_hook
-    if hook is not None:
-        try:
-            hook(
-                path=path,
-                card_id=card.id,
-                src_lane_id="",
-                dst_lane_id=lane.id,
-                dst_lane_prompt=lane.prompt,
-            )
-        except Exception:
-            import logging
-            logging.getLogger(__name__).exception("lane_change_hook raised on add_card")
-    _hooks_mod.notify_card_event(
-        "created", board=path, card_id=card.id, title=card.title,
-        lane_id=lane.id, lane_title=lane.title, status=card.status,
-    )
-    return card
-
-
-@_shared.locked
-def update_card(
-    path: str,
-    card_id: str,
-    updates: dict[str, Any],
-) -> Card:
-    board = read_board(path)
-    found = _find_card(board, card_id)
-    if found is None:
-        raise KeyError(f"card {card_id!r} not found")
-    lane, card, _ = found
-    old_status = card.status
+def _apply_updates(path: str, card: Card, updates: dict[str, Any]) -> tuple[list[str], list[str]]:
+    """Set the fields on ``card`` (validating everything) and return the newly assigned
+    ``(people, bots)``. Nothing is written or notified here."""
     if "title" in updates:
         card.title = str(updates["title"])
     if "body" in updates:
@@ -145,6 +96,76 @@ def update_card(
         assignments.check_bots(added_bots)
         assignments.check("kanban_card", path, card.id, card.title, added,
                           grant=bool(updates.get("grant_access")))
+    return added, added_bots
+
+
+@_shared.locked
+def add_card(
+    path: str,
+    lane_id: str,
+    title: str,
+    body: str = "",
+    *,
+    fields: dict[str, Any] | None = None,
+    actor: str | None = None,
+) -> Card:
+    """Create a card. ``fields``: initial due/priority/labels/assignees (as in ``update_card``).
+    ``actor`` is who the history names; default ``agent``."""
+    import platform_core.vault_kanban.hooks as _hooks_mod
+
+    board = read_board(path)
+    lane = _find_lane(board, lane_id)
+    if lane is None:
+        raise KeyError(f"lane {lane_id!r} not found")
+    card = Card(id=str(uuid.uuid4()), title=title, body=body)
+    added, added_bots = _apply_updates(path, card, fields or {})
+    history.record(card, "created", actor, to=lane.title)
+    lane.cards.append(card)
+    write_board(path, board)
+    assignments.notify("kanban_card", path, card.id, card.title, added, due=card.due)
+
+    # Fire the lane-change hook for "card lands in this lane" symmetry: a
+    # new card created directly in a prompt-bearing lane should run the
+    # prompt, just like a move into that lane does. ``src_lane_id`` is empty
+    # to flag a fresh card with no source lane.
+    hook = _hooks_mod._lane_change_hook
+    if hook is not None:
+        try:
+            hook(
+                path=path,
+                card_id=card.id,
+                src_lane_id="",
+                dst_lane_id=lane.id,
+                dst_lane_prompt=lane.prompt,
+            )
+        except Exception:
+            import logging
+            logging.getLogger(__name__).exception("lane_change_hook raised on add_card")
+    _hooks_mod.notify_card_event(
+        "created", board=path, card_id=card.id, title=card.title,
+        lane_id=lane.id, lane_title=lane.title, status=card.status,
+    )
+    _fire_bot_assign(path, card.id, added_bots)
+    return card
+
+
+@_shared.locked
+def update_card(
+    path: str,
+    card_id: str,
+    updates: dict[str, Any],
+    *,
+    actor: str | None = None,
+) -> Card:
+    board = read_board(path)
+    found = _find_card(board, card_id)
+    if found is None:
+        raise KeyError(f"card {card_id!r} not found")
+    lane, card, _ = found
+    old_status = card.status
+    before = history.snapshot(card)
+    added, added_bots = _apply_updates(path, card, updates)
+    history.record_changes(card, before, actor)
     write_board(path, board)
     assignments.notify("kanban_card", path, card.id, card.title, added, due=card.due,
                          grant=bool(updates.get("grant_access")))
@@ -200,7 +221,7 @@ def add_comment(path: str, card_id: str, text: str, author: str) -> Comment:
     card.comments.append(comment)
     write_board(path, board)
     assignments.notify_comment("kanban_card", path, card.id, card.title, text, author=comment.author,
-                               assignees=card.assignees, authors=[c.author for c in card.comments])
+                               assignees=card.assignees, authors=[c.author for c in card.comments if not c.event])
     return comment
 
 
@@ -216,6 +237,8 @@ def delete_comment(path: str, card_id: str, comment_id: str, *, by: str | None =
     _, card, _ = found
     for i, c in enumerate(card.comments):
         if c.id == comment_id:
+            if c.event:
+                raise PermissionError("o histórico do card não pode ser apagado")
             if by is not None and not is_manager and c.author.lower() != by.strip().lower():
                 raise PermissionError("só o autor ou um gerente pode apagar este comentário")
             card.comments.pop(i)
@@ -231,7 +254,11 @@ def move_card(
     lane_id: str,
     position: int | None = None,
     by: str | None = None,
+    *,
+    actor: str | None = None,
 ) -> Card:
+    """``by`` is the person credited with a completion; ``actor`` (default ``by``) is who the
+    history names, e.g. the agent acting for that person."""
     import platform_core.vault_kanban.hooks as _hooks_mod
 
     board = read_board(path)
@@ -256,6 +283,8 @@ def move_card(
         elif not dst_lane.done and card.completed:
             _clear_completed(card)
             completion = "reopened"
+        history.record(card, "moved", actor or by, **{"from": src_lane.title, "to": dst_lane.title},
+                       completed=completion == "completed", reopened=completion == "reopened")
     write_board(path, board)
 
     # Fire the lane-change hook *after* persisting. Cross-lane only — staying
@@ -315,7 +344,8 @@ def _notify_completion(event: str, path: str, card: Card, lane: Lane, by: str | 
 
 
 @_shared.locked
-def complete_card(path: str, card_id: str, by: str | None = None) -> Card:
+def complete_card(path: str, card_id: str, by: str | None = None, *,
+                  actor: str | None = None) -> Card:
     """Mark a card completed. Moves it to the first ``done`` lane when the board has one."""
     board = read_board(path)
     found = _find_card(board, card_id)
@@ -326,15 +356,17 @@ def complete_card(path: str, card_id: str, by: str | None = None) -> Card:
         return card
     target = next((ln for ln in board.lanes if ln.done), None)
     if target is not None and target.id != lane.id:
-        return move_card(path, card_id, target.id, None, by)
+        return move_card(path, card_id, target.id, None, by, actor=actor)
     _mark_completed(card, by)
+    history.record(card, "completed", actor or by)
     write_board(path, board)
     _notify_completion("completed", path, card, lane, by)
     return card
 
 
 @_shared.locked
-def reopen_card(path: str, card_id: str, by: str | None = None) -> Card:
+def reopen_card(path: str, card_id: str, by: str | None = None, *,
+                actor: str | None = None) -> Card:
     """Clear completion. A card sitting in a ``done`` lane goes back to the first non-done lane."""
     board = read_board(path)
     found = _find_card(board, card_id)
@@ -345,8 +377,9 @@ def reopen_card(path: str, card_id: str, by: str | None = None) -> Card:
         return card
     target = next((ln for ln in board.lanes if not ln.done), None) if lane.done else None
     if target is not None:
-        return move_card(path, card_id, target.id, None, by)
+        return move_card(path, card_id, target.id, None, by, actor=actor)
     _clear_completed(card)
+    history.record(card, "reopened", actor or by)
     write_board(path, board)
     _notify_completion("reopened", path, card, lane, by)
     return card

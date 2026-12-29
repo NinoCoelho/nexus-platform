@@ -10,6 +10,7 @@ from __future__ import annotations
 import datetime as _dt
 import json
 import logging
+import os
 import re
 from typing import Awaitable, Callable
 
@@ -117,7 +118,8 @@ def send(items: list[dict], meeting_id: str, *, board: str | None = None, lane: 
     for it in items:
         if board and lane:
             try:
-                vault_kanban.add_card(board, lane, it["title"], _card_body(it, meeting_id))
+                vault_kanban.add_card(board, lane, it["title"], _card_body(it, meeting_id),
+                                      actor=os.environ.get("NEXUS_USER_EMAIL", "").strip().lower() or "user")
                 cards += 1
             except Exception as exc:  # noqa: BLE001
                 errors.append(f"{it['title']}: {exc}")

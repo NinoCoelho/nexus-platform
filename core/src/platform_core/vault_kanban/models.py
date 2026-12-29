@@ -23,15 +23,20 @@ CARD_ERRORS = {"iteration_limit", "exception", "incomplete", "cancelled"}
 
 @dataclass
 class Comment:
-    """A history entry on a card. ``author`` is an e-mail, ``bot:<handle>`` or ``agent``."""
+    """A history entry on a card. ``author`` is an e-mail, ``bot:<handle>``, ``agent``,
+    ``webhook`` or ``system``."""
 
     id: str
     author: str
     at: str  # ISO-8601 UTC
     text: str
+    event: dict[str, Any] | None = None  # set = automatic entry (see ``history``)
 
     def to_dict(self) -> dict[str, Any]:
-        return {"id": self.id, "author": self.author, "at": self.at, "text": self.text}
+        out: dict[str, Any] = {"id": self.id, "author": self.author, "at": self.at, "text": self.text}
+        if self.event:
+            out["event"] = self.event
+        return out
 
 
 @dataclass
