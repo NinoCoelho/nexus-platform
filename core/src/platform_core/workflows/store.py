@@ -61,6 +61,10 @@ CREATE TABLE IF NOT EXISTS workflow_outbox (
     created_at  TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_wfoutbox_status ON workflow_outbox(status, seq);
+CREATE TABLE IF NOT EXISTS workflow_meta (
+    key   TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS workflow_state (
     workflow_id  TEXT PRIMARY KEY,
     enabled      INTEGER NOT NULL DEFAULT 0,
@@ -224,6 +228,17 @@ class WorkflowStore(SqliteStore):
     def set_webhook_token(self, workflow_id: str, token: str | None) -> None:
         self._upsert_state(workflow_id, webhook_token=token)
 
+    def get_meta(self, key: str) -> str | None:
+        with closing(self._conn()) as c:
+            row = c.execute("SELECT value FROM workflow_meta WHERE key=?", (key,)).fetchone()
+        return row[0] if row else None
+
+    def set_meta(self, key: str, value: str) -> None:
+        with closing(self._conn()) as c:
+            c.execute("INSERT INTO workflow_meta (key, value) VALUES (?, ?) "
+                      "ON CONFLICT(key) DO UPDATE SET value=excluded.value", (key, value))
+            c.commit()
+
     def set_last_cron(self, workflow_id: str, iso: str) -> None:
         self._upsert_state(workflow_id, last_cron_at=iso)
 
@@ -263,13 +278,14 @@ class WorkflowStore(SqliteStore):
     def pending_events(self, limit: int = 100) -> list[dict[str, Any]]:
         with closing(self._conn()) as c:
             rows = c.execute(
-                "SELECT seq, kind, payload_json, depth, origin_wf, fired_json FROM workflow_outbox "
+                "SELECT seq, kind, payload_json, depth, origin_wf, fired_json, created_at FROM workflow_outbox "
                 "WHERE status='NEW' AND (not_before IS NULL OR not_before <= ?) ORDER BY seq LIMIT ?",
                 (_now(), limit),
             ).fetchall()
         return [
             {"seq": r["seq"], "kind": r["kind"], "payload": json.loads(r["payload_json"]),
-             "depth": r["depth"], "origin_wf": r["origin_wf"], "fired": json.loads(r["fired_json"] or "[]")}
+             "depth": r["depth"], "origin_wf": r["origin_wf"], "fired": json.loads(r["fired_json"] or "[]"),
+             "created_at": r["created_at"]}
             for r in rows
         ]
 

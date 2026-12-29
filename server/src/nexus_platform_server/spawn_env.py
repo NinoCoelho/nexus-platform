@@ -49,6 +49,7 @@ def build_worker_env(
     env = os.environ.copy()
     _apply_base(env, config, user_id, user, uds_path=uds_path, token=token)
     _apply_seams(env, config)
+    env["NEXUS_PLATFORM_EVENT_QUEUE"] = "1"  # the gateway collects the workflow outbox and runs cron
     # An offboarded account's worker exists only for read-only handover: no heartbeat/calendar/
     # workflow triggers or dashboard republish may fire (the core skips them on this flag).
     if user.get("status") == "offboarded" or schedulers_paused(config.data_dir):

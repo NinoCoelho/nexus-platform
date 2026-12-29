@@ -1,25 +1,54 @@
 # Event queue
 
-Microsoft 365 and Google workflow triggers go through a durable queue on the gateway.
+Event-driven workflow triggers go through a durable queue on the gateway.
 
 ```
-poller -> events.db -> dispatcher -> user's worker (match, run)
+pollers, cron, webhooks, satellite hooks -> events.db -> dispatcher -> user's worker (match, run)
+running workers (vault, kanban, flow)    -> their outbox -> collected by the dispatcher
 ```
 
-The poller only inserts, so events keep being collected while a worker cannot start. The dispatcher
+Producers only insert, so events keep being collected while a worker cannot start. The dispatcher
 takes each event to the worker, which answers with the matching workflows; every event x workflow
 pair is one *delivery*.
 
+## Sources
+
+| Source | Produced | With the worker stopped |
+|---|---|---|
+| Microsoft 365, Google | gateway pollers | collected |
+| `cron` | gateway clock, from the schedules each worker declared | fires (wakes the worker) |
+| `webhook` | `POST /webhook/<token>` on the gateway | received |
+| `hook`, `satellite` | satellite relay | accepted |
+| `vault`, `kanban`, `flow` | the worker's own outbox, collected every 3 s while it runs | they only happen inside it, except external vault edits: files modified meanwhile raise events at its next start (deletions do not) |
+
+A worker declares schedules and webhook token hashes while it runs, so a workflow is known to the
+producers a few seconds after being enabled.
+
+**Missed cron times** (nothing was producing) are not run by themselves: they appear as one `failed`
+entry with code `missed` and their count; retry runs it once. An `every N ...` schedule runs once on
+return.
+
+**Webhooks** need no session: the secret in the address is the credential (the gateway keeps only its
+hash). Body up to 256 KiB, queued as data (`${trigger.body.x}`), 60 per minute per address, answer
+`202 {"ok": true}`. An `Idempotency-Key`, `X-GitHub-Delivery` or `X-Request-ID` header makes a resend
+harmless. Unknown address or inactive account: 404. Kanban lane webhooks are not part of this and
+stay reachable only through the worker.
+
 ## Producer process
 
-`python -m nexus_platform_server.events` polls the connectors and writes into `events.db`, so events
-keep being collected while the gateway is down or being updated (unit template:
-`scripts/nexus-events.service`). It is optional: without it the gateway polls by itself, and it takes
-over again whenever the producer stops (a file lock in `<home>/run/` decides, nothing to configure).
+`python -m nexus_platform_server.events` runs the pollers and the cron clock, so events keep being
+collected while the gateway is down or being updated (unit template: `scripts/nexus-events.service`).
+It is optional: without it the gateway does this itself, and takes over again whenever the producer
+stops (file locks in `<home>/run/` decide, nothing to configure).
+
+To keep receiving webhooks during a gateway outage too, give it `NEXUS_EVENTS_HTTP=127.0.0.1:<port>`
+and have the reverse proxy send `/webhook/` there, with the gateway as fallback. Satellite hooks need
+the gateway; the satellite keeps them and resends.
+
 The producer exits on purpose once a restore is requested or the databases were replaced; the service
 manager restarts it. The command line restore refuses while a poll is running: stop the producer
 first. If the whole machine is off nothing is collected; on return the pollers catch up with what the
-provider still has.
+provider still has, and webhook senders must resend.
 
 ## Delivery states
 
@@ -68,8 +97,3 @@ API: `GET /api/event-queue` (`state`, `workflow_id`, `block_key`, `since`, `unti
 
 A disabled account's deliveries are held; an offboarded or deleted account's are erased. Finished
 and discarded deliveries are kept 30 days, the rest 90. State is in `<home>/events.db` (in backups).
-
-## Not in the queue yet
-
-Cron, webhooks, satellite hooks and vault/kanban/flow events still use the worker's own outbox
-(where a rate-limited event waits instead of being dropped).

@@ -28,7 +28,7 @@ definitions that fail validation.
    Resolve a paused gate with `resume` + `answer`.
 6. Only after a clean test run: `enable`. Enabling activates cron/webhook
    triggers. For webhook workflows the result carries `webhook_path`; give
-   that path to the user.
+   that path to the user (POST to it on the platform address, no login).
 7. Monitor with `runs` and `status`. After a failure, fix the definition,
    `save`, then `resume` (re-arms only the failed stage and what depends on it).
 

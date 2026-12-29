@@ -32,6 +32,7 @@ POLICY_CHECK_S = 300.0
 RATE_WAIT_S = 10.0
 RETRIES_PER_MINUTE = 20  # resumed runs do not count in the worker's own limit
 PROBE_WAIT_S = 60.0
+COLLECT_EVERY_S = 3.0
 
 
 def backoff(attempts: int, first: float = 5.0, cap: float = 300.0) -> float:
@@ -47,6 +48,7 @@ class Dispatcher:
         self._paused = paused or (lambda: schedulers_paused(store.path.parent))
         self._wake = asyncio.Event()
         self._retried: dict[tuple[str, str], deque[float]] = {}
+        self._collected = float("-inf")
         store.on_put = self._wake.set
 
     async def run_forever(self) -> None:
@@ -68,6 +70,9 @@ class Dispatcher:
     async def run_once(self) -> None:
         if self._paused():
             return  # restore drill: nothing runs
+        if self._store.clock() - self._collected >= COLLECT_EVERY_S:
+            self._collected = self._store.clock()
+            await self.collect()
         events = self._store.due_events()
         queued = self._store.due_deliveries(("pending", "blocked"))
         active = self._store.due_deliveries(("running", "waiting"))
@@ -82,6 +87,29 @@ class Dispatcher:
                     log.warning("event dispatch failed for user %s", uid, exc_info=True)
 
         await asyncio.gather(*(one(u) for u in {r["user_id"] for r in (*events, *queued, *active)}))
+
+    async def collect(self) -> None:
+        """From the workers already running (never starts one): their local events and what
+        they need produced while stopped."""
+        live = getattr(self._supervisor, "live", None)
+        for uid, handle in live() if live else ():
+            user = self._users.get_user(uid)
+            if user is None or user.get("status") != "active":
+                continue  # a handover worker of an offboarded account declares nothing
+            try:
+                resp = await self._call(handle, "GET", "/internal/events/outbox")
+                if resp.status_code != 200:
+                    continue
+                got = resp.json()
+                self._store.declare(uid, got.get("cron") or [], got.get("webhooks") or [])
+                for e in got.get("events") or []:
+                    body = {"data": e["payload"], "depth": e["depth"], "skip": e["skip"]}
+                    self._store.put("local", uid, e["kind"], body, f"outbox:{e['seq']}:{e['created_at']}")
+                if got.get("events"):
+                    await self._call(handle, "POST", "/internal/events/outbox/ack",
+                                     json={"seqs": [e["seq"] for e in got["events"]]})
+            except Exception:  # noqa: BLE001 — collected again on the next pass
+                log.info("could not collect from the worker of user %s", uid, exc_info=True)
 
     async def _user(self, uid: str, events: list[dict[str, Any]], queued: list[dict[str, Any]],
                     active: list[dict[str, Any]]) -> None:
@@ -146,7 +174,8 @@ class Dispatcher:
         resp = await self._call(handle, "POST", "/internal/events/match",
                                 json={"source": e["source"], "event": e["event"], "payload": e["payload"]})
         if resp.status_code == 200:
-            self._store.set_matched(e["id"], e["user_id"], list(resp.json()["workflows"]))
+            self._store.set_matched(e["id"], e["user_id"], list(resp.json()["workflows"]),
+                                    missed=bool(e["payload"].get("missed_only")))
         elif resp.status_code in (413, 422):  # it will never be accepted
             log.warning("event %s of source %s dropped: the worker answered %s", e["id"], e["source"],
                         resp.status_code)

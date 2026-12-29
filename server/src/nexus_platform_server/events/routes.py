@@ -8,6 +8,7 @@ sees state, error code and block of everyone's, never the content of an event.""
 
 from __future__ import annotations
 
+import json
 from typing import Any
 
 from fastapi import APIRouter, Request
@@ -22,7 +23,8 @@ router = APIRouter()
 _ADMIN_FIELDS = ("id", "user_id", "source", "event", "workflow_id", "state", "attempts", "next_at",
                  "block_key", "error_code", "created_at", "updated_at")
 _OWNER_FIELDS = (*_ADMIN_FIELDS, "error", "run_id")
-_SUMMARY = ("subject", "name")
+_MAX_DETAILS = 8 * 1024  # a webhook body can be large; the list shows the small ones
+_SUMMARY = ("subject", "name", "title", "path", "hook", "schedule", "workflow")
 
 
 class Selection(BaseModel):
@@ -64,9 +66,11 @@ async def mine(request: Request, state: str | None = None, workflow_id: str | No
                         **_filters(state, workflow_id, block_key, since, until))
     items = []
     for r in rows:
-        title = next((str(r["payload"][k]) for k in _SUMMARY if r["payload"].get(k)), "")
+        payload = r["payload"]["data"] if r["source"] == "local" else r["payload"]
+        title = next((str(payload[k]) for k in _SUMMARY if payload.get(k)), "")
         items.append({**{k: r[k] for k in _OWNER_FIELDS if k != "user_id"}, "title": title,
-                      "details": r["payload"]})
+                      "details": payload if len(json.dumps(payload, ensure_ascii=False)) <= _MAX_DETAILS
+                      else {"truncated": True}})
     return {"items": items, **store.counts(uid)}
 
 

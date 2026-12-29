@@ -18,7 +18,6 @@ import secrets
 from contextlib import asynccontextmanager
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any
 
 import httpx
 from fastapi import FastAPI
@@ -97,13 +96,16 @@ from .routes_offboarding import user_router as handover_router
 from .routes_meeting import router as meeting_router
 from .routes_voice import router as voice_router
 from .standalone import StandaloneGuard, background, ensure_local_user
+from .events.cron import CronProducer
 from .events.dispatcher import Dispatcher
+from .events.hooks import satellite_forwarder
+from .events.ingress import router as ingress_router
 from .events.producer import producer
 from .events.routes import router as events_router
 from .events.signals import ReleaseAfterAdminChange
 from .events.store import EventStore
 from .events.turns import shared_turn
-from .supervisor import OffboardedUserError, WorkerSupervisor
+from .supervisor import WorkerSupervisor
 
 
 def create_app(config: PlatformConfig | None = None) -> FastAPI:
@@ -151,19 +153,9 @@ def create_app(config: PlatformConfig | None = None) -> FastAPI:
     # capability state file, so the next turn's catalog already reflects it.
     relay_hub.set_connection_listener(supervisor.refresh_capability_state)
 
-    async def _forward_hook(user_id: str, body: dict[str, Any]) -> int:
-        """satellite hook_event → owner's worker (trusted channel over a Unix socket)."""
-        try:
-            handle = await supervisor.ensure(user_id)
-        except OffboardedUserError:
-            return 403  # offboarded account: hooks must never wake a worker
-        resp = await handle.client.post("/workflows/events/hook", json=body, timeout=15.0)
-        return int(resp.status_code)
-
-    relay_hub.set_hook_forwarder(_forward_hook)
-
     # Producers only queue; the dispatcher wakes workers and follows each delivery.
     events = EventStore(config.data_dir / "events.db")
+    relay_hub.set_hook_forwarder(satellite_forwarder(events, store))
     dispatcher = Dispatcher(events, store, supervisor)
     pollers = (
         M365Poller(enterprise, producer(events, "m365")),
@@ -195,6 +187,8 @@ def create_app(config: PlatformConfig | None = None) -> FastAPI:
             sweep_task = asyncio.create_task(_terminal_sweep())
         poll_tasks = [asyncio.create_task(p.run_forever(shared_turn(config.data_dir, name)))
                       for name, p in zip(("m365", "google"), pollers, strict=True)]
+        cron = CronProducer(events, store)
+        poll_tasks.append(asyncio.create_task(cron.run_forever(shared_turn(config.data_dir, "cron"))))
         poll_tasks.append(asyncio.create_task(dispatcher.run_forever()))
         if config.standalone:
             poll_tasks.append(asyncio.create_task(background(_app.state.platform)))
@@ -308,6 +302,7 @@ def create_app(config: PlatformConfig | None = None) -> FastAPI:
     app.include_router(identity_admin_router)  # /admin/identity, /admin/sharepoint
     app.include_router(kb_router)  # /kb/*, /internal/kb/*
     app.include_router(events_router)  # /api/event-queue, /admin/event-queue — before the catch-all
+    app.include_router(ingress_router(events, store))  # POST /webhook/{token} (public)
     app.include_router(google_router)  # /google/*, /admin/google — before the catch-all
     app.include_router(m365_router)  # /m365/*, /admin/m365 (+ /internal/m365/*) — before the catch-all
     app.include_router(llm_proxy_router)

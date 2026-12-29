@@ -53,13 +53,14 @@ fails when a registered tool, flag or config section is missing from the KB.
 - Satellite: `notices.rs`, `notice_window.rs`, `public/notices.html`. Web: `chatLink.ts` (`#/chat/<session>`).
 - Rules: never send form fields; title/body are untrusted text (textContent only); hiding a card never reads or approves; no answer buttons while desktop control is active; publish the gateway before the satellite.
 
-## Event queue (connector triggers)
+## Event queue (workflow triggers)
 
-- Gateway: `server/src/nexus_platform_server/events/` (`producer.py`, `store.py` = `<home>/events.db`, `dispatcher.py`). Worker: `core/.../server/routes/event_deliveries.py` (`/internal/events/{match,deliveries}`), `WorkflowService.match_event` / `deliver` / `delivery_status`. Docs: `docs/event-queue.md`.
+- Gateway: `server/src/nexus_platform_server/events/` (`store.py` = `<home>/events.db`, `dispatcher.py`; producers `producer.py` (pollers), `cron.py`, `ingress.py` = public `POST /webhook/{token}`, `hooks.py` = satellite). Worker: `core/.../server/routes/event_deliveries.py` (`/internal/events/{outbox,match,deliveries}`; `NEXUS_PLATFORM_EVENT_QUEUE` makes the worker leave its outbox and cron to the gateway), `WorkflowService.match_event` / `deliver` / `delivery_status`. Docs: `docs/event-queue.md`.
 - Producer process `events/__main__.py` (optional unit, `scripts/nexus-events.service`); who polls is a file lock (`events/turns.py`). Anything a second process writes must be cross-process safe (refresh tokens: compare-and-set) and it must release the home for a restore.
 - Rules: producers only insert (never wake a worker); a cursor moves only after the row is on disk; the worker matches and runs, the gateway never reads workflow definitions; one delivery = one run (`workflow_runs.delivery_id` unique); whatever cannot run stays queued with a `block_key`; a failed or interrupted run is never re-run by itself (automatic retry only for recognised blocks, `workflows/blocks.py`: add a code there, not a text match in the gateway); connector tools answering `ok: false` fail the step; the admin view carries no payload and no error text; an offboarded/deleted account's queue is erased.
 - API `events/routes.py` (`/api/event-queue`, `/admin/event-queue`, before the `/api` catch-all); web `components/events/` (`npm run test:events`).
-- Tests: `server/tests/test_events.py`, `core/tests/test_workflows_deliveries.py`.
+- A new trigger source: a producer, a branch in `event_deliveries._event` (what matches, what the run receives) and tests. Collecting from a worker must never start it nor count as activity. The webhook route is unauthenticated: keep the uniform 404, hashed tokens, size and rate limits, and never log the URL.
+- Tests: `server/tests/test_events*.py`, `core/tests/test_workflows_deliveries.py`.
 
 ## Admin Connections (MCP + REST APIs)
 

@@ -14,6 +14,7 @@ import time
 import uuid
 from collections.abc import Callable
 from contextlib import closing
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -61,7 +62,29 @@ CREATE TABLE IF NOT EXISTS deliveries (
 );
 CREATE INDEX IF NOT EXISTS idx_deliveries_due ON deliveries(state, next_at);
 CREATE INDEX IF NOT EXISTS idx_deliveries_user ON deliveries(user_id, state);
+-- what each worker declared, so cron and webhooks are produced while it is stopped
+CREATE TABLE IF NOT EXISTS crons (
+    user_id     TEXT NOT NULL,
+    workflow_id TEXT NOT NULL,
+    schedule    TEXT NOT NULL,
+    last_at     REAL,
+    PRIMARY KEY (user_id, workflow_id, schedule)
+);
+CREATE TABLE IF NOT EXISTS webhooks (
+    token_sha256 TEXT PRIMARY KEY,
+    user_id      TEXT NOT NULL,
+    workflow_id  TEXT NOT NULL
+);
 """
+
+
+def _epoch(iso: str | None) -> float | None:
+    if not iso:
+        return None
+    try:
+        return datetime.fromisoformat(iso.replace("Z", "+00:00")).timestamp()
+    except ValueError:
+        return None
 
 
 class EventStore:
@@ -107,17 +130,52 @@ class EventStore:
                           self.clock(), limit)
         return [{**r, "payload": json.loads(r["payload"])} for r in rows]
 
-    def set_matched(self, event_id: int, user_id: str, workflow_ids: list[str]) -> None:
+    def set_matched(self, event_id: int, user_id: str, workflow_ids: list[str], *,
+                    missed: bool = False) -> None:
+        """``missed``: recorded as failed, so it only runs if the owner asks."""
         now = self.clock()
+        state, code, error = (("failed", "missed", "this time passed while nothing was running") if missed
+                              else ("pending", None, None))
         with self._lock, closing(self._conn()) as c, c:
             c.executemany(
-                "INSERT OR IGNORE INTO deliveries (id, event_id, user_id, workflow_id, next_at, created_at, "
-                "updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
-                [(uuid.uuid4().hex, event_id, user_id, w, now, now, now) for w in workflow_ids])
+                "INSERT OR IGNORE INTO deliveries (id, event_id, user_id, workflow_id, state, error_code, error, "
+                "next_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                [(uuid.uuid4().hex, event_id, user_id, w, state, code, error, now, now, now)
+                 for w in workflow_ids])
             c.execute("UPDATE events SET matched_at=? WHERE id=?", (now, event_id))
 
     def postpone_event(self, event_id: int, delay_s: float) -> None:
         self._write("UPDATE events SET attempts=attempts+1, next_at=? WHERE id=?", self.clock() + delay_s, event_id)
+
+    # declarations --------------------------------------------------------------------
+    def declare(self, user_id: str, crons: list[dict[str, Any]], webhooks: list[dict[str, Any]]) -> None:
+        """Replace what a user's workflows need. A schedule already known keeps its clock; a
+        new one starts from the worker's last run (``last_at``), if it had one."""
+        wanted = {(str(c["workflow"]), str(c["schedule"])): c.get("last_at") for c in crons}
+        hooks = sorted((str(w["token_sha256"]), user_id, str(w["workflow"])) for w in webhooks)
+        with self._lock, closing(self._conn()) as c, c:
+            known = {(r["workflow_id"], r["schedule"]) for r in c.execute(
+                "SELECT workflow_id, schedule FROM crons WHERE user_id=?", (user_id,))}
+            c.executemany("DELETE FROM crons WHERE user_id=? AND workflow_id=? AND schedule=?",
+                          [(user_id, *k) for k in known - wanted.keys()])
+            c.executemany("INSERT INTO crons (user_id, workflow_id, schedule, last_at) VALUES (?, ?, ?, ?)",
+                          [(user_id, *k, _epoch(wanted[k])) for k in wanted.keys() - known])
+            current = sorted(tuple(r) for r in c.execute(
+                "SELECT token_sha256, user_id, workflow_id FROM webhooks WHERE user_id=?", (user_id,)))
+            if current != hooks:
+                c.execute("DELETE FROM webhooks WHERE user_id=?", (user_id,))
+                c.executemany("INSERT OR REPLACE INTO webhooks VALUES (?, ?, ?)", hooks)
+
+    def crons(self) -> list[dict[str, Any]]:
+        return self._read("SELECT * FROM crons ORDER BY user_id, workflow_id, schedule")
+
+    def set_cron_clock(self, user_id: str, workflow_id: str, schedule: str, last_at: float) -> None:
+        self._write("UPDATE crons SET last_at=? WHERE user_id=? AND workflow_id=? AND schedule=?",
+                    last_at, user_id, workflow_id, schedule)
+
+    def webhook(self, token_sha256: str) -> dict[str, Any] | None:
+        rows = self._read("SELECT * FROM webhooks WHERE token_sha256=?", token_sha256)
+        return rows[0] if rows else None
 
     # deliveries --------------------------------------------------------------------
     def due_deliveries(self, states: tuple[str, ...], limit: int = 500) -> list[dict[str, Any]]:
@@ -214,7 +272,8 @@ class EventStore:
 
     # upkeep ------------------------------------------------------------------------
     def clear_user(self, user_id: str) -> None:
-        self._write("DELETE FROM events WHERE user_id=?", user_id)  # deliveries cascade
+        for table in ("events", "crons", "webhooks"):  # deliveries cascade with events
+            self._write(f"DELETE FROM {table} WHERE user_id=?", user_id)
 
     def prune(self) -> None:
         """Finished deliveries go after 30 days, stuck ones after 90; then the events left

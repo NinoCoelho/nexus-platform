@@ -5,8 +5,9 @@
 
 """``python -m nexus_platform_server.events``: the event producer as its own process.
 
-Polls the connectors and writes into ``events.db``, so events keep being collected while
-the gateway is down or being updated. It never serves requests nor wakes a worker.
+Polls the connectors, fires cron triggers and, with ``NEXUS_EVENTS_HTTP=host:port``, receives
+workflow webhooks, all into ``events.db``, so events keep being collected while the gateway is
+down or being updated. It never wakes a worker.
 
 It must never write into a home that a restore is swapping: it holds the home lock only
 during a pass, and exits (the service manager restarts it) once a restore was requested
@@ -17,9 +18,13 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import logging
+import os
 import signal
 from collections.abc import Iterator
 from pathlib import Path
+
+import uvicorn
+from fastapi import FastAPI
 
 from ..auth import AuthService
 from ..backup.boot import restore_pending
@@ -30,6 +35,8 @@ from ..db import PlatformStore
 from ..enterprise import Enterprise
 from ..google_poller import GooglePoller
 from ..m365_poller import M365Poller
+from .cron import CronProducer
+from .ingress import router as ingress_router
 from .producer import producer
 from .store import EventStore
 from .turns import Turn, try_lock
@@ -78,7 +85,7 @@ async def run(config: PlatformConfig, stop: asyncio.Event) -> None:
     while restore_pending(home_path) or not Path(config.db_path).exists():
         await asyncio.sleep(WATCH_S)  # the gateway creates and restores the databases
     held: list = []
-    for name in ("m365", "google"):
+    for name in ("m365", "google", "cron"):
         while (fh := try_lock(home_path, name)) is None:
             await asyncio.sleep(WATCH_S)  # the gateway is in the middle of a pass
         held.append(fh)
@@ -91,9 +98,12 @@ async def run(config: PlatformConfig, stop: asyncio.Event) -> None:
         pollers = (
             M365Poller(enterprise, producer(events, "m365")),
             GooglePoller(enterprise, producer(events, "google")),
+            CronProducer(events, store),
         )
         turn: Turn = home.turn
         tasks = [asyncio.create_task(p.run_forever(turn)) for p in pollers]
+        if address := os.environ.get("NEXUS_EVENTS_HTTP", "").strip():
+            tasks.append(asyncio.create_task(_listen(address, events, store, turn)))
         log.info("event producer running on %s", home_path)
         while not stop.is_set() and home.check():
             with contextlib.suppress(TimeoutError):
@@ -104,6 +114,24 @@ async def run(config: PlatformConfig, stop: asyncio.Event) -> None:
     finally:
         for fh in held:
             fh.close()
+
+
+class _Server(uvicorn.Server):
+    @contextlib.contextmanager
+    def capture_signals(self) -> Iterator[None]:
+        yield  # this process handles SIGTERM itself
+
+
+async def _listen(address: str, events: EventStore, store: PlatformStore, turn: Turn) -> None:
+    host, _, port = address.rpartition(":")
+    app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
+    app.include_router(ingress_router(events, store, turn))
+    server = _Server(uvicorn.Config(app, host=host.strip("[]") or "127.0.0.1", port=int(port),
+                                    log_level="warning", access_log=False))  # the URL is the secret
+    try:
+        await server.serve()
+    finally:
+        server.should_exit = True
 
 
 def main() -> None:

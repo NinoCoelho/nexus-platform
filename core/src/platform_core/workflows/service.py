@@ -16,6 +16,7 @@ dependency on the server lifespan and is unit-testable.
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import contextvars
 import json
 import logging
@@ -218,8 +219,11 @@ class WorkflowService:
         on_gate: Callable[[dict[str, Any]], Awaitable[None] | None] | None = None,
         on_gate_closed: Callable[[str], None] | None = None,
         on_failed: Callable[[dict[str, Any]], None] | None = None,
+        queued: bool = False,
     ) -> None:
         self.store = store
+        # True under a gateway with an event queue: it collects the outbox and runs cron
+        self.queued = queued
         # Group permission (``can_workflows``), re-read on every call so that
         # revoking it stops cron/webhook/manual runs on the next tick, no respawn.
         self.allowed = allowed
@@ -591,7 +595,7 @@ class WorkflowService:
         """
         from loom.heartbeat.cron import is_due, parse_schedule
 
-        if not self.allowed():
+        if self.queued or not self.allowed():
             return []
         now = now or datetime.now(UTC)
         fired: list[str] = []
@@ -638,24 +642,6 @@ class WorkflowService:
         seq = self.store.enqueue_event(kind, payload, depth=depth or 0, origin_wf=origin_wf)
         self._nudge()
         return seq
-
-    def emit_hook(self, hook: str, source: str, body: Any, idempotency_key: str) -> bool:
-        """Queue a hook pushed from outside (satellite). False = duplicate, already queued.
-
-        ``source`` is set by the gateway from the authenticated device
-        (``satellite:<device_id>``), never taken from the payload. Dedupe uses the
-        key for as long as the outbox row exists (pruned after 7 days), which is
-        what makes the satellite's at-least-once resend safe.
-        """
-        self._require_allowed()
-        seq = self.store.enqueue_event(
-            "hook.received",
-            {"hook": hook, "source": source, "body": body},
-            dedupe_key=f"{source}:{idempotency_key}",
-        )
-        if seq:
-            self._nudge()
-        return bool(seq)
 
     def connector_wants(self, source: str) -> list[dict[str, Any]]:
         """What the enabled workflows need from the gateway's poller (``m365`` or ``google``)."""
@@ -725,7 +711,61 @@ class WorkflowService:
         return [wid for wid, wf in self._enabled_workflows()
                 if any(matches(t, kind, payload) for t in wf.triggers)]
 
-    async def deliver(self, delivery_id: str, wid: str, kind: str, payload: dict[str, Any]) -> dict[str, Any]:
+    def match_target(self, wid: str, trigger_type: str, schedule: str | None = None) -> list[str]:
+        """Cron ticks and webhooks already name their workflow: still enabled and wanting it?"""
+        self._require_allowed()
+        return [w for w, wf in self._enabled_workflows() if w == wid and any(
+            t.type == trigger_type and (schedule is None or str(t.config.get("schedule")) == schedule)
+            for t in wf.triggers)]
+
+    # -- what the gateway collects from this worker ----------------------------------
+
+    def collect_outbox(self) -> list[dict[str, Any]]:
+        """Pending local events (vault, kanban, flow) that some workflow wants. The rest is
+        closed here, so unrelated vault edits never reach the queue."""
+        events = self.store.pending_events(200)
+        if not events:
+            return []
+        candidates = self._enabled_workflows() if self.allowed() else []
+        out: list[dict[str, Any]] = []
+        for ev in events:
+            skip = [w for w in (ev["origin_wf"], *ev["fired"]) if w]
+            if ev["depth"] >= MAX_EVENT_DEPTH:
+                self.store.mark_event(ev["seq"], "DROPPED", f"depth>={MAX_EVENT_DEPTH}")
+            elif not any(wid not in skip and any(matches(t, ev["kind"], ev["payload"]) for t in wf.triggers)
+                         for wid, wf in candidates):
+                self.store.mark_event(ev["seq"], "DONE", "no match")
+            else:
+                out.append({"seq": ev["seq"], "kind": ev["kind"], "payload": ev["payload"], "depth": ev["depth"],
+                            "skip": skip, "created_at": ev["created_at"]})
+        return out
+
+    def ack_outbox(self, seqs: list[int]) -> None:
+        for seq in seqs:
+            self.store.mark_event(seq, "DONE", "queued")
+
+    def declarations(self) -> dict[str, list[dict[str, Any]]]:
+        """Cron schedules and webhook token hashes, so the gateway can produce them while
+        this worker is stopped. The token itself never leaves."""
+        cron: list[dict[str, Any]] = []
+        webhooks: list[dict[str, Any]] = []
+        for wid, wf in self._enabled_workflows() if self.allowed() else []:
+            state = self.store.get_state(wid)
+            for t in wf.triggers:
+                if t.type == "cron":
+                    expr = str(t.config.get("schedule", ""))
+                    # "every N": keep the pace across the upgrade. A cron expression starts
+                    # counting when the gateway first sees it (this clock stops being updated).
+                    every = expr.strip().lower().startswith("every")
+                    cron.append({"workflow": wid, "schedule": expr,
+                                 "last_at": state["last_cron_at"] if every else None})
+            if state["webhook_token"] and any(t.type == "webhook" for t in wf.triggers):
+                webhooks.append({"workflow": wid,
+                                 "token_sha256": hashlib.sha256(state["webhook_token"].encode()).hexdigest()})
+        return {"cron": cron, "webhooks": webhooks}
+
+    async def deliver(self, delivery_id: str, wid: str, kind: str, payload: dict[str, Any],
+                      trigger: dict[str, Any] | None = None) -> dict[str, Any]:
         """Start the run of one delivery, once. ``blocked`` carries the ``block_key`` that
         names what has to change before it can run."""
         if self.store.run_by_delivery(delivery_id) is not None:
@@ -737,7 +777,7 @@ class WorkflowService:
         wf, text = found
         if self._rate_limited(wid):
             return self._blocked(f"rate:{wid}", "rate_limited")
-        trigger = {"type": kind, "event": payload, "depth": 1}
+        trigger = trigger or {"type": kind, "event": payload, "depth": 1}
         run_id = self.executor.start(wf, text, trigger, None, delivery_id)
         await self._launch(wf, run_id, False)
         return {"state": "running", "run_id": run_id}
@@ -809,6 +849,8 @@ class WorkflowService:
 
     async def dispatch_pending(self) -> int:
         """Match queued events against enabled workflows and start runs."""
+        if self.queued:
+            return 0
         events = self.store.pending_events()
         if not events:
             return 0

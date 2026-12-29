@@ -11,11 +11,13 @@ from __future__ import annotations
 import asyncio
 import os
 import signal
+import socket
 import subprocess
 import sys
 import time
 from pathlib import Path
 
+import httpx
 import pytest
 
 from enterprise_fakes import make_app
@@ -83,10 +85,17 @@ async def test_the_producer_never_resets_a_running_sync(tmp_path, monkeypatch) -
     await asyncio.wait_for(task, 5)
 
 
-def test_the_module_runs_and_stops_on_sigterm(tmp_path) -> None:
+def _free_port() -> int:
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        return sock.getsockname()[1]
+
+
+def test_the_module_runs_listens_and_stops_on_sigterm(tmp_path) -> None:
     make_app(tmp_path)  # creates the home with its databases
     home = tmp_path / "platform"
-    env = {**os.environ, "NEXUS_PLATFORM_HOME": str(home)}
+    port = _free_port()
+    env = {**os.environ, "NEXUS_PLATFORM_HOME": str(home), "NEXUS_EVENTS_HTTP": f"127.0.0.1:{port}"}
     proc = subprocess.Popen([sys.executable, "-m", "nexus_platform_server.events"], env=env,
                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
     try:
@@ -95,7 +104,14 @@ def test_the_module_runs_and_stops_on_sigterm(tmp_path) -> None:
             fh.close()
             assert proc.poll() is None and time.monotonic() < deadline, proc.stdout.read()
             time.sleep(0.1)
-        time.sleep(0.5)
+        url = f"http://127.0.0.1:{port}/webhook/{'ab' * 16}"
+        while True:
+            try:
+                assert httpx.post(url, json={}, timeout=2).status_code == 404
+                break
+            except httpx.TransportError:
+                assert proc.poll() is None and time.monotonic() < deadline, proc.stdout.read()
+                time.sleep(0.1)
         proc.send_signal(signal.SIGTERM)
         assert proc.wait(timeout=15) == 0, proc.stdout.read()
     finally:
