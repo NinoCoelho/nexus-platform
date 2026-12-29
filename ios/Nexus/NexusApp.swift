@@ -33,31 +33,27 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         print("APNs registration failed: \(error.localizedDescription)")
     }
 
-    // Show HITL pushes as banners even while the app is foregrounded.
+    // Pushes show as banners even in the foreground, except for the chat on screen.
     func userNotificationCenter(
         _ center: UNUserNotificationCenter,
         willPresent notification: UNNotification
     ) async -> UNNotificationPresentationOptions {
-        [.banner, .sound]
+        if let link = DeepLink(userInfo: notification.request.content.userInfo),
+           await ChatStore.shared.isVisible(link) {
+            return []
+        }
+        return [.banner, .sound]
     }
 
     func userNotificationCenter(
         _ center: UNUserNotificationCenter,
         didReceive response: UNNotificationResponse
     ) async {
-        // Deep link: open the app on the session the prompt belongs to.
-        if let sid = response.notification.request.content.userInfo["session_id"] as? String {
-            await MainActor.run {
-                NotificationCenter.default.post(
-                    name: .openSession, object: nil, userInfo: ["session_id": sid]
-                )
-            }
+        // Deep link: open the app on the chat the push is about.
+        if let link = DeepLink(userInfo: response.notification.request.content.userInfo) {
+            await MainActor.run { DeepLinkRouter.shared.pending = link }
         }
     }
-}
-
-extension Notification.Name {
-    static let openSession = Notification.Name("nexus.openSession")
 }
 
 /// Identifies the build in Settings -> About.

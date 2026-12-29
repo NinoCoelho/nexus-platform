@@ -14,100 +14,177 @@ import SwiftUI
 struct BotsView: View {
     @Environment(MeetingSession.self) private var meeting
     @Environment(ServerStore.self) private var servers
-    @Binding var openSessionId: String?
-    @State private var deepLinkSession: String?
+    @Environment(ChatStore.self) private var chats
+    @State private var links = DeepLinkRouter.shared
+    @State private var route: ChatRoute?
+    @State private var path = NavigationPath()
     @State private var showSettings = false
+    @State private var showAddServer = false
+    @State private var showBrowser = false
+    @State private var query = ""
 
     @State private var bots: [Bot] = []
     @State private var sessions: [SessionSummary] = []
     @State private var error: String?
-    @State private var deepLinkBot: Bot?
-    @State private var showAddServer = false
+    @State private var loaded = false
 
-    /// Distinct navigation values so bot-tap (chat) and history don't collide.
-    struct BotChatLaunch: Hashable { let bot: Bot }
+    /// What the detail column shows. Ids, so a reloaded list keeps the selection.
+    enum ChatRoute: Hashable {
+        case bot(String)
+        case history(String)
+        case session(String)
+        case linked(session: String, bot: String?)
+    }
     struct BotHistory: Hashable { let bot: Bot }
 
+    private var shownBots: [Bot] {
+        guard !query.isEmpty else { return bots }
+        return bots.filter {
+            [$0.name, $0.handle, $0.description ?? ""].contains { $0.localizedStandardContains(query) }
+        }
+    }
+    private var shownSessions: [SessionSummary] {
+        guard !query.isEmpty else { return [] }
+        return sessions.filter { $0.archived != true && $0.title.localizedStandardContains(query) }
+    }
+
+    private func activity(_ sessionID: String?) -> SessionActivity? {
+        guard let server = servers.activeID, let sessionID else { return nil }
+        return chats.activity[server]?[sessionID]
+    }
+
     var body: some View {
-        NavigationStack {
-            List {
-                if let error {
-                    Section { ErrorBanner(message: error) }
+        NavigationSplitView {
+            // The tab view already has a sidebar button; a second identical one confuses.
+            sidebar.toolbar(removing: .sidebarToggle)
+        } detail: {
+            NavigationStack(path: $path) {
+                detail
+                    .navigationDestination(for: BotHistory.self) { entry in
+                        BotDetailView(bot: entry.bot, sessions: sessions(for: entry.bot))
+                    }
+                    .navigationDestination(for: SessionSummary.self) { session in
+                        ChatView(bot: bot(for: session), sessionId: session.id)
+                    }
+            }
+        }
+        .navigationSplitViewStyle(.balanced)
+        .onChange(of: route) { _, _ in path = NavigationPath() }
+        .onChange(of: links.pending) { _, link in open(link) }
+        .onAppear { open(links.pending) }
+    }
+
+    private func open(_ link: DeepLink?) {
+        guard let link, link.server == nil || link.server == servers.activeID else { return }
+        route = .linked(session: link.session, bot: link.bot)
+        links.pending = nil
+    }
+
+    private var sidebar: some View {
+        List(selection: $route) {
+            if let error {
+                Section { ErrorBanner(message: error) }
+            }
+            ForEach(shownBots) { bot in
+                NavigationLink(value: ChatRoute.bot(bot.id)) {
+                    BotRow(bot: bot, activity: activity(threadId(for: bot)))
                 }
-                Section {
-                    ForEach(bots) { bot in
-                        NavigationLink(value: BotChatLaunch(bot: bot)) {
-                            BotRow(bot: bot)
-                        }
-                        .contextMenu {
-                            NavigationLink(value: BotHistory(bot: bot)) {
-                                Label("Persona e arquivo", systemImage: "person.text.rectangle")
-                            }
-                        }
+                .listRowBackground(route == .bot(bot.id) ? Theme.selected : Color.clear)
+                .swipeActions(edge: .trailing) {
+                    Button("Arquivo", systemImage: "person.text.rectangle") { route = .history(bot.id) }
+                        .tint(Theme.accent)
+                }
+                .swipeActions(edge: .leading) {
+                    if activity(threadId(for: bot))?.unread == true {
+                        Button("Lida", systemImage: "envelope.open") { markRead(bot) }
+                            .tint(Theme.accent)
+                    }
+                }
+                .contextMenu {
+                    Button { route = .history(bot.id) } label: {
+                        Label("Persona e arquivo", systemImage: "person.text.rectangle")
+                    }
+                    if activity(threadId(for: bot))?.unread == true {
+                        Button { markRead(bot) } label: { Label("Marcar como lida", systemImage: "envelope.open") }
                     }
                 }
             }
-            .listStyle(.plain)
-            .scrollContentBackground(.hidden)
-            .background(Theme.background)
-            .overlay {
-                if bots.isEmpty && error == nil {
-                    ProgressView().controlSize(.large)
+            if !shownSessions.isEmpty {
+                Section("Conversas") {
+                    ForEach(shownSessions) { session in
+                        NavigationLink(value: ChatRoute.session(session.id)) {
+                            SessionRow(session: session, activity: activity(session.id))
+                        }
+                        .listRowBackground(Color.clear)
+                    }
                 }
             }
-            .safeAreaInset(edge: .top, spacing: 0) { header }
-            .toolbar(.hidden, for: .navigationBar)
-            .sheet(isPresented: $showSettings) { SettingsView() }
-            .sheet(isPresented: $showAddServer) { LoginView(adding: true) }
-            .refreshable { await load() }
-            .navigationDestination(for: BotChatLaunch.self) { launch in
-                ChatView(bot: launch.bot, sessionId: threadId(for: launch.bot))
+        }
+        .listStyle(.plain)
+        .scrollContentBackground(.hidden)
+        .background(Theme.background)
+        .overlay {
+            if !loaded && error == nil {
+                ProgressView().controlSize(.large)
+            } else if !query.isEmpty && shownBots.isEmpty && shownSessions.isEmpty {
+                ContentUnavailableView.search(text: query)
             }
-            .navigationDestination(for: BotHistory.self) { entry in
-                BotDetailView(bot: entry.bot, sessions: sessions(for: entry.bot))
+        }
+        .navigationTitle("Conversas")
+        .searchable(text: $query, prompt: Text("Buscar bots e conversas"))
+        .refreshable { await load() }
+        // Reruns when the list comes back on screen, picking up new threads.
+        .task { await load() }
+        .toolbar {
+            ToolbarItem(placement: .topBarLeading) {
+                ServerSwitcherMenu(onAdd: { showAddServer = true }, onManage: { showSettings = true })
             }
-            .navigationDestination(for: SessionSummary.self) { session in
-                ChatView(bot: bot(for: session), sessionId: session.id)
+            ToolbarItemGroup(placement: .topBarTrailing) {
+                if servers.canVoice {
+                    Button { meeting.presented = true } label: { Image(systemName: "waveform.badge.mic") }
+                        .accessibilityLabel(Text("Reuniões"))
+                }
+                if servers.activeStatus?.features?.browserRemoteControl == true {
+                    Button { showBrowser = true } label: { Image(systemName: "safari") }
+                        .accessibilityLabel("Navegador")
+                }
+                Button { showSettings = true } label: { Image(systemName: "gearshape") }
+                    .keyboardShortcut(",")
+                    .accessibilityLabel(Text("Ajustes"))
             }
-            .navigationDestination(item: $deepLinkBot) { bot in
-                ChatView(bot: bot, sessionId: deepLinkSession)
+        }
+        .sheet(isPresented: $showSettings) { SettingsView() }
+        .sheet(isPresented: $showAddServer) { LoginView(adding: true) }
+        .sheet(isPresented: $showBrowser) { BrowserView().presentationDragIndicator(.visible) }
+    }
+
+    @ViewBuilder
+    private var detail: some View {
+        switch route {
+        case .bot(let id):
+            if let bot = bots.first(where: { $0.id == id }) {
+                ChatView(bot: bot, sessionId: threadId(for: bot)).id(route)
             }
-            .onChange(of: openSessionId) { _, newValue in
-                guard let newValue else { return }
-                deepLinkSession = newValue
-                deepLinkBot = bots.first(where: { $0.isCoordinator })
-                openSessionId = nil
+        case .history(let id):
+            if let bot = bots.first(where: { $0.id == id }) {
+                BotDetailView(bot: bot, sessions: sessions(for: bot)).id(route)
             }
-            .task { await load() }
+        case .session(let id):
+            if let session = sessions.first(where: { $0.id == id }) {
+                ChatView(bot: bot(for: session), sessionId: id).id(route)
+            }
+        case .linked(let id, let botID):
+            ChatView(bot: bots.first(where: { $0.id == botID }) ?? bots.first(where: { $0.isCoordinator }),
+                     sessionId: id).id(route)
+        case nil:
+            ContentUnavailableView("Escolha uma conversa", systemImage: "bubble.left.and.text.bubble.right")
+                .background(Theme.background)
         }
     }
 
-    private var header: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack {
-                ServerSwitcherMenu(onAdd: { showAddServer = true }, onManage: { showSettings = true })
-                Spacer()
-                if servers.canVoice {
-                    Button { meeting.presented = true } label: {
-                        Image(systemName: "waveform.badge.mic").font(.title3)
-                    }
-                    .tint(Theme.accent)
-                    .accessibilityLabel(Text("Reuniões"))
-                    .padding(.trailing, 12)
-                }
-                Button { showSettings = true } label: {
-                    Image(systemName: "gearshape").font(.title3)
-                }
-                .tint(Theme.accent)
-                .accessibilityLabel(Text("Ajustes"))
-            }
-            Text("Conversas").font(.largeTitle.bold())
-        }
-        .padding(.horizontal, 20)
-        .padding(.top, 8)
-        .padding(.bottom, 10)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Theme.background)
+    private func markRead(_ bot: Bot) {
+        guard let server = servers.activeID, let sid = threadId(for: bot) else { return }
+        chats.seen(chats.model(server: server, sessionID: sid, projectID: bot.id))
     }
 
     private func bot(for session: SessionSummary) -> Bot? {
@@ -166,6 +243,7 @@ struct BotsView: View {
             bots = try await b
             sessions = try await s
             error = nil
+            loaded = true
         } catch {
             self.error = error.localizedDescription
         }
@@ -174,6 +252,7 @@ struct BotsView: View {
 
 struct BotRow: View {
     let bot: Bot
+    var activity: SessionActivity?
 
     var body: some View {
         HStack(alignment: .top, spacing: 14) {
@@ -199,8 +278,65 @@ struct BotRow: View {
                         .lineLimit(2)
                 }
             }
+            Spacer(minLength: 0)
+            ActivityMarker(activity: activity)
+                .frame(maxHeight: 42)
         }
         .padding(.vertical, 6)
+    }
+}
+
+/// Running, waiting for the user, or finished unseen.
+struct ActivityMarker: View {
+    let activity: SessionActivity?
+
+    var body: some View {
+        if activity?.needsInput == true {
+            Image(systemName: "hand.raised.fill")
+                .foregroundStyle(Theme.attention)
+                .accessibilityLabel("Aguardando você")
+        } else if activity?.running == true {
+            Image(systemName: "ellipsis")
+                .font(.title3.weight(.bold))
+                .foregroundStyle(Theme.accent)
+                .symbolEffect(.variableColor.iterative, options: .repeating)
+                .accessibilityLabel("Respondendo")
+        } else if activity?.unread == true {
+            Circle()
+                .fill(Theme.accent)
+                .frame(width: 10, height: 10)
+                .accessibilityLabel("Não lida")
+        }
+    }
+}
+
+struct SessionRow: View {
+    let session: SessionSummary
+    var activity: SessionActivity?
+    var current = false
+
+    var body: some View {
+        HStack {
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 6) {
+                    Text(session.title.isEmpty ? L10n.tr("Sem título") : session.title)
+                        .font(.body)
+                        .lineLimit(1)
+                    if current {
+                        Text("atual")
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(Theme.accent)
+                    }
+                }
+                if let count = session.messageCount {
+                    Text("\(count) mensagens")
+                        .font(.caption)
+                        .foregroundStyle(Theme.subtleText)
+                }
+            }
+            Spacer(minLength: 0)
+            ActivityMarker(activity: activity)
+        }
     }
 }
 
@@ -217,6 +353,7 @@ struct BotDetailView: View {
     let sessions: [SessionSummary]
 
     @Environment(ServerStore.self) private var servers
+    @Environment(ChatStore.self) private var chats
     @State private var archived: Set<String> = []
 
     private var visibleSessions: [SessionSummary] {
@@ -239,23 +376,9 @@ struct BotDetailView: View {
                 }
                 ForEach(visibleSessions) { session in
                     NavigationLink(value: session) {
-                        VStack(alignment: .leading, spacing: 2) {
-                            HStack(spacing: 6) {
-                                Text(session.title.isEmpty ? L10n.tr("Sem título") : session.title)
-                                    .font(.body)
-                                    .lineLimit(1)
-                                if bot.sessionId == session.id {
-                                    Text("atual")
-                                        .font(.caption2.weight(.semibold))
-                                        .foregroundStyle(Theme.accent)
-                                }
-                            }
-                            if let count = session.messageCount {
-                                Text("\(count) mensagens")
-                                    .font(.caption)
-                                    .foregroundStyle(Theme.subtleText)
-                            }
-                        }
+                        SessionRow(session: session,
+                                   activity: servers.activeID.flatMap { chats.activity[$0]?[session.id] },
+                                   current: bot.sessionId == session.id)
                     }
                     .swipeActions {
                         // The current thread is not archivable from here:

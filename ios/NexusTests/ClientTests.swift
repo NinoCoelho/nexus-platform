@@ -75,13 +75,14 @@ final class ClientTests: XCTestCase {
         StubProtocol.reset { _ in .json("{}", status: 401) }
         let auth = FakeAuthority(); auth.renewTo = "tok-2"
         do { _ = try await makeClient(auth).bots(); XCTFail() } catch { XCTAssertEqual(error as? APIError, .unauthorized) }
-        XCTAssertEqual(StubProtocol.requests.count, 2)
+        // Only this route: the stub is global and an earlier test's background call may land here.
+        XCTAssertEqual(StubProtocol.requests.filter { $0.url?.path == "/api/bots" }.count, 2)
         XCTAssertEqual(auth.rejected, 1)
     }
 
     func testChatStreamIgnoresPingsAndBadFrames() async throws {
         StubProtocol.reset { _ in
-            .sse([": ping\n\nevent: thinking\ndata: \"hm\"\n\n", ": ping\n\nevent: delta\ndata: {quebrado\n\nevent: delta\ndata: \"ola\"\n\n",
+            .sse([": ping\n\nevent: thinking\ndata: {\"text\":\"hm\"}\n\n", ": ping\n\nevent: delta\ndata: {quebrado\n\nevent: delta\ndata: {\"text\":\"ola\"}\n\n",
                   "event: done\ndata: {\"session_id\":\"s1\",\"reply\":\"ola\"}\n\n"])
         }
         let auth = FakeAuthority()
@@ -98,7 +99,7 @@ final class ClientTests: XCTestCase {
     func testStreamRenewsOn401BeforeFirstEvent() async throws {
         StubProtocol.reset { req in
             req.value(forHTTPHeaderField: "Authorization") == "Bearer tok-2"
-                ? .sse(["event: delta\ndata: \"ok\"\n\n"]) : .json("{}", status: 401)
+                ? .sse(["event: delta\ndata: {\"text\":\"ok\"}\n\n"]) : .json("{}", status: 401)
         }
         let auth = FakeAuthority(); auth.renewTo = "tok-2"
         var got: [ChatStreamEvent] = []

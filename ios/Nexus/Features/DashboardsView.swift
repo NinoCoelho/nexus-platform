@@ -32,17 +32,22 @@ struct DashboardItem: Decodable, Identifiable, Equatable {
     var displayTitle: String { (title?.isEmpty == false ? title : nil) ?? id }
 }
 
-/// "Dashboards" tab: lists the user's dashboards and opens the published viewer.
-struct DashboardsView: View {
+private struct DashboardList: Decodable { var dashboards: [DashboardItem] }
+
+/// The user's dashboards (opens the published viewer), followed by `extra`
+/// sections. Lives in the Apps tab, inside its navigation stack.
+struct DashboardsView<Extra: View>: View {
+    @ViewBuilder var extra: () -> Extra
     @Environment(ServerStore.self) private var servers
     @State private var items: [DashboardItem] = []
     @State private var loading = true
     @State private var error: String?
 
     var body: some View {
-        NavigationStack {
-            List {
-                if let error { Section { ErrorBanner(message: error) } }
+        List {
+            if let error { Section { ErrorBanner(message: error) } }
+            Section("Publicados") {
+                if loading && items.isEmpty { ProgressView() }
                 if !loading, error == nil, items.isEmpty {
                     Label("Nenhum dashboard.", systemImage: "info.circle").foregroundStyle(Theme.subtleText)
                 }
@@ -54,11 +59,12 @@ struct DashboardsView: View {
                     }
                 }
             }
-            .navigationTitle("Dashboards")
-            .refreshable { await load() }
-            .overlay { if loading && items.isEmpty { ProgressView() } }
-            .task(id: servers.sessionVersion) { await load() }
+            extra()
         }
+        .scrollContentBackground(.hidden)
+        .navigationTitle("Painéis")
+        .refreshable { await load() }
+        .task(id: servers.sessionVersion) { await load() }
     }
 
     private func row(_ item: DashboardItem) -> some View {
@@ -75,9 +81,8 @@ struct DashboardsView: View {
     private func load() async {
         guard let client = servers.client else { return }
         defer { loading = false }
-        struct R: Decodable { var dashboards: [DashboardItem] }
         do {
-            let r: R = try await client.get("dashboards")
+            let r: DashboardList = try await client.get("dashboards")
             items = r.dashboards.filter { $0.valid != false }
             error = nil
         } catch {

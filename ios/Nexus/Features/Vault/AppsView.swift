@@ -74,20 +74,19 @@ struct AppsView: View {
     }
 
     private var dashboardList: some View {
-        List {
-            ForEach(apps.dashboards, id: \.folder) { d in
-                NavigationLink { DashboardView(folder: d.folder) } label: {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Label(d.title, systemImage: "chart.bar.xaxis")
-                        Text("\(d.widgets.count) widgets").font(.caption).foregroundStyle(Theme.subtleText)
+        DashboardsView {
+            SwiftUI.Section("No cofre") {
+                ForEach(apps.dashboards, id: \.folder) { d in
+                    NavigationLink { DashboardView(folder: d.folder) } label: {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Label(d.title, systemImage: "chart.bar.xaxis")
+                            Text("\(d.widgets.count) widgets").font(.caption).foregroundStyle(Theme.subtleText)
+                        }
                     }
                 }
+                if loaded && apps.dashboards.isEmpty { Text("Nenhum painel").foregroundStyle(Theme.subtleText) }
             }
-            if loaded && apps.dashboards.isEmpty { Text("Nenhum painel").foregroundStyle(Theme.subtleText) }
         }
-        .scrollContentBackground(.hidden)
-        .refreshable { if let c = servers.client { apps = await VaultApps.load(c) } }
-        .navigationTitle("Painéis")
     }
 
     private var databaseList: some View {

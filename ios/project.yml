@@ -2,7 +2,7 @@ name: Nexus
 options:
   bundleIdPrefix: br.com.opex
   deploymentTarget:
-    iOS: "17.0"
+    iOS: "26.0"
   developmentLanguage: pt-BR
   createIntermediateGroups: true
 settings:
@@ -20,6 +20,9 @@ targets:
           - Info.plist
           - Info-Debug.plist
           - Nexus.entitlements
+    dependencies:
+      - target: NexusWidgets
+      - target: NexusShare
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: br.com.opex.nexus-platform
@@ -37,11 +40,70 @@ targets:
           INFOPLIST_FILE: Nexus/Info-Debug.plist
         Release:
           INFOPLIST_FILE: Nexus/Info.plist
+  NexusWidgets:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: NexusWidgets
+        excludes:
+          - Info.plist
+      - path: Nexus/Shared
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: br.com.opex.nexus-platform.widgets
+        GENERATE_INFOPLIST_FILE: NO
+        INFOPLIST_FILE: NexusWidgets/Info.plist
+        CODE_SIGN_STYLE: Automatic
+        TARGETED_DEVICE_FAMILY: "1,2"
+        SWIFT_EMIT_LOC_STRINGS: YES
+  NexusShare:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: NexusShare
+        excludes:
+          - Info.plist
+          - Info-Debug.plist
+          - NexusShare.entitlements
+      - path: Nexus/Core/Keychain.swift
+      - path: Nexus/Core/AuthClient.swift
+      - path: Nexus/Core/NexusClient.swift
+      - path: Nexus/Core/Models.swift
+      - path: Nexus/Core/ServerURL.swift
+      - path: Nexus/Core/SSE.swift
+      - path: Nexus/Core/Lenient.swift
+      - path: Nexus/Core/VaultModels.swift
+      - path: Nexus/Core/ShareSupport.swift
+      - path: Nexus/Core/ShareSender.swift
+      - path: Nexus/Core/Staging.swift
+      - path: Nexus/Core/PlanResult.swift
+      - path: Nexus/Core/Chat/StreamEvent.swift
+      - path: Nexus/Core/Chat/TurnModel.swift
+      - path: Nexus/Support/Localization.swift
+      - path: Nexus/Localizable.xcstrings
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: br.com.opex.nexus-platform.share
+        GENERATE_INFOPLIST_FILE: NO
+        CODE_SIGN_ENTITLEMENTS: NexusShare/NexusShare.entitlements
+        CODE_SIGN_STYLE: Automatic
+        TARGETED_DEVICE_FAMILY: "1,2"
+        APPLICATION_EXTENSION_API_ONLY: YES
+        SWIFT_EMIT_LOC_STRINGS: YES
+      configs:
+        Debug:
+          INFOPLIST_FILE: NexusShare/Info-Debug.plist
+        Release:
+          INFOPLIST_FILE: NexusShare/Info.plist
   NexusTests:
     type: bundle.unit-test
     platform: iOS
     sources:
       - path: NexusTests
+        excludes:
+          - Fixtures
+      - path: NexusTests/Fixtures
+        buildPhase: resources
     dependencies:
       - target: Nexus
     settings:
