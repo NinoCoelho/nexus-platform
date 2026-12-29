@@ -127,7 +127,8 @@ async def _listen(address: str, events: EventStore, store: PlatformStore, turn: 
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
     app.include_router(ingress_router(events, store, turn))
     server = _Server(uvicorn.Config(app, host=host.strip("[]") or "127.0.0.1", port=int(port),
-                                    log_level="warning", access_log=False))  # the URL is the secret
+                                    log_level="warning", lifespan="off",
+                                    access_log=False))  # the URL is the secret
     try:
         await server.serve()
     finally:
