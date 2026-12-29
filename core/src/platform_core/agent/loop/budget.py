@@ -48,6 +48,14 @@ def effective_tool_budget(configured: int, usable_tokens: int, pct: int) -> int:
     return min(configured, max(_MIN_SCALED_TOOL_BUDGET, usable_tokens * pct // 100))
 
 
+def configured_turn_tool_budget(agent_cfg: object) -> int:
+    """The configured ceiling for this turn: unattended runs have their own."""
+    from ..context import UNATTENDED
+
+    key = "tool_budget_tokens_unattended" if UNATTENDED.get() else "tool_budget_tokens"
+    return int(getattr(agent_cfg, key, 0) or 0)
+
+
 def effective_turn_tool_budget(configured: int, usable_tokens: int) -> int:
     """Per-turn tool-result budget, clamped to the window."""
     return effective_tool_budget(configured, usable_tokens, _TURN_TOOL_BUDGET_PCT)

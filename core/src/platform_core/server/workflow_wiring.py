@@ -110,9 +110,14 @@ def start_workflows(app: Any, agent: Any, sessions: Any) -> WorkflowService | No
                     job_type="workflow",
                     job_label=f"workflow {run_id[:8]}",
                 )
-                return {"text": result.final_reply(), **meta}
             except Exception as e:  # noqa: BLE001 — keep the session id on the failed stage
                 raise StageError(f"{type(e).__name__}: {e}", meta) from e
+            if result.tool_budget_exhausted or result.limit_reached:
+                raise StageError(
+                    "truncated: the agent was stopped before it could finish (tool results or iterations "
+                    "ran out). Check what it already wrote before retrying.",
+                    {**meta, "error_code": "truncated"}, retryable=False)
+            return {"text": result.final_reply(), **meta}
 
         from .. import host_policy
 
@@ -143,6 +148,9 @@ def start_workflows(app: Any, agent: Any, sessions: Any) -> WorkflowService | No
         _connect_kanban(svc)
         app.state.workflow_vault_task = _connect_vault(svc)
         app.state.workflow_vault_scan = _watch_offline_changes(svc, vault_root)
+        # before anything can start a run: what is still RUNNING was cut off by a restart
+        if not os.environ.get("NEXUS_PLATFORM_NO_SCHEDULERS"):
+            svc.fail_interrupted_runs()
         try:
             svc.start_dispatcher()
         except RuntimeError:  # no running loop (sync/test context): events wait in the outbox

@@ -36,9 +36,12 @@ class StageError(RuntimeError):
     run inspector can still link to what happened. The output is stored on the FAILED event only;
     downstream stages never see it (``outputs()`` reads COMPLETED events)."""
 
-    def __init__(self, message: str, output: dict[str, Any] | None = None) -> None:
+    def __init__(self, message: str, output: dict[str, Any] | None = None, *,
+                 retryable: bool = True) -> None:
         super().__init__(message)
         self.output = output
+        # False: the stage already acted, so ``retry.max_attempts`` must not repeat it.
+        self.retryable = retryable
 
 
 class GatePending(Exception):
@@ -149,6 +152,7 @@ class Executor:
             return FAILED
         last_err = ""
         last_out: dict[str, Any] | None = None
+        attempt = 0
         for attempt in range(1, stage.retry.max_attempts + 1):
             self.store.add_event(run_id, stage.id, RUNNING, attempt=attempt)
             try:
@@ -163,6 +167,8 @@ class Executor:
                 last_err = f"{type(e).__name__}: {e}"
                 last_out = getattr(e, "output", None)
                 log.warning("workflow %s stage %s attempt %d failed: %s", run_id, stage.id, attempt, last_err)
+                if not getattr(e, "retryable", True):
+                    break
                 if attempt < stage.retry.max_attempts:
                     self.store.add_event(run_id, stage.id, FAILED, attempt=attempt, error=last_err, output=last_out)
                     if stage.retry.backoff_s:
@@ -170,7 +176,7 @@ class Executor:
                 continue
             self.store.add_event(run_id, stage.id, COMPLETED, attempt=attempt, output=out or {})
             return COMPLETED
-        self.store.add_event(run_id, stage.id, FAILED, attempt=stage.retry.max_attempts, error=last_err, output=last_out)
+        self.store.add_event(run_id, stage.id, FAILED, attempt=attempt, error=last_err, output=last_out)
         return FAILED
 
     async def _rollback(self, wf: Workflow, run_id: str, ctx: dict[str, Any]) -> None:

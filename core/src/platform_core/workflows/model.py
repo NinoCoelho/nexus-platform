@@ -18,7 +18,7 @@ from typing import Any
 
 import yaml
 
-from .expr import ExprError, compile_expr, referenced_outputs
+from .expr import ExprError, compile_expr, referenced_outputs, template_errors
 
 # Reasoning levels an agent stage may pin ("auto" = the model/gateway default).
 REASONING_CHOICES = frozenset({"auto", "off", "low", "medium", "high", "max"})
@@ -281,6 +281,13 @@ def validate(wf: Workflow) -> list[str]:
             errs.append(
                 f"stage {s.id}: 'reasoning' must be one of {', '.join(sorted(REASONING_CHOICES))}"
             )
+        for key in ("goal", "args", "input", "prompt"):
+            for bad, why in template_errors(s.config.get(key)):
+                errs.append(f"stage {s.id}: {key}: invalid placeholder ${{{bad}}}: {why}")
+        if "fail_prefix" in s.config and not (
+            s.type == "agent" and isinstance(s.config["fail_prefix"], str) and s.config["fail_prefix"].strip()
+        ):
+            errs.append(f"stage {s.id}: 'fail_prefix' must be a non-empty string on an agent stage")
         if "choose" in s.config and s.type != "agent":
             errs.append(f"stage {s.id}: 'choose' is only valid on agent stages")
         if s.type == "agent" and "choose" in s.config:

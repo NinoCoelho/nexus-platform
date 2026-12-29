@@ -56,6 +56,7 @@ CREATE TABLE IF NOT EXISTS deliveries (
     error       TEXT,
     run_id      TEXT,
     fresh       INTEGER NOT NULL DEFAULT 0,
+    retried     INTEGER NOT NULL DEFAULT 0,
     created_at  REAL NOT NULL,
     updated_at  REAL NOT NULL,
     UNIQUE (event_id, workflow_id)
@@ -96,6 +97,12 @@ class EventStore:
         with closing(self._conn()) as c:
             c.execute("PRAGMA journal_mode=WAL")
             c.executescript(_SCHEMA)
+            if "retried" not in {r["name"] for r in c.execute("PRAGMA table_info(deliveries)")}:
+                try:  # the producer process may be opening the same file
+                    c.execute("ALTER TABLE deliveries ADD COLUMN retried INTEGER NOT NULL DEFAULT 0")
+                except sqlite3.OperationalError as e:
+                    if "duplicate column" not in str(e):
+                        raise
         path.chmod(0o600)  # event metadata: subjects, senders, file names
 
     def _conn(self) -> sqlite3.Connection:
@@ -186,6 +193,10 @@ class EventStore:
             *states, self.clock(), limit)
         return [{**r, "payload": json.loads(r["payload"])} for r in rows]
 
+    def running_workflows(self, user_id: str) -> set[str]:
+        return {r["workflow_id"] for r in self._read(
+            "SELECT DISTINCT workflow_id FROM deliveries WHERE user_id=? AND state='running'", user_id)}
+
     def update(self, delivery_id: str, *, delay_s: float = 0, **fields: Any) -> None:
         assert set(fields) <= _COLUMNS, fields
         now = self.clock()
@@ -236,10 +247,11 @@ class EventStore:
 
     def retry(self, *, fresh: bool = False, **filters: Any) -> int:
         """Back to ``pending``. Keeps the run (it resumes) unless ``fresh``, which also allows
-        repeating a delivery that already finished."""
+        repeating a delivery that already finished. The dispatcher runs these one at a time
+        per workflow."""
         allowed = (*RETRYABLE, "ok") if fresh else RETRYABLE
         return self._act("state='pending', attempts=0, block_key=NULL, error_code=NULL, error=NULL, next_at=?, "
-                         "fresh=?", [self.clock(), int(fresh)], allowed, **filters)
+                         "fresh=?, retried=1", [self.clock(), int(fresh)], allowed, **filters)
 
     def discard(self, **filters: Any) -> int:
         return self._act("state='discarded', block_key=NULL, next_at=?", [self.clock()], DISCARDABLE, **filters)

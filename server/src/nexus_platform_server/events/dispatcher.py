@@ -186,8 +186,14 @@ class Dispatcher:
     async def _send(self, handle: Any, deliveries: list[dict[str, Any]]) -> None:
         limited: set[str] = set()
         probed: set[str] = set()
+        busy = self._store.running_workflows(deliveries[0]["user_id"]) if deliveries else set()
         for d in deliveries:
             wid, key = d["workflow_id"], str(d["block_key"] or "")
+            # A retry, single or in bulk, waits until its workflow is idle: a backlog released
+            # at once would have dozens of runs writing to the same places. New events do not wait.
+            if d["retried"] and wid in busy:
+                self._store.update(d["id"], delay_s=RUNNING_CHECK_S)
+                continue
             if key and not key.startswith(TIMED):
                 if key in probed:  # one probe per block and pass; the rest follow if it works
                     self._store.update(d["id"], delay_s=PROBE_WAIT_S)
@@ -221,6 +227,8 @@ class Dispatcher:
                                    attempts=d["attempts"] + 1, delay_s=delay)
             else:
                 self._record(handle, d, got)
+                if got.get("state") == "running":
+                    busy.add(wid)
 
     async def _deliver(self, handle: Any, d: dict[str, Any]) -> Any:
         """Resume the delivery's run when it has one, otherwise start it."""
