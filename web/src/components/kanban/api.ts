@@ -11,13 +11,30 @@ export type CardError = "iteration_limit" | "exception" | "incomplete" | "cancel
 export type RetryMode = "continue" | "restart";
 export type Priority = "low" | "med" | "high" | "urgent";
 
+/** What an automatic history entry records; which fields are set depends on `type`. */
+export interface CardEvent {
+  type: string;
+  from?: string;
+  to?: string;
+  added?: string[];
+  removed?: string[];
+  completed?: boolean;
+  reopened?: boolean;
+  error?: string;
+  retries?: number;
+  /** User the agent acted for (author "agent"). */
+  by?: string;
+}
+
 export interface CardComment {
   id: string;
-  /** E-mail, "bot:<handle>" or "agent". */
+  /** E-mail, "bot:<handle>", "agent", "webhook" or "system". */
   author: string;
   /** ISO-8601 UTC. */
   at: string;
   text: string;
+  /** Set on automatic history entries; absent on comments someone wrote. */
+  event?: CardEvent;
 }
 
 export interface Card {
@@ -118,7 +135,7 @@ export const kanban = {
   moveBoard: (from: string, to: string) => call<void>("POST", "/vault/move", { from, to }),
   patchBoard: (path: string, patch: { title?: string; board_prompt?: string | null; card_max_retries?: number | null; card_max_iterations?: number | null }) =>
     call<Board>("PATCH", `/vault/kanban?${q(path)}`, patch),
-  addCard: (path: string, c: { lane: string; title: string; body?: string }) =>
+  addCard: (path: string, c: { lane: string; title: string; body?: string; due?: string | null; priority?: Priority | ""; labels?: string[]; assignees?: string[] }) =>
     call<Card>("POST", `/vault/kanban/cards?${q(path)}`, c),
   patchCard: (path: string, id: string, patch: CardPatch) =>
     call<Card>("PATCH", `/vault/kanban/cards/${e(id)}?${q(path)}`, patch),

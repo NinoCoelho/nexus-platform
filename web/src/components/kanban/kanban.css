@@ -147,6 +147,10 @@
 .kbx-comment-list { list-style: none; margin: 0 0 var(--space-3); padding: 0; display: flex; flex-direction: column; gap: var(--space-2); max-height: 50vh; overflow: auto; }
 .kbx-comment { padding: var(--space-2) var(--space-3); border: 1px solid var(--border); border-radius: var(--radius-md); }
 .kbx-comment.is-bot { border-color: var(--accent); }
+.kbx-event { display: flex; gap: var(--space-2); align-items: baseline; padding: 0 var(--space-3); font-size: var(--text-xs); color: var(--text-secondary); }
+.kbx-event-text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.kbx-history-toggle { margin-left: auto; border: 0; background: none; padding: 0; color: var(--text-secondary); cursor: pointer; font-size: var(--text-xs); text-decoration: underline; }
+.kbx-history-toggle:hover { color: var(--text-primary); }
 .kbx-comment-head { display: flex; gap: var(--space-2); align-items: baseline; font-size: var(--text-xs); color: var(--text-secondary); }
 .kbx-comment-head strong { color: var(--text-primary); }
 .kbx-comment-del { margin-left: auto; border: 0; background: none; color: var(--text-secondary); cursor: pointer; font-size: 16px; line-height: 1; }

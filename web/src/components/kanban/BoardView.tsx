@@ -19,6 +19,7 @@ import { CardStatusBadge } from "./CardStatusBadge";
 import { FilterBar, NO_FILTERS, isFiltering, matches, type Filters } from "./FilterBar";
 import { BoardDialog, LaneDialog } from "./PromptDialogs";
 import { kanban, type Board, type Card, type Lane } from "./api";
+import { writtenComments } from "./historyModel";
 import { AUTO_LANE_COLORS, useLaneMeta } from "./meta";
 import "./kanban.css";
 
@@ -249,7 +250,7 @@ export function BoardView({ path, onBack, onGone, onMoved }: { path: string; onB
                   <div className="kb-card-meta kbx-meta">
                     <CardStatusBadge card={card} boardPath={path} maxRetries={board.card_max_retries} onChanged={reload} />
                     {card.priority && <span className={`kb-chip kbx-prio-${card.priority}`}>{priorityLabel(card.priority)}</span>}
-                    {(card.comments?.length ?? 0) > 0 && <span className="kb-chip kbx-ncomments" title={t("kanban.comments.count", { n: card.comments!.length })}>💬 {card.comments!.length}</span>}
+                    {writtenComments(card).length > 0 && <span className="kb-chip kbx-ncomments" title={t("kanban.comments.count", { n: writtenComments(card).length })}>💬 {writtenComments(card).length}</span>}
                     {card.due && <span className={`kb-due${card.due < today() && !card.completed_at && !lane.done && !(board.lanes.every((l) => !l.done) && lane.id === board.lanes[board.lanes.length - 1]?.id) ? " kbx-late" : ""}`}>{t("kanban.card.due", { date: card.due })}</span>}
                   </div>
                   {((card.labels?.length ?? 0) > 0 || (card.assignees?.length ?? 0) > 0) && (

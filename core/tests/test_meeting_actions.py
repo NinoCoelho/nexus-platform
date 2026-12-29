@@ -34,7 +34,7 @@ def test_send_creates_cards_and_only_dated_events(monkeypatch):
     from platform_core import vault_calendar, vault_kanban
 
     cards, events = [], []
-    monkeypatch.setattr(vault_kanban, "add_card", lambda *a: cards.append(a))
+    monkeypatch.setattr(vault_kanban, "add_card", lambda *a, **k: cards.append(a))
     monkeypatch.setattr(vault_calendar, "add_event", lambda path, **kw: events.append((path, kw)))
     items = [{"title": "A", "due": "2026-12-24"}, {"title": "B"}]
     res = actions.send(items, "2026-12-21-1000", board="b.md", lane="l1", calendar="c.md")
@@ -46,14 +46,14 @@ def test_send_creates_cards_and_only_dated_events(monkeypatch):
 def test_send_without_destination_creates_nothing(monkeypatch):
     from platform_core import vault_kanban
 
-    monkeypatch.setattr(vault_kanban, "add_card", lambda *a: pytest.fail("must not create"))
+    monkeypatch.setattr(vault_kanban, "add_card", lambda *a, **k: pytest.fail("must not create"))
     assert actions.send([{"title": "A"}], "m") == {"cards": 0, "events": 0, "errors": []}
 
 
 def test_send_reports_errors_and_continues(monkeypatch):
     from platform_core import vault_kanban
 
-    def flaky(path, lane, title, body):
+    def flaky(path, lane, title, body, **_):
         if title == "A":
             raise KeyError("lane")
     monkeypatch.setattr(vault_kanban, "add_card", flaky)

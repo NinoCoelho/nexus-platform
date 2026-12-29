@@ -34,6 +34,7 @@ class _PendingItem:
 class _BoardSlot:
     running_card_id: str | None = None
     running_task: asyncio.Task[Any] | None = None
+    cancelled_by: str | None = None  # who stopped the running card, for its history
     queue: deque[_PendingItem] = field(default_factory=deque)
 
 
@@ -74,6 +75,7 @@ class KanbanQueue:
         run_fn: Any,
     ) -> None:
         slot.running_card_id = card_id
+        slot.cancelled_by = None
 
         async def _wrapped() -> None:
             try:
@@ -83,6 +85,7 @@ class KanbanQueue:
                 try:
                     vault_kanban.update_card(
                         board_path, card_id, {"status": "failed", "error": "cancelled"},
+                        actor=slot.cancelled_by,
                     )
                 except Exception:
                     log.exception("kanban_queue: cancel status update failed for %s", card_id)
@@ -105,7 +108,7 @@ class KanbanQueue:
             item.card_id, board_path, len(slot.queue),
         )
 
-    def cancel(self, board_path: str, card_id: str) -> bool:
+    def cancel(self, board_path: str, card_id: str, actor: str | None = None) -> bool:
         """Cancel a running or queued card.
 
         Sets the card status to ``"failed"`` and advances the queue.
@@ -117,6 +120,7 @@ class KanbanQueue:
 
         if slot.running_card_id == card_id:
             if slot.running_task and not slot.running_task.done():
+                slot.cancelled_by = actor
                 slot.running_task.cancel()
             return True
 
@@ -125,7 +129,9 @@ class KanbanQueue:
                 slot.queue.remove(item)
                 from .. import vault_kanban
                 try:
-                    vault_kanban.update_card(board_path, card_id, {"status": "failed"})
+                    vault_kanban.update_card(
+                        board_path, card_id, {"status": "failed", "error": "cancelled"}, actor=actor,
+                    )
                 except Exception:
                     log.exception("kanban_queue: queued cancel status update failed for %s", card_id)
                 return True
@@ -181,6 +187,7 @@ def reconcile_orphaned_cards() -> int:
                     if card.status == "running":
                         vault_kanban.update_card(
                             b["path"], card.id, {"status": "failed", "error": "incomplete"},
+                            actor="system",
                         )
                         fixed += 1
         except Exception:

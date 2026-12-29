@@ -22,6 +22,11 @@ from platform_core.vault_kanban.parser import encode_comment
 from test_kanban_lane_bot import _FakeStore, _vault_tmp, bot_home, client  # noqa: F401
 
 
+def _written(card):
+    """Comments without the automatic history (test_kanban_history.py)."""
+    return [c for c in card.comments if not c.event]
+
+
 @pytest.fixture()
 def board():
     vault_kanban.create_empty("b.md")
@@ -63,13 +68,13 @@ def test_add_and_delete_comment(board):
     path, _, card = board
     c = vault_kanban.add_comment(path, card.id, "  primeira  ", "ana@x.co")
     assert c.text == "primeira"
-    assert vault_kanban.read_board(path).lanes[0].cards[0].comments[0].author == "ana@x.co"
+    assert vault_kanban.read_board(path).lanes[0].cards[0].comments[-1].author == "ana@x.co"
     with pytest.raises(ValueError):
         vault_kanban.add_comment(path, card.id, "   ", "ana@x.co")
     with pytest.raises(PermissionError):
         vault_kanban.delete_comment(path, card.id, c.id, by="outro@x.co")
     vault_kanban.delete_comment(path, card.id, c.id, by="ANA@x.co")
-    assert vault_kanban.read_board(path).lanes[0].cards[0].comments == []
+    assert _written(vault_kanban.read_board(path).lanes[0].cards[0]) == []
 
 
 def test_assign_bot_fires_hook_once(board, bots, fired):
@@ -130,12 +135,12 @@ def test_bot_run_end_leaves_comment(board, bots):
     path, _, card = board
     vault_kanban.update_card(path, card.id, {"assignees": ["bot:revisor"], "session_id": "s-1"})
     bot_runs.on_card_event("done", board=path, card_id=card.id)
-    c = vault_kanban.read_board(path).lanes[0].cards[0].comments
+    c = _written(vault_kanban.read_board(path).lanes[0].cards[0])
     assert len(c) == 1 and c[0].author == "bot:revisor" and "s-1" in c[0].text
     # a card with no bot assignee gets no automatic comment
     other = vault_kanban.add_card(path, vault_kanban.read_board(path).lanes[0].id, "b")
     bot_runs.on_card_event("failed", board=path, card_id=other.id, error="exception")
-    assert vault_kanban.read_board(path).lanes[0].cards[1].comments == []
+    assert _written(vault_kanban.read_board(path).lanes[0].cards[1]) == []
 
 
 async def test_dispatch_bot_param_wins_over_lane_bot(bot_home):

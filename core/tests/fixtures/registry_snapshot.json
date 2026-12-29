@@ -96,7 +96,7 @@
    "history_recall",
    "tool_search"
   ],
-  "registered_hash": "6572ed8c5855ec2b5d8bafb64813a57069c62ec04ee99f925ad157b1df1c743c"
+  "registered_hash": "cb4a1aaac53697e1e1ab5f76ed6f3f2dfb8d85aa4ff145103a7169341a86d769"
  },
  "default_discovery_off": {
   "advertised": [
@@ -150,7 +150,7 @@
    "context_status",
    "history_recall"
   ],
-  "advertised_hash": "2477253953756d1c076d955af8b4a109d8184cca97764ef7b646d91cac47dcf8",
+  "advertised_hash": "881e22ce4ac80c3510cb08adb3d5a1f3dea0a6fb6e0f1a738b93a39f8b9639d0",
   "registered": [
    "skills_list",
    "skill_view",
@@ -202,7 +202,7 @@
    "context_status",
    "history_recall"
   ],
-  "registered_hash": "2477253953756d1c076d955af8b4a109d8184cca97764ef7b646d91cac47dcf8"
+  "registered_hash": "881e22ce4ac80c3510cb08adb3d5a1f3dea0a6fb6e0f1a738b93a39f8b9639d0"
  },
  "default_discovery_on": {
   "advertised": [
@@ -277,7 +277,7 @@
    "history_recall",
    "tool_search"
   ],
-  "registered_hash": "3d72323c827294cf11eeb34b23e437a555c723f5222ce9924272cd9ae42f580f"
+  "registered_hash": "feafb1f1f37a3c2ad34be48cf446a0f313984b03c22a6b2b71ce87c86ac9011f"
  },
  "delegate": {
   "advertised": [
@@ -333,7 +333,7 @@
    "context_status",
    "history_recall"
   ],
-  "advertised_hash": "25dfa57c4145c3443e9b6f5dce1dd6c538ce43094c04f987f346efbee744bce2",
+  "advertised_hash": "4793ee5c5c20f69db9cbd21aaecfc63bf1d4c0e27f5d089c16a9ba9106bad72a",
   "registered": [
    "skills_list",
    "skill_view",
@@ -387,7 +387,7 @@
    "context_status",
    "history_recall"
   ],
-  "registered_hash": "25dfa57c4145c3443e9b6f5dce1dd6c538ce43094c04f987f346efbee744bce2"
+  "registered_hash": "4793ee5c5c20f69db9cbd21aaecfc63bf1d4c0e27f5d089c16a9ba9106bad72a"
  },
  "delegate_acp": {
   "advertised": [
@@ -444,7 +444,7 @@
    "context_status",
    "history_recall"
   ],
-  "advertised_hash": "1e322a9ae1e1cc040ebcb0e3942474606037e97c5bfc75cda20957eb7b4ec7fb",
+  "advertised_hash": "4f61ec4e436d0709164d59b2dd7365e245fc696147ae4d50ce3edd08ec8f2a48",
   "registered": [
    "skills_list",
    "skill_view",
@@ -499,7 +499,7 @@
    "context_status",
    "history_recall"
   ],
-  "registered_hash": "1e322a9ae1e1cc040ebcb0e3942474606037e97c5bfc75cda20957eb7b4ec7fb"
+  "registered_hash": "4f61ec4e436d0709164d59b2dd7365e245fc696147ae4d50ce3edd08ec8f2a48"
  },
  "delegate_acp_discovery": {
   "advertised": [
@@ -579,7 +579,7 @@
    "history_recall",
    "tool_search"
   ],
-  "registered_hash": "2099b7242988f28bf8b210d0612d54b74fac1a9ce0c216018fca891b5261b675"
+  "registered_hash": "4a39d9a3a0ef01c8784ef7d3ba6112b3ca887911d477ed67b42658bf64abef9a"
  },
  "profile_tool": {
   "advertised": [
@@ -660,7 +660,7 @@
    "history_recall",
    "tool_search"
   ],
-  "registered_hash": "0b432e34273515caa6110830e76b59e7fe688cb2be535a38b6624fcd9911aed9"
+  "registered_hash": "0985b137b60c1ffe8af08c9e23baba73b6df2a6dbd9e70d0a41f60e5b9069337"
  },
  "search_ddgs": {
   "advertised": [
@@ -741,7 +741,7 @@
    "history_recall",
    "tool_search"
   ],
-  "registered_hash": "b105a7db8d411237a2763411f1489f0cf1bab6387d3c26f4e9ed905efdd5bfa1"
+  "registered_hash": "fb05f9cdeec8aeb8a86bce9fa2551bb242c1a3be5b945006b0b55e36c5019df0"
  },
  "search_no_key": {
   "advertised": [
@@ -821,6 +821,6 @@
    "history_recall",
    "tool_search"
   ],
-  "registered_hash": "2099b7242988f28bf8b210d0612d54b74fac1a9ce0c216018fca891b5261b675"
+  "registered_hash": "4a39d9a3a0ef01c8784ef7d3ba6112b3ca887911d477ed67b42658bf64abef9a"
  }
 }
