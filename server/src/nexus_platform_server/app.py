@@ -83,8 +83,10 @@ from .routes_satellite import router as satellite_router
 from .routes_satellite_approvals import router as satellite_approvals_router
 from .routes_satellite_app import router as satellite_app_router
 from .routes_sessions import router as sessions_router
-from .push_apns import NullPushSender
+from .push_apns import build_sender
 from .routes_devices import ensure_schema as ensure_push_schema
+from .push_turns import router as push_turns_router
+from .routes_devices import forget_token as forget_push_token
 from .routes_devices import router as devices_router
 from .ext_hub import ExtensionHub
 from .routes_extension import install_cors as install_ext_cors
@@ -213,6 +215,9 @@ def create_app(config: PlatformConfig | None = None) -> FastAPI:
             if _app.state.platform.local_models is not None:
                 await _app.state.platform.local_models.shutdown()
             await upstream_client.aclose()
+            close_push = getattr(_app.state.platform.push_sender, "aclose", None)
+            if close_push is not None:
+                await close_push()
 
     app = FastAPI(
         title="Nexus Platform Gateway",
@@ -233,7 +238,8 @@ def create_app(config: PlatformConfig | None = None) -> FastAPI:
         enterprise=enterprise,
         upstream_client=upstream_client,
         claude_code=claude_code,
-        push_sender=NullPushSender(),  # APNs sending off by default
+        # APNs sending, off until [push.apns] names a key
+        push_sender=build_sender(config.apns, on_dead_token=lambda t: forget_push_token(store, t)),
         ext_hub=ExtensionHub(),
         local_secret=None,  # standalone app only (standalone.main)
         local_models=LocalModels(config.data_dir, store) if config.standalone else None,
@@ -291,6 +297,7 @@ def create_app(config: PlatformConfig | None = None) -> FastAPI:
     app.include_router(routing_admin_router)  # /admin/routing — before the catch-all
     app.include_router(sessions_router)  # /api/sessions/overview — before the catch-all
     app.include_router(devices_router)  # /api/devices/push — before the catch-all
+    app.include_router(push_turns_router)  # /internal/push/events
     app.include_router(satellite_router)
     app.include_router(satellite_approvals_router)  # /api/satellite/approvals, /{id}/desktop-halt
     app.include_router(satellite_app_router)  # /relay/version, /relay/whoami, /download/satellite

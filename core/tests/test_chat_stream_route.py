@@ -17,6 +17,8 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
+from datetime import UTC, datetime
+
 import httpx
 import pytest
 import pytest_asyncio
@@ -245,3 +247,30 @@ async def test_contextvars_reset_after_stream(env) -> None:
     async with env["build"](_Scripted()) as ac:
         await ac.post("/chat/stream", json={"message": "oi"})
     assert CURRENT_SESSION_ID.get() == before
+
+
+async def test_session_id_header_on_new_and_queued_turns(env) -> None:
+    async with env["build"](_Scripted()) as ac:
+        res = await ac.post("/chat/stream", json={"message": "oi"})
+        sid = dict(_frames(res.text))["done"]["session_id"]
+        assert res.headers["x-session-id"] == sid
+        ctr._running_turns[sid] = _FakeRunner()  # type: ignore[assignment]
+        try:
+            queued = await ac.post("/chat/stream", json={"message": "mais", "session_id": sid})
+        finally:
+            ctr._running_turns.pop(sid, None)
+    assert queued.headers["x-session-id"] == sid
+
+
+async def test_active_turns_lists_running_sessions(env) -> None:
+    runner = _FakeRunner()
+    runner.started_at = datetime(2026, 1, 2, tzinfo=UTC)  # type: ignore[attr-defined]
+    ctr._running_turns["s1"] = runner  # type: ignore[assignment]
+    try:
+        async with env["build"](_Scripted()) as ac:
+            res = await ac.get("/chat/turns/active")
+    finally:
+        ctr._running_turns.pop("s1", None)
+    assert res.json() == {"turns": [
+        {"session_id": "s1", "started_at": "2026-01-02T00:00:00+00:00", "needs_input": False}
+    ]}

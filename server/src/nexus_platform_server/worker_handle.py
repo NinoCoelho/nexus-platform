@@ -113,7 +113,7 @@ async def busy_with_turn(handle: WorkerHandle) -> bool:
             )
             if active.status_code == 200:
                 data = active.json()
-                if isinstance(data, dict) and data.get("active"):
+                if isinstance(data, dict) and data.get("running"):
                     return True
     except Exception:
         return True  # no signal ⇒ safe side: do not evict

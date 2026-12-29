@@ -105,5 +105,7 @@ async def chat_stream_route(
     return StreamingResponse(
         turn_event_stream(ctx),
         media_type="text/event-stream",
-        headers=SSE_HEADERS,
+        # A client starting a new chat needs the id before ``done``: approvals
+        # and Stop are addressed by session.
+        headers={**SSE_HEADERS, "X-Session-Id": session.id},
     )

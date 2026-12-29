@@ -81,6 +81,31 @@ _SSE_QUEUE_MAX = 512
 _REPLAY_MAX = 500
 
 
+# What a host needs to follow turns from outside (push notifications).
+_TURN_KINDS = frozenset({
+    "turn_started", "turn_settled", "tool_exec_start", "error",
+    "user_request", "user_request_answered", "user_request_cancelled",
+})
+
+_MERGEABLE_KINDS = ("delta", "thinking")
+
+
+def _merge_text(last: SessionEvent, new: SessionEvent) -> SessionEvent | None:
+    """One replay entry for consecutive text chunks, so token streaming does not
+    push the start of a long turn out of the buffer. Returns a new event: the
+    old one may still be sitting in a subscriber queue.
+    """
+    if new.kind not in _MERGEABLE_KINDS or last.kind != new.kind:
+        return None
+    before, after = last.data.get("text"), new.data.get("text")
+    if not isinstance(before, str) or not isinstance(after, str):
+        return None
+    rest = {k: v for k, v in new.data.items() if k != "text"}
+    if rest != {k: v for k, v in last.data.items() if k != "text"}:
+        return None
+    return SessionEvent(kind=new.kind, data={**rest, "text": before + after})
+
+
 def _row_to_pending_dict(r: Any) -> dict[str, Any]:
     """Hydrate a hitl_pending row tuple into the dict shape used by routes."""
     def _load(s: Any) -> Any:
@@ -129,6 +154,8 @@ class PubSubMixin:
         self._panel_counts: dict[str, int] = {}
         # Set by services/bot_messages: turns global events into on-screen notices.
         self.notice_hook: Callable[[str, str, dict[str, Any]], None] | None = None
+        # Set by a host that follows turns (worker push events). Must not block.
+        self.turn_hook: Callable[[str, str, dict[str, Any]], None] | None = None
         # Subscribers to the cross-session HITL notifications channel.
         # Each queue receives ``(session_id, event)`` tuples for whitelisted
         # event kinds (see _GLOBAL_HITL_KINDS).
@@ -173,13 +200,22 @@ class PubSubMixin:
             if buf is None:
                 buf = deque(maxlen=_REPLAY_MAX)
                 self._replay[session_id] = buf
-            buf.append((seq, event))
+            merged = _merge_text(buf[-1][1], event) if buf else None
+            if merged is None:
+                buf.append((seq, event))
+            else:
+                buf[-1] = (seq, merged)
             subscribers = list(self._subscribers.get(session_id, ()))
             global_subscribers = (
                 list(self._global_subscribers)
                 if event.kind in _GLOBAL_HITL_KINDS
                 else ()
             )
+        if self.turn_hook is not None and event.kind in _TURN_KINDS:
+            try:
+                self.turn_hook(session_id, event.kind, dict(event.data))
+            except Exception:  # noqa: BLE001 — a follower never breaks the publisher
+                log.exception("turn hook failed for kind=%s", event.kind)
         for q in subscribers:
             try:
                 q.put_nowait(event)

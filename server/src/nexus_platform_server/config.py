@@ -18,6 +18,7 @@ from pathlib import Path
 
 from .enterprise_config import EnterpriseConfig
 from .model_caps import normalize_deployment, normalize_levels, normalize_quality
+from .push_apns import ApnsConfig
 
 
 MAX_ATTEMPTS_RANGE = (1, 8)
@@ -215,6 +216,9 @@ class PlatformConfig:
     # [auth.oidc] / [sharepoint] / [kb] — Fase 5 (enterprise_config.py)
     enterprise: EnterpriseConfig = field(default_factory=EnterpriseConfig)
 
+    # [push.apns] — Apple push for the iOS app (push_apns.py); empty = off
+    apns: ApnsConfig = field(default_factory=ApnsConfig)
+
     # "server" or "standalone" (single-user Mac app). Env only (NEXUS_PLATFORM_EDITION): it
     # belongs to the process, so a restored platform.toml can never change it.
     edition: str = "server"
@@ -318,6 +322,7 @@ class PlatformConfig:
             catalog_enabled=catalog_cfg.get("enabled", True) is not False,
             catalog_ttl_hours=_catalog_ttl(catalog_cfg.get("ttl_hours", 6)),
             enterprise=EnterpriseConfig.from_toml(raw),
+            apns=ApnsConfig.from_toml(raw),
             default_model=default_model,
             models=models,
         )

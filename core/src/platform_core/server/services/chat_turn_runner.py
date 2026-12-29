@@ -830,6 +830,11 @@ def get_running_turn(session_id: str) -> ChatTurnRunner | None:
     return None
 
 
+def running_turns() -> list[tuple[str, ChatTurnRunner]]:
+    """Every session with a turn in flight."""
+    return [(sid, r) for sid in list(_running_turns) if (r := get_running_turn(sid)) is not None]
+
+
 def cancel_running_turn(session_id: str, *, rollback: bool = False) -> bool:
     """Cancel the active turn for a session. Returns True if something was cancelled.
 
