@@ -131,10 +131,11 @@ async def m365_callback(
     if error or not code or not state:
         return _back(False, "idp_denied" if error else "state")
     try:
-        await _ent(request).m365.complete(code, state)
+        user_id = await _ent(request).m365.complete(code, state)
     except M365Error as exc:
         log.info("m365: connect refused (%s)", exc.code)  # never the code/token/IdP body
         return _back(False, exc.code)
+    _platform(request).events.release("auth:m365", user_id)
     return _back(True)
 
 
@@ -338,6 +339,7 @@ async def internal_m365_triggers(request: Request) -> JSONResponse:
         if item not in wants:
             wants.append(item)
     platform.enterprise.estore.m365_set_wants(handle.user_id, wants)
+    platform.events.release("workflow:", handle.user_id)  # sent on every workflow change
     return JSONResponse({"ok": True, "wants": len(wants)})
 
 

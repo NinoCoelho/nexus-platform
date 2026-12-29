@@ -99,6 +99,8 @@ from .routes_voice import router as voice_router
 from .standalone import StandaloneGuard, background, ensure_local_user
 from .events.dispatcher import Dispatcher
 from .events.producer import producer
+from .events.routes import router as events_router
+from .events.signals import ReleaseAfterAdminChange
 from .events.store import EventStore
 from .supervisor import OffboardedUserError, WorkerSupervisor
 
@@ -246,6 +248,7 @@ def create_app(config: PlatformConfig | None = None) -> FastAPI:
     app.state.home_lock = home_lock
     boot_id = secrets.token_hex(8)  # lets the restore wizard see that the restart happened
     app.add_middleware(RefuseWhileRestarting, state=app.state)
+    app.add_middleware(ReleaseAfterAdminChange, events=events)
 
     @app.get("/healthz")
     def healthz() -> dict[str, object]:
@@ -302,6 +305,7 @@ def create_app(config: PlatformConfig | None = None) -> FastAPI:
     app.include_router(oidc_router)  # /auth/oidc/* — login Entra ID
     app.include_router(identity_admin_router)  # /admin/identity, /admin/sharepoint
     app.include_router(kb_router)  # /kb/*, /internal/kb/*
+    app.include_router(events_router)  # /api/event-queue, /admin/event-queue — before the catch-all
     app.include_router(google_router)  # /google/*, /admin/google — before the catch-all
     app.include_router(m365_router)  # /m365/*, /admin/m365 (+ /internal/m365/*) — before the catch-all
     app.include_router(llm_proxy_router)

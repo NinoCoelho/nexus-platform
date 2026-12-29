@@ -111,7 +111,7 @@ _OFF = (
     "/auth/bootstrap", "/auth/login", "/auth/accept", "/auth/reset", "/auth/password",
     "/auth/oidc", "/auth/restore", "/admin/update", "/admin/offboarding", "/admin/identity",
     "/admin/sharepoint", "/admin/m365", "/m365",
-    "/admin/google", "/google", "/mobile", "/ext", "/api/handover",
+    "/admin/google", "/google", "/mobile", "/ext", "/api/handover", "/admin/event-queue",
 )
 _READ_ONLY = (
     "/admin/users", "/admin/invites", "/admin/groups", "/admin/plans",

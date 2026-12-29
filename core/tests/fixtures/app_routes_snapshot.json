@@ -1546,6 +1546,16 @@
    "APIRoute"
   ],
   [
+   "POST",
+   "/internal/events/deliveries/{delivery_id}/retry",
+   "APIRoute"
+  ],
+  [
+   "DELETE",
+   "/internal/events/deliveries/{delivery_id}",
+   "APIRoute"
+  ],
+  [
    "GET",
    "/internal/events/deliveries/{delivery_id}",
    "APIRoute"

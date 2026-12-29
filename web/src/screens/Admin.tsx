@@ -28,6 +28,7 @@ import IdentitySection from "../components/admin/IdentitySection";
 import GoogleAdminSection from "../components/admin/GoogleSection";
 import M365AdminSection from "../components/admin/M365Section";
 import OffboardingSection from "../components/admin/OffboardingSection";
+import EventQueue from "../components/events/EventQueue";
 import SharepointSection from "../components/admin/SharepointSection";
 import { isStandalone, shows } from "../edition";
 import AdminSearch, { revealSetting } from "../components/admin/AdminSearch";
@@ -75,6 +76,7 @@ const NAV_GROUPS = [
       { id: "m365", label: "org.nav.m365" },
       { id: "google", label: "org.nav.google" },
       { id: "offboarding", label: "org.nav.offboarding" },
+      { id: "event-queue", label: "org.nav.eventQueue" },
     ],
   },
   {
@@ -208,6 +210,7 @@ export default function Admin() {
       {tab === "m365" && <M365AdminSection />}
       {tab === "google" && <GoogleAdminSection />}
       {tab === "offboarding" && <OffboardingSection users={users} onRefreshUsers={() => void refreshUsers()} />}
+      {tab === "event-queue" && <EventQueue admin />}
       {tab === "backup" && <BackupSection />}
       {tab === "agents" && <AgentsSection />}
       {tab === "heartbeat" && <HeartbeatPanel />}

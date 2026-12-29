@@ -27,6 +27,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
+from .blocks import connector_failure, llm_block, mark
 from .executor import TRIGGER_ONLY, Executor, GatePending, Handler, definition_hash
 from .expr import render
 from .model import ManifestError, Stage, Workflow, load_yaml
@@ -125,14 +126,23 @@ def build_handlers(
             raise RuntimeError("tool execution is not wired")
         args = _stage_args(stage, ctx)
         with _scoped(ctx):
-            return {"result": await tool_call(name, args)}
+            result = await tool_call(name, args)
+        if failure := connector_failure(name, result):
+            raise failure
+        return {"result": result}
 
     async def mcp_tool(stage: Stage, ctx: dict[str, Any]) -> dict[str, Any]:
         if mcp_call is None:
             raise RuntimeError("MCP is not wired")
         args = _stage_args(stage, ctx)
+        server = str(stage.config["server"])
         with _scoped(ctx):
-            text = await mcp_call(str(stage.config["server"]), str(stage.config["tool"]), args)
+            try:
+                text = await mcp_call(server, str(stage.config["tool"]), args)
+            except Exception as e:
+                if str(e).endswith("is not connected"):
+                    mark(e, {"error_code": "mcp_not_connected", "block_key": f"conn:{server}"})
+                raise
         return {"result": text}
 
     async def agent(stage: Stage, ctx: dict[str, Any]) -> dict[str, Any]:
@@ -152,7 +162,11 @@ def build_handlers(
             if isinstance(val, str) and val.strip():
                 kwargs[key] = val.strip()
         with _scoped(ctx):
-            res = await agent_turn(goal, ctx, **kwargs)
+            try:
+                res = await agent_turn(goal, ctx, **kwargs)
+            except Exception as e:
+                mark(e, llm_block(e))
+                raise
         meta: dict[str, Any] = {}
         if isinstance(res, dict):
             text = str(res.get("text") or "")
@@ -717,25 +731,55 @@ class WorkflowService:
         if self.store.run_by_delivery(delivery_id) is not None:
             return self.delivery_status(delivery_id) or {}
 
-        def blocked(key: str, code: str) -> dict[str, Any]:
-            return {"state": "blocked", "block_key": key, "error_code": code}
-
-        if not self.allowed():
-            return blocked("policy:can_workflows", "not_allowed")
-        try:
-            wf, text = self.load(wid)
-        except FileNotFoundError:
-            return blocked(f"workflow:{wid}", "workflow_missing")
-        except (ManifestError, ValueError):
-            return blocked(f"workflow:{wid}", "workflow_invalid")
-        if not self.store.get_state(wid)["enabled"]:
-            return blocked(f"workflow:{wid}", "workflow_disabled")
+        found = self._runnable(wid)
+        if isinstance(found, dict):
+            return found
+        wf, text = found
         if self._rate_limited(wid):
-            return blocked(f"rate:{wid}", "rate_limited")
+            return self._blocked(f"rate:{wid}", "rate_limited")
         trigger = {"type": kind, "event": payload, "depth": 1}
         run_id = self.executor.start(wf, text, trigger, None, delivery_id)
         await self._launch(wf, run_id, False)
         return {"state": "running", "run_id": run_id}
+
+    @staticmethod
+    def _blocked(key: str, code: str) -> dict[str, Any]:
+        return {"state": "blocked", "block_key": key, "error_code": code}
+
+    def _runnable(self, wid: str) -> tuple[Workflow, str] | dict[str, Any]:
+        """The definition to run, or what blocks it."""
+        if not self.allowed():
+            return self._blocked("policy:can_workflows", "not_allowed")
+        try:
+            wf, text = self.load(wid)
+        except FileNotFoundError:
+            return self._blocked(f"workflow:{wid}", "workflow_missing")
+        except (ManifestError, ValueError):
+            return self._blocked(f"workflow:{wid}", "workflow_invalid")
+        if not self.store.get_state(wid)["enabled"]:
+            return self._blocked(f"workflow:{wid}", "workflow_disabled")
+        return wf, text
+
+    async def retry_delivery(self, delivery_id: str) -> dict[str, Any] | None:
+        """Continue a delivery's failed or interrupted run: finished stages do not repeat.
+        None = there is no run (the caller delivers it as new)."""
+        current = self.delivery_status(delivery_id)
+        if current is None:
+            return None
+        run = self.store.run_by_delivery(delivery_id) or {}
+        interrupted = current.get("error_code") == "interrupted"
+        if run.get("status") != FAILED and not interrupted:
+            return current  # finished, running or waiting for its gate: nothing to retry
+        found = self._runnable(run["workflow_id"])
+        if isinstance(found, dict):
+            return found
+        self.executor.resume(found[0], run["id"])
+        await self._launch(found[0], run["id"], False)
+        return {"state": "running", "run_id": run["id"]}
+
+    def forget_delivery(self, delivery_id: str) -> None:
+        """Detach the run, so the same delivery can start a new one ("run from scratch")."""
+        self.store.forget_delivery(delivery_id)
 
     def delivery_status(self, delivery_id: str) -> dict[str, Any] | None:
         run = self.store.run_by_delivery(delivery_id)
@@ -748,10 +792,14 @@ class WorkflowService:
         if status == PAUSED:
             return {**out, "state": "waiting"}
         if status == FAILED:
-            errors = [e["error"] for e in self.store.events(run["id"]) if e["status"] == FAILED and e["error"]]
-            error = str(errors[-1]) if errors else ""
-            code = error.partition(":")[0] if ":" in error else "failed"
-            return {**out, "state": "failed", "error_code": code[:80], "error": error[:500]}
+            failed = [e for e in self.store.events(run["id"]) if e["status"] == FAILED and e["error"]]
+            last = failed[-1] if failed else {}
+            error, marks = str(last.get("error") or ""), last.get("output") or {}
+            code = marks.get("error_code") or (error.partition(":")[0] if ":" in error else "failed")
+            out |= {"error_code": str(code)[:80], "error": error[:500]}
+            if marks.get("block_key"):
+                return {**out, "state": "blocked", "block_key": str(marks["block_key"])}
+            return {**out, "state": "failed"}
         if run["id"] in self._tasks:
             return {**out, "state": "running"}
         # not finished and nobody executing it: the worker restarted mid-run. Never re-run by

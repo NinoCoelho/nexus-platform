@@ -53,6 +53,19 @@ async def deliver(body: DeliveryBody, svc: WorkflowService = Depends(_svc)) -> d
     return await svc.deliver(body.delivery_id, body.workflow_id, *_event(body))
 
 
+@router.post("/deliveries/{delivery_id}/retry")
+async def retry(delivery_id: str, svc: WorkflowService = Depends(_svc)) -> dict[str, Any]:
+    found = await svc.retry_delivery(delivery_id)
+    if found is None:
+        raise HTTPException(status_code=404, detail="unknown delivery")
+    return found
+
+
+@router.delete("/deliveries/{delivery_id}", status_code=204)
+async def forget(delivery_id: str, svc: WorkflowService = Depends(_svc)) -> None:
+    svc.forget_delivery(delivery_id)
+
+
 @router.get("/deliveries/{delivery_id}")
 async def delivery(delivery_id: str, svc: WorkflowService = Depends(_svc)) -> dict[str, Any]:
     found = svc.delivery_status(delivery_id)

@@ -20,7 +20,12 @@ from typing import Any
 DONE_STATES = ("ok", "discarded")
 _KEEP_DONE_S = 30 * 86400
 _KEEP_STUCK_S = 90 * 86400
-_COLUMNS = {"state", "attempts", "next_at", "block_key", "error_code", "error", "run_id"}
+_COLUMNS = {"state", "attempts", "next_at", "block_key", "error_code", "error", "run_id", "fresh"}
+STATES = ("pending", "running", "waiting", "ok", "failed", "blocked", "discarded")
+RETRYABLE = ("failed", "blocked", "discarded")
+DISCARDABLE = ("pending", "failed", "blocked")
+# keys released only by time: a success says nothing about the others
+TIMED = ("rate:", "worker:")
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS events (
@@ -49,6 +54,7 @@ CREATE TABLE IF NOT EXISTS deliveries (
     error_code  TEXT,
     error       TEXT,
     run_id      TEXT,
+    fresh       INTEGER NOT NULL DEFAULT 0,
     created_at  REAL NOT NULL,
     updated_at  REAL NOT NULL,
     UNIQUE (event_id, workflow_id)
@@ -128,6 +134,78 @@ class EventStore:
         fields.setdefault("next_at", now + delay_s)
         sets = ", ".join(f"{k}=?" for k in fields)
         self._write(f"UPDATE deliveries SET {sets}, updated_at=? WHERE id=?", *fields.values(), now, delivery_id)
+
+    # queries and operator actions ----------------------------------------------------
+    @staticmethod
+    def _where(user_id: str | None = None, ids: list[str] | None = None, state: str | None = None,
+               workflow_id: str | None = None, block_key: str | None = None, since: float | None = None,
+               until: float | None = None) -> tuple[str, list[Any]]:
+        parts, args = ["1=1"], []
+        for clause, value in (("d.user_id=?", user_id), ("d.state=?", state), ("d.workflow_id=?", workflow_id),
+                              ("d.block_key=?", block_key), ("d.created_at>=?", since), ("d.created_at<=?", until)):
+            if value is not None and value != "":
+                parts.append(clause)
+                args.append(value)
+        if ids is not None:
+            parts.append(f"d.id IN ({','.join('?' * len(ids))})" if ids else "0")
+            args += ids
+        return " AND ".join(parts), args
+
+    def search(self, *, limit: int = 100, offset: int = 0, **filters: Any) -> list[dict[str, Any]]:
+        where, args = self._where(**filters)
+        rows = self._read(
+            f"SELECT d.*, e.source, e.event, e.payload FROM deliveries d JOIN events e ON e.id = d.event_id "
+            f"WHERE {where} ORDER BY d.event_id DESC, d.workflow_id LIMIT ? OFFSET ?", *args, limit, offset)
+        return [{**r, "payload": json.loads(r["payload"])} for r in rows]
+
+    def counts(self, user_id: str | None = None) -> dict[str, Any]:
+        where, args = self._where(user_id=user_id)
+        states = self._read(f"SELECT state, COUNT(*) AS n FROM deliveries d WHERE {where} GROUP BY state", *args)
+        blocks = self._read(
+            f"SELECT block_key, COUNT(*) AS n FROM deliveries d WHERE {where} AND state='blocked' "
+            "GROUP BY block_key ORDER BY n DESC", *args)
+        return {"states": {r["state"]: r["n"] for r in states},
+                "blocks": [{"block_key": r["block_key"], "count": r["n"]} for r in blocks]}
+
+    def _act(self, sets: str, values: list[Any], allowed: tuple[str, ...], **filters: Any) -> int:
+        where, args = self._where(**filters)
+        marks = ",".join("?" * len(allowed))
+        n = self._write(f"UPDATE deliveries AS d SET {sets}, updated_at=? WHERE d.state IN ({marks}) AND {where}",
+                        *values, self.clock(), *allowed, *args)
+        if n and self.on_put is not None:
+            self.on_put()
+        return n
+
+    def retry(self, *, fresh: bool = False, **filters: Any) -> int:
+        """Back to ``pending``. Keeps the run (it resumes) unless ``fresh``, which also allows
+        repeating a delivery that already finished."""
+        allowed = (*RETRYABLE, "ok") if fresh else RETRYABLE
+        return self._act("state='pending', attempts=0, block_key=NULL, error_code=NULL, error=NULL, next_at=?, "
+                         "fresh=?", [self.clock(), int(fresh)], allowed, **filters)
+
+    def discard(self, **filters: Any) -> int:
+        return self._act("state='discarded', block_key=NULL, next_at=?", [self.clock()], DISCARDABLE, **filters)
+
+    def release(self, prefix: str, user_id: str | None = None) -> None:
+        """The condition behind ``prefix`` may be gone: look at those now. They keep their key,
+        so one is tried first and the rest follow only if it works."""
+        where = "state='blocked' AND substr(block_key, 1, ?) = ?"
+        args: list[Any] = [len(prefix), prefix]
+        if user_id is not None:
+            where += " AND user_id=?"
+            args.append(user_id)
+        if self._write(f"UPDATE deliveries SET next_at=?, attempts=0 WHERE {where}", self.clock(), *args):
+            if self.on_put is not None:
+                self.on_put()
+
+    def release_group(self, user_id: str, block_key: str) -> None:
+        """One of the group went through: the others are no longer blocked."""
+        if block_key.startswith(TIMED):
+            return
+        if self._write("UPDATE deliveries SET state='pending', block_key=NULL, attempts=0, next_at=? "
+                       "WHERE state='blocked' AND user_id=? AND block_key=?", self.clock(), user_id, block_key):
+            if self.on_put is not None:
+                self.on_put()
 
     def deliveries(self, user_id: str | None = None) -> list[dict[str, Any]]:
         where = " WHERE user_id=?" if user_id else ""

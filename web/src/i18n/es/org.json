@@ -899,5 +899,6 @@
   "org.sharepoint.wiz.hint.graph_error": "Microsoft Graph devolvió un error.",
   "org.sharepoint.wiz.hint.no_sites": "Aún no hay sitios seleccionados.",
   "org.sharepoint.wiz.hint.site_unreachable": "Sitios que la aplicación no puede abrir:",
-  "org.nav.backup": "Copias de seguridad"
+  "org.nav.backup": "Copias de seguridad",
+  "org.nav.eventQueue": "Cola de eventos"
 }

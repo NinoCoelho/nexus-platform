@@ -56,7 +56,8 @@ fails when a registered tool, flag or config section is missing from the KB.
 ## Event queue (connector triggers)
 
 - Gateway: `server/src/nexus_platform_server/events/` (`producer.py`, `store.py` = `<home>/events.db`, `dispatcher.py`). Worker: `core/.../server/routes/event_deliveries.py` (`/internal/events/{match,deliveries}`), `WorkflowService.match_event` / `deliver` / `delivery_status`. Docs: `docs/event-queue.md`.
-- Rules: producers only insert (never wake a worker); a cursor moves only after the row is on disk; the worker matches and runs, the gateway never reads workflow definitions; one delivery = one run (`workflow_runs.delivery_id` unique); whatever cannot run stays queued with a `block_key`; a failed or interrupted run is never re-run by itself; an offboarded/deleted account's queue is erased.
+- Rules: producers only insert (never wake a worker); a cursor moves only after the row is on disk; the worker matches and runs, the gateway never reads workflow definitions; one delivery = one run (`workflow_runs.delivery_id` unique); whatever cannot run stays queued with a `block_key`; a failed or interrupted run is never re-run by itself (automatic retry only for recognised blocks, `workflows/blocks.py`: add a code there, not a text match in the gateway); connector tools answering `ok: false` fail the step; the admin view carries no payload and no error text; an offboarded/deleted account's queue is erased.
+- API `events/routes.py` (`/api/event-queue`, `/admin/event-queue`, before the `/api` catch-all); web `components/events/` (`npm run test:events`).
 - Tests: `server/tests/test_events.py`, `core/tests/test_workflows_deliveries.py`.
 
 ## Admin Connections (MCP + REST APIs)

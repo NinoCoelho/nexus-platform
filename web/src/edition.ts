@@ -14,7 +14,7 @@ const HIDDEN = {
   settings: ["password", "devices", "google", "m365", "terminal", "notifications"],
   admin: [
     "users", "groups", "sessions", "devices", "credentials", "skill-catalog", "workers", "branding",
-    "identity", "sharepoint", "google", "m365", "offboarding", "alerts",
+    "identity", "sharepoint", "google", "m365", "offboarding", "alerts", "event-queue",
   ],
 } as const;
 

@@ -19,29 +19,46 @@ pair is one *delivery*.
 | `waiting` | the run stopped at an approval gate |
 | `ok` | finished |
 | `failed` | the run failed, or the worker restarted in the middle of it (`interrupted`); not retried by itself |
-| `blocked` | cannot run yet; tried again, see `block_key` |
+| `blocked` | something outside the workflow has to change; released by a signal or a probe |
+| `discarded` | dropped by its owner |
 
-| `block_key` | Cause | Next try |
+## Blocks
+
+| `block_key` | Cause | Released by |
 |---|---|---|
+| `auth:m365`, `auth:google` | account not connected, expired, or permission not granted | reconnecting; probe |
+| `policy:m365`, `policy:google`, `policy:can_workflows` | feature or write access turned off | any admin change; probe |
+| `conn:<server>` | MCP server not connected | any admin change; probe |
+| `workflow:<id>` | disabled, invalid or deleted after matching | a workflow change; probe |
+| `llm:provider` | model quota, auth or overload | probe |
 | `rate:<workflow>` | more than 20 runs in the last minute | 10 s |
 | `worker:<user>` | the worker did not start or answer | 5 s, doubling up to 5 min |
-| `workflow:<id>` | disabled, invalid or deleted after matching | 1 min, doubling up to 1 h |
-| `policy:can_workflows` | the group no longer allows workflows | 5 min |
 
-A disabled account's deliveries are held; an offboarded or deleted account's are erased.
-Finished deliveries are kept 30 days, the rest 90.
+**Probe:** one delivery of each block is tried at a time (1 min, doubling up to 1 h). If it goes
+through, the rest of that user's group follows. A released delivery resumes its run: finished steps
+do not repeat.
+
+Only these are retried automatically. Any other error stays `failed`, because the step may already
+have sent or saved something. Connector tools (`gmail`, `m365_*`, ...) that answer `ok: false` now
+fail the workflow step. **Limit:** inside an `agent` step a connector error is only part of the
+agent's text and does not fail the step; and a model error that blocks an agent step re-runs the
+whole step, including anything it had done before the error.
 
 ## Operating
 
-State is in `<home>/events.db` (included in backups). There is no screen or API yet; failures are
-logged by the gateway (`workflow <id> of user <id> failed (delivery ..., <error code>)`) and the run
-itself is visible in the workflow's run list.
+**Workflows > Event queue**: the owner filters by state or block, reads the error, retries one, the
+selection or everything filtered, discards, or runs again from the first step (which repeats every
+step). Bulk retries run at most 20 per minute per workflow. **Admin > Event queue** (master) shows
+everyone's state, error code and block, never the content of the events.
 
-```
-sqlite3 <home>/events.db "select workflow_id, state, block_key, error_code from deliveries where state != 'ok'"
-```
+API: `GET /api/event-queue` (`state`, `workflow_id`, `block_key`, `since`, `until`, `limit`,
+`offset`), `POST /api/event-queue/retry` (`ids` or filters, `fresh`), `POST /api/event-queue/discard`,
+`GET /admin/event-queue`.
+
+A disabled account's deliveries are held; an offboarded or deleted account's are erased. Finished
+and discarded deliveries are kept 30 days, the rest 90. State is in `<home>/events.db` (in backups).
 
 ## Not in the queue yet
 
 Cron, webhooks, satellite hooks and vault/kanban/flow events still use the worker's own outbox
-(where a rate-limited event now waits instead of being dropped).
+(where a rate-limited event waits instead of being dropped).

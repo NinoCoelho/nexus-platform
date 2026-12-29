@@ -5,12 +5,14 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { Button } from "../components/Button";
+import EventQueue from "../components/events/EventQueue";
 import { FeatureDisabledError, workflows, type TriggerDef, type WorkflowSummary } from "../components/workflows/api";
 import type { WfDoc } from "../components/workflows/canvasModel";
 import { NewWorkflowDialog } from "../components/workflows/editor/NewWorkflowDialog";
 import { TRIGGER_DEFAULTS } from "../components/workflows/editor/editorModel";
 import WorkflowEditor from "../components/workflows/editor/WorkflowEditor";
 import { errorMessage, useT } from "../i18n";
+import "../styles/events.css";
 import "../styles/workflows.css";
 
 export default function Workflows() {
@@ -23,6 +25,7 @@ export default function Workflows() {
   const [error, setError] = useState("");
   const [creating, setCreating] = useState(false);
   const [trigCat, setTrigCat] = useState<Record<string, TriggerDef>>({});
+  const [view, setView] = useState<"list" | "queue">("list");
 
   const refresh = useCallback(async () => {
     try {
@@ -57,6 +60,17 @@ export default function Workflows() {
       </header>
       {denied && <p className="wf-note">{t("workflows.disabledGroup")}</p>}
       {!denied && (
+        <nav className="wf-tabs">
+          {(["list", "queue"] as const).map((v) => (
+            <Button key={v} size="compact" variant={view === v ? "primary" : "ghost"} aria-pressed={view === v}
+              onClick={() => setView(v)}>
+              {t(v === "list" ? "workflows.title" : "workflows.queue.title")}
+            </Button>
+          ))}
+        </nav>
+      )}
+      {!denied && view === "queue" && <EventQueue />}
+      {!denied && view === "list" && (
         <>
           {error && <p className="wf-banner err" role="alert">{error}</p>}
           {loaded && items.length === 0 && <p className="wf-note">{t("workflows.empty")}</p>}

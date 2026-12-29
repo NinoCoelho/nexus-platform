@@ -12,13 +12,14 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from collections import deque
 from collections.abc import Callable
 from typing import Any
 
 from ..backup.boot import schedulers_paused
 from ..capabilities import flag_allowed
 from ..supervisor import OffboardedUserError
-from .store import EventStore
+from .store import TIMED, EventStore
 
 log = logging.getLogger(__name__)
 
@@ -29,6 +30,8 @@ RUNNING_CHECK_S = 3.0
 WAITING_CHECK_S = 60.0  # a gate waits for a person
 POLICY_CHECK_S = 300.0
 RATE_WAIT_S = 10.0
+RETRIES_PER_MINUTE = 20  # resumed runs do not count in the worker's own limit
+PROBE_WAIT_S = 60.0
 
 
 def backoff(attempts: int, first: float = 5.0, cap: float = 300.0) -> float:
@@ -43,6 +46,7 @@ class Dispatcher:
         self._supervisor = supervisor
         self._paused = paused or (lambda: schedulers_paused(store.path.parent))
         self._wake = asyncio.Event()
+        self._retried: dict[tuple[str, str], deque[float]] = {}
         store.on_put = self._wake.set
 
     async def run_forever(self) -> None:
@@ -152,15 +156,22 @@ class Dispatcher:
 
     async def _send(self, handle: Any, deliveries: list[dict[str, Any]]) -> None:
         limited: set[str] = set()
+        probed: set[str] = set()
         for d in deliveries:
-            wid = d["workflow_id"]
+            wid, key = d["workflow_id"], str(d["block_key"] or "")
+            if key and not key.startswith(TIMED):
+                if key in probed:  # one probe per block and pass; the rest follow if it works
+                    self._store.update(d["id"], delay_s=PROBE_WAIT_S)
+                    continue
+                probed.add(key)
             if wid in limited:  # keep arrival order, and do not ask 100 times
                 self._store.update(d["id"], state="blocked", block_key=f"rate:{wid}",
                                    error_code="rate_limited", delay_s=RATE_WAIT_S)
                 continue
-            resp = await self._call(handle, "POST", "/internal/events/deliveries", json={
-                "delivery_id": d["id"], "workflow_id": wid, "source": d["source"], "event": d["event"],
-                "payload": d["payload"]})
+            if d["run_id"] and not d["fresh"] and not self._may_retry(d["user_id"], wid):
+                self._store.update(d["id"], delay_s=RATE_WAIT_S)
+                continue
+            resp = await self._deliver(handle, d)
             if resp.status_code >= 500:
                 self._store.update(d["id"], state="blocked", block_key=f"worker:{d['user_id']}",
                                    error_code=f"http_{resp.status_code}", attempts=d["attempts"] + 1,
@@ -170,7 +181,7 @@ class Dispatcher:
                 self._store.update(d["id"], state="failed", error_code=f"http_{resp.status_code}")
                 continue
             got = resp.json()
-            if got.get("state") == "blocked":
+            if got.get("state") == "blocked" and not got.get("run_id"):
                 key = str(got.get("block_key") or "")
                 if key.startswith("rate:"):
                     limited.add(wid)
@@ -181,6 +192,29 @@ class Dispatcher:
                                    attempts=d["attempts"] + 1, delay_s=delay)
             else:
                 self._record(handle, d, got)
+
+    async def _deliver(self, handle: Any, d: dict[str, Any]) -> Any:
+        """Resume the delivery's run when it has one, otherwise start it."""
+        base = f"/internal/events/deliveries/{d['id']}"
+        if d["fresh"]:
+            (await self._call(handle, "DELETE", base)).raise_for_status()
+            self._store.update(d["id"], fresh=0, run_id=None)
+        elif d["run_id"]:
+            resp = await self._call(handle, "POST", f"{base}/retry")
+            if resp.status_code != 404:
+                return resp
+        return await self._call(handle, "POST", "/internal/events/deliveries", json={
+            "delivery_id": d["id"], "workflow_id": d["workflow_id"], "source": d["source"],
+            "event": d["event"], "payload": d["payload"]})
+
+    def _may_retry(self, uid: str, wid: str) -> bool:
+        now, sent = self._store.clock(), self._retried.setdefault((uid, wid), deque())
+        while sent and now - sent[0] >= 60:
+            sent.popleft()
+        if len(sent) >= RETRIES_PER_MINUTE:
+            return False
+        sent.append(now)
+        return True
 
     async def _check(self, handle: Any, d: dict[str, Any]) -> None:
         resp = await self._call(handle, "GET", f"/internal/events/deliveries/{d['id']}")
@@ -199,5 +233,13 @@ class Dispatcher:
         if state == "failed":
             log.warning("workflow %s of user %s failed (delivery %s, %s)", d["workflow_id"], d["user_id"],
                         d["id"], got.get("error_code"))
-        self._store.update(d["id"], state=state, run_id=got.get("run_id"), block_key=None,
-                           error_code=got.get("error_code"), error=got.get("error"), delay_s=delay)
+        fields: dict[str, Any] = {"state": state, "run_id": got.get("run_id") or d["run_id"],
+                                  "error_code": got.get("error_code"), "error": got.get("error")}
+        if state == "blocked":  # the run itself hit a block
+            fields |= {"block_key": got.get("block_key"), "attempts": d["attempts"] + 1}
+            delay = backoff(d["attempts"], 60.0, 3600.0)
+        elif state != "running":  # while running the key stays: a success releases the group
+            fields["block_key"] = None
+        self._store.update(d["id"], delay_s=delay, **fields)
+        if state in ("ok", "waiting") and d["block_key"]:
+            self._store.release_group(d["user_id"], d["block_key"])

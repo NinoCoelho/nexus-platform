@@ -128,6 +128,10 @@ class WorkflowStore(SqliteStore):
         row = self._db.execute("SELECT id FROM workflow_runs WHERE delivery_id=?", (delivery_id,)).fetchone()
         return self.get_run(row["id"]) if row else None
 
+    def forget_delivery(self, delivery_id: str) -> None:
+        self._db.execute("UPDATE workflow_runs SET delivery_id=NULL WHERE delivery_id=?", (delivery_id,))
+        self._db.commit()
+
     def set_run_status(self, run_id: str, status: str) -> None:
         self._db.execute(
             "UPDATE workflow_runs SET status=?, updated_at=? WHERE id=?", (status, _now(), run_id)

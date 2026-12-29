@@ -172,3 +172,81 @@ def test_routes_validate_and_answer(env):
     assert sent.json()["state"] == "running"
     assert c.get("/internal/events/deliveries/d1").json()["run_id"] == sent.json()["run_id"]
     assert c.get("/internal/events/deliveries/zz").status_code == 404
+
+
+# -- blocks and retry ----------------------------------------------------------
+
+
+def gmail_wf(wid: str) -> str:
+    return (f"id: {wid}\ntriggers:\n  - {{type: google, event: mail.received}}\nstages:\n"
+            "  - {id: first, type: tool, tool: echo}\n"
+            "  - {id: send, type: tool, tool: gmail, run_after: [first]}\n")
+
+
+@pytest.fixture
+def conn(tmp_path, monkeypatch):
+    vault = tmp_path / "vault"
+    vault.mkdir()
+    monkeypatch.setenv("NEXUS_VAULT_DIR", str(vault))
+    calls: list[str] = []
+    answer = {"gmail": '{"ok": true}'}
+
+    async def tool_call(name, args):
+        calls.append(name)
+        return answer.get(name, "ok")
+
+    store = WorkflowStore(tmp_path / "wf.db")
+    svc = WorkflowService(store, lambda: vault, tool_call=tool_call)
+    svc.save("g", gmail_wf("g"))
+    svc.set_enabled("g", True)
+    yield svc, answer, calls
+    store.close()
+
+
+@pytest.mark.parametrize("code,state,key", [
+    ("not_connected", "blocked", "auth:google"),
+    ("scope_not_granted", "blocked", "auth:google"),
+    ("write_disabled", "blocked", "policy:google"),
+    ("account_required", "failed", None),
+])
+async def test_a_connector_failure_fails_the_stage_and_names_its_block(conn, code, state, key):
+    svc, answer, _ = conn
+    answer["gmail"] = f'{{"ok": false, "code": "{code}", "error": "no"}}'
+    await svc.deliver("d1", "g", "google.event", {"event": "mail.received"})
+    await settle(svc)
+    got = svc.delivery_status("d1")
+    assert (got["state"], got.get("block_key"), got["error_code"]) == (state, key, code)
+
+
+async def test_retry_continues_the_run_without_repeating_finished_stages(conn):
+    svc, answer, calls = conn
+    answer["gmail"] = '{"ok": false, "code": "not_connected", "error": "expired"}'
+    first = await svc.deliver("d1", "g", "google.event", {"event": "mail.received"})
+    await settle(svc)
+    answer["gmail"] = '{"ok": true}'
+    assert (await svc.retry_delivery("d1"))["run_id"] == first["run_id"]
+    await settle(svc)
+    assert svc.delivery_status("d1")["state"] == "ok" and calls == ["echo", "gmail", "gmail"]
+    assert (await svc.retry_delivery("d1"))["state"] == "ok" and len(calls) == 3  # nothing to do
+    assert await svc.retry_delivery("zz") is None
+    svc.forget_delivery("d1")  # run from scratch
+    assert svc.delivery_status("d1") is None
+    await svc.deliver("d1", "g", "google.event", {"event": "mail.received"})
+    await settle(svc)
+    assert calls[3:] == ["echo", "gmail"] and len(svc.store.list_runs("g")) == 2
+
+
+def test_only_recognised_llm_and_mcp_failures_are_blocks():
+    from platform_core.workflows.blocks import connector_failure, llm_block
+
+    class RateLimited(Exception):
+        status_code = 429
+
+    class BadRequest(Exception):
+        status_code = 400
+
+    assert llm_block(RateLimited("rate limit exceeded"))["block_key"] == "llm:provider"
+    assert llm_block(BadRequest("bad request")) is None
+    assert llm_block(ValueError("boom")) is None
+    assert connector_failure("vault_read", '{"ok": false}') is None  # only connector tools
+    assert connector_failure("gmail", "plain text") is None
