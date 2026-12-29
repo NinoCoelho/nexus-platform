@@ -18,6 +18,7 @@
     "test:edition": "node --test src/edition.test.mjs",
     "test:backup": "node --test src/components/backup/model.test.mjs",
     "test:branding": "node --test src/branding.test.mjs src/vaultLink.test.mjs src/chatLink.test.mjs",
+    "test:events": "node --test src/components/events/model.test.mjs",
     "test:canvas": "node --test src/components/workflows/canvasModel.test.mjs",
     "test:dashboards": "node --test src/components/dashboards/model.test.mjs src/components/dashboards/editorModel.test.mjs src/components/dashboards/vizAdapter.test.mjs src/components/dashboards/approval.test.mjs src/components/dashboards/directoryModel.test.mjs src/components/dashboards/publishModel.test.mjs src/components/dashboards/liveModel.test.mjs src/components/dashboards/refreshModel.test.mjs src/components/dashboards/slidesModel.test.mjs",
     "test:kanban": "node --test src/components/kanban/historyModel.test.mjs",

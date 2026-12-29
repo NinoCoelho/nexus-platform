@@ -61,6 +61,10 @@ CREATE TABLE IF NOT EXISTS workflow_outbox (
     created_at  TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_wfoutbox_status ON workflow_outbox(status, seq);
+CREATE TABLE IF NOT EXISTS workflow_meta (
+    key   TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS workflow_state (
     workflow_id  TEXT PRIMARY KEY,
     enabled      INTEGER NOT NULL DEFAULT 0,
@@ -89,17 +93,29 @@ class WorkflowStore(SqliteStore):
             "CREATE UNIQUE INDEX IF NOT EXISTS idx_wfoutbox_dedupe ON workflow_outbox(dedupe_key) "
             "WHERE dedupe_key IS NOT NULL"
         )
+        # A rate-limited event stays queued: ``fired_json`` lists the workflows it already started.
+        for col in ("not_before", "fired_json"):
+            if col not in cols:
+                self._db.execute(f"ALTER TABLE workflow_outbox ADD COLUMN {col} TEXT")
+        # Event-queue deliveries: one run per delivery, however often the gateway sends it.
+        if "delivery_id" not in {r[1] for r in self._db.execute("PRAGMA table_info(workflow_runs)").fetchall()}:
+            self._db.execute("ALTER TABLE workflow_runs ADD COLUMN delivery_id TEXT")
+        self._db.execute(
+            "CREATE UNIQUE INDEX IF NOT EXISTS idx_wfruns_delivery ON workflow_runs(delivery_id) "
+            "WHERE delivery_id IS NOT NULL"
+        )
         self._db.commit()
 
     def create_run(
-        self, workflow_id: str, def_hash: str, trigger: dict[str, Any], owner: str | None = None
+        self, workflow_id: str, def_hash: str, trigger: dict[str, Any], owner: str | None = None,
+        delivery_id: str | None = None,
     ) -> str:
         rid = uuid.uuid4().hex
         now = _now()
         self._db.execute(
-            "INSERT INTO workflow_runs (id, workflow_id, def_hash, status, trigger_json, owner, created_at, updated_at) "
-            "VALUES (?, ?, ?, 'PENDING', ?, ?, ?, ?)",
-            (rid, workflow_id, def_hash, json.dumps(trigger, ensure_ascii=False), owner, now, now),
+            "INSERT INTO workflow_runs (id, workflow_id, def_hash, status, trigger_json, owner, created_at, "
+            "updated_at, delivery_id) VALUES (?, ?, ?, 'PENDING', ?, ?, ?, ?, ?)",
+            (rid, workflow_id, def_hash, json.dumps(trigger, ensure_ascii=False), owner, now, now, delivery_id),
         )
         self._db.commit()
         return rid
@@ -111,6 +127,14 @@ class WorkflowStore(SqliteStore):
         d = dict(row)
         d["trigger"] = json.loads(d.pop("trigger_json"))
         return d
+
+    def run_by_delivery(self, delivery_id: str) -> dict[str, Any] | None:
+        row = self._db.execute("SELECT id FROM workflow_runs WHERE delivery_id=?", (delivery_id,)).fetchone()
+        return self.get_run(row["id"]) if row else None
+
+    def forget_delivery(self, delivery_id: str) -> None:
+        self._db.execute("UPDATE workflow_runs SET delivery_id=NULL WHERE delivery_id=?", (delivery_id,))
+        self._db.commit()
 
     def set_run_status(self, run_id: str, status: str) -> None:
         self._db.execute(
@@ -204,6 +228,17 @@ class WorkflowStore(SqliteStore):
     def set_webhook_token(self, workflow_id: str, token: str | None) -> None:
         self._upsert_state(workflow_id, webhook_token=token)
 
+    def get_meta(self, key: str) -> str | None:
+        with closing(self._conn()) as c:
+            row = c.execute("SELECT value FROM workflow_meta WHERE key=?", (key,)).fetchone()
+        return row[0] if row else None
+
+    def set_meta(self, key: str, value: str) -> None:
+        with closing(self._conn()) as c:
+            c.execute("INSERT INTO workflow_meta (key, value) VALUES (?, ?) "
+                      "ON CONFLICT(key) DO UPDATE SET value=excluded.value", (key, value))
+            c.commit()
+
     def set_last_cron(self, workflow_id: str, iso: str) -> None:
         self._upsert_state(workflow_id, last_cron_at=iso)
 
@@ -243,14 +278,22 @@ class WorkflowStore(SqliteStore):
     def pending_events(self, limit: int = 100) -> list[dict[str, Any]]:
         with closing(self._conn()) as c:
             rows = c.execute(
-                "SELECT seq, kind, payload_json, depth, origin_wf FROM workflow_outbox "
-                "WHERE status='NEW' ORDER BY seq LIMIT ?", (limit,),
+                "SELECT seq, kind, payload_json, depth, origin_wf, fired_json, created_at FROM workflow_outbox "
+                "WHERE status='NEW' AND (not_before IS NULL OR not_before <= ?) ORDER BY seq LIMIT ?",
+                (_now(), limit),
             ).fetchall()
         return [
             {"seq": r["seq"], "kind": r["kind"], "payload": json.loads(r["payload_json"]),
-             "depth": r["depth"], "origin_wf": r["origin_wf"]}
+             "depth": r["depth"], "origin_wf": r["origin_wf"], "fired": json.loads(r["fired_json"] or "[]"),
+             "created_at": r["created_at"]}
             for r in rows
         ]
+
+    def defer_event(self, seq: int, fired: list[str], not_before: str, note: str) -> None:
+        with closing(self._conn()) as c:
+            c.execute("UPDATE workflow_outbox SET fired_json=?, not_before=?, note=? WHERE seq=?",
+                      (json.dumps(fired), not_before, note, seq))
+            c.commit()
 
     def mark_event(self, seq: int, status: str, note: str | None = None) -> None:
         with closing(self._conn()) as c:

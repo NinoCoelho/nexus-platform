@@ -19,6 +19,7 @@ import httpx
 import pytest
 
 from enterprise_fakes import GRAPH, client, install_transport, make_user
+from nexus_platform_server import m365_poller
 from nexus_platform_server.m365_poller import M365Poller
 from test_m365 import _connect, _setup
 
@@ -39,6 +40,8 @@ class FakeGraph:
         self.delta: list[dict[str, Any]] = []  # pending drive changes, consumed by the next delta call
         self.delta_calls = 0
         self.fail_delta = False
+        self.pages: dict[str, tuple[int, dict[str, Any]]] = {}  # delta token -> (status, body), wins
+        self.fail_mail = False
         self.folders: dict[str, dict[str, Any]] = {}  # folder id -> driveItem
         self.fail_folders = False
         self.site_fail: dict[str, int] = {}  # path -> status
@@ -50,7 +53,12 @@ class FakeGraph:
             return None
         self.seen.append(unquote(url))
         path = urlparse(url).path
+        if path.endswith("/delta") and request.url.params.get("token") in self.pages:
+            status, body = self.pages[request.url.params["token"]]
+            return httpx.Response(status, json=body)
         if path.endswith("/me/mailFolders/inbox/messages"):
+            if self.fail_mail:
+                return httpx.Response(500, json={})
             return httpx.Response(200, json={"value": sorted(self.mail, key=lambda m: m["receivedDateTime"])})
         if path.endswith("/me/mailFolders/sentitems/messages"):
             return httpx.Response(200, json={"value": sorted(self.sent, key=lambda m: m["sentDateTime"])})
@@ -648,3 +656,87 @@ async def test_every_resource_still_wanted_keeps_its_cursor(tmp_path: Path) -> N
     estore.m365_put_cursor(uid, "files:OTHER", {"t": "x"})
     estore.m365_set_wants(uid, list(wants.values()))
     assert all(estore.m365_get_cursor(uid, r) for r in wants) and estore.m365_get_cursor(uid, "files:OTHER") is None
+
+
+def _page(*files: str, next_token: str = "", delta_token: str = "") -> tuple[int, dict[str, Any]]:
+    link = f"{GRAPH}/drives/D1/root/delta?token={next_token or delta_token}"
+    return 200, {"value": [_file(f, f"{f}.txt") for f in files],
+                 "@odata.nextLink" if next_token else "@odata.deltaLink": link}
+
+
+def _ids(delivered: list[tuple[str, dict[str, Any]]]) -> list[str]:
+    return [d[1]["payload"]["id"] for d in delivered]
+
+
+async def test_file_backlog_is_spread_over_passes_without_dropping(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.setattr(m365_poller, "MAX_FILE_EVENTS_PER_PASS", 2)
+    app, graph, uid, poller, delivered, clock, _ = await _env(tmp_path)
+    estore = app.state.platform.enterprise.estore
+    estore.m365_set_wants(uid, [{"event": "file.changed", "drive_id": "D1"}])
+    await poller.poll_all()
+    graph.pages = {"T0": _page("a", "b", next_token="P1"), "P1": _page("c", "d", next_token="P2"),
+                   "P2": _page("e", delta_token="T1")}
+    started = estore.m365_get_cursor(uid, "files:D1")["at"]
+    clock.now = T0 + dt.timedelta(minutes=5)
+    await poller.poll_all()
+    cur = estore.m365_get_cursor(uid, "files:D1")
+    assert _ids(delivered) == ["a", "b"] and cur["link"].endswith("token=P1")
+    assert cur["at"] == started  # still catching up: the window of "created" does not move
+    for _ in range(2):
+        clock.now += dt.timedelta(minutes=5)
+        await poller.poll_all()
+    assert _ids(delivered) == ["a", "b", "c", "d", "e"]
+    cur = estore.m365_get_cursor(uid, "files:D1")
+    assert cur["link"].endswith("token=T1") and cur["at"] == _z(clock.now)
+
+
+async def test_file_feed_longer_than_ten_pages_advances(tmp_path: Path) -> None:
+    app, graph, uid, poller, delivered, clock, _ = await _env(tmp_path)
+    estore = app.state.platform.enterprise.estore
+    estore.m365_set_wants(uid, [{"event": "file.changed", "drive_id": "D1"}])
+    await poller.poll_all()
+    graph.pages = {f"P{n}" if n else "T0": _page(f"f{n}", next_token=f"P{n + 1}") for n in range(12)}
+    graph.pages["P12"] = _page("last", delta_token="T1")
+    clock.now = T0 + dt.timedelta(minutes=5)
+    await poller.poll_all()
+    assert len(delivered) == 13 and estore.m365_get_cursor(uid, "files:D1")["link"].endswith("token=T1")
+
+
+@pytest.mark.parametrize("gone", [(410, {}), (404, {"error": {"code": "syncStateNotFound"}})])
+async def test_expired_delta_link_recovers_from_the_last_pass(tmp_path: Path, gone) -> None:
+    app, graph, uid, poller, delivered, clock, _ = await _env(tmp_path)
+    estore = app.state.platform.enterprise.estore
+    estore.m365_set_wants(uid, [{"event": "file.changed", "drive_id": "D1"}])
+    await poller.poll_all()
+    last = estore.m365_get_cursor(uid, "files:D1")["at"]
+    graph.pages = {"T0": gone, last: _page("missed", delta_token="T5")}
+    clock.now = T0 + dt.timedelta(days=30)
+    await poller.poll_all()
+    assert _ids(delivered) == ["missed"]
+    assert estore.m365_get_cursor(uid, "files:D1")["link"].endswith("token=T5")
+
+
+async def test_expired_delta_link_without_timestamp_support_restarts_from_now(tmp_path: Path, caplog) -> None:
+    app, graph, uid, poller, delivered, clock, _ = await _env(tmp_path)
+    estore = app.state.platform.enterprise.estore
+    estore.m365_set_wants(uid, [{"event": "file.changed", "drive_id": "D1"}])
+    await poller.poll_all()
+    last = estore.m365_get_cursor(uid, "files:D1")["at"]
+    graph.pages = {"T0": (410, {}), last: (400, {})}
+    clock.now = T0 + dt.timedelta(days=30)
+    await poller.poll_all()
+    cur = estore.m365_get_cursor(uid, "files:D1")
+    assert delivered == [] and graph.delta_calls == 2 and cur["at"] == _z(clock.now)
+    assert "may have been missed" in caplog.text
+
+
+async def test_one_failing_feed_does_not_stop_the_others(tmp_path: Path) -> None:
+    app, graph, uid, poller, delivered, clock, _ = await _env(tmp_path)
+    estore = app.state.platform.enterprise.estore
+    estore.m365_set_wants(uid, [{"event": "mail.received"},
+                                {"event": "calendar.upcoming", "minutes_before": 10}])
+    await poller.poll_all()
+    graph.fail_mail = True
+    graph.events = [_event("SOON", T0 + dt.timedelta(minutes=8))]
+    await poller.poll_all()
+    assert _ids(delivered) == ["SOON"]

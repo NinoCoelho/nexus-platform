@@ -198,28 +198,13 @@ async def test_supervisor_keepalive_ignores_offboarded_owner_and_idle_is_short(t
     assert sup._is_offboarded("off") and not sup._is_offboarded("act")
 
 
-async def test_forward_hook_never_wakes_offboarded_worker(tmp_path: Path) -> None:
+async def test_a_hook_of_an_offboarded_account_is_refused(tmp_path: Path) -> None:
     w = await build_world(tmp_path)
-    real = w.platform.supervisor  # replaced below; the hook closure keeps the REAL one
-    del real
-    app_sup = None
-    # the closure inside create_app captured the real supervisor: grab it via the hub's forwarder
     hook = w.platform.relay_hub._hook_forwarder
-    spawned: list[str] = []
-    for cell in hook.__closure__ or ():
-        obj = cell.cell_contents
-        if isinstance(obj, WorkerSupervisor):
-            app_sup = obj
-    assert app_sup is not None
-
-    async def fake_spawn(user_id: str):
-        spawned.append(user_id)
-        raise RuntimeError("must not spawn")
-
-    app_sup._spawn = fake_spawn  # type: ignore[method-assign]
     await w.offboard("dana")
-    assert await hook(w.ids["dana"], {"event": "x"}) == 403
-    assert spawned == []
+    body = {"hook": "x", "source": "satellite:d1", "idempotency_key": "a" * 32, "payload_b64": ""}
+    assert await hook(w.ids["dana"], body) == 403
+    assert w.platform.events.due_events() == []
 
 
 # --- audit --------------------------------------------------------------------------------

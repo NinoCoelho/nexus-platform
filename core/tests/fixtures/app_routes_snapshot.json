@@ -1441,21 +1441,6 @@
    "APIRoute"
   ],
   [
-   "POST",
-   "/workflows/events/hook",
-   "APIRoute"
-  ],
-  [
-   "POST",
-   "/workflows/events/m365",
-   "APIRoute"
-  ],
-  [
-   "POST",
-   "/workflows/events/google",
-   "APIRoute"
-  ],
-  [
    "GET",
    "/workflows",
    "APIRoute"
@@ -1543,6 +1528,41 @@
   [
    "GET",
    "/workflows/{wid}/runs",
+   "APIRoute"
+  ],
+  [
+   "GET",
+   "/internal/events/outbox",
+   "APIRoute"
+  ],
+  [
+   "POST",
+   "/internal/events/outbox/ack",
+   "APIRoute"
+  ],
+  [
+   "POST",
+   "/internal/events/match",
+   "APIRoute"
+  ],
+  [
+   "POST",
+   "/internal/events/deliveries",
+   "APIRoute"
+  ],
+  [
+   "POST",
+   "/internal/events/deliveries/{delivery_id}/retry",
+   "APIRoute"
+  ],
+  [
+   "DELETE",
+   "/internal/events/deliveries/{delivery_id}",
+   "APIRoute"
+  ],
+  [
+   "GET",
+   "/internal/events/deliveries/{delivery_id}",
    "APIRoute"
   ],
   [

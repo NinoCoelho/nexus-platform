@@ -33,6 +33,7 @@ from typing import Any
 import httpx
 
 from .backup.boot import schedulers_paused
+from .events.turns import Turn, always
 from .capabilities import flag_allowed
 from .google import GoogleError
 from .google_client import GoogleClient, GoogleOpError
@@ -68,11 +69,13 @@ class GooglePoller:
         self._deliver = deliver
         self._clock = clock
 
-    async def run_forever(self) -> None:
+    async def run_forever(self, turn: Turn = always) -> None:
         while True:
             await asyncio.sleep(self._ent.google_config().poll_interval_s)
             try:
-                await self.poll_all()
+                with turn() as mine:  # one poller per home: see events/turns.py
+                    if mine:
+                        await self.poll_all()
             except Exception:  # noqa: BLE001 — the loop must outlive any one bad pass
                 log.exception("google poll pass failed")
 
@@ -305,12 +308,13 @@ class _Account:
             self._save(resource, {"token": str(start["startPageToken"]), "at": _iso(now), "since": _iso(now)})
             return
         changes: list[dict[str, Any]] = []
-        token = str(cur["token"])
+        token, backlog = str(cur["token"]), False
         while len(changes) < MAX_FILES_PER_PASS:
             data = await self._g.get("drive", "/changes", pageToken=token, pageSize=100, fields=_CHANGE_FIELDS, **scope)
             changes += data.get("changes") or []
             token = str(data.get("nextPageToken") or data.get("newStartPageToken") or token)
-            if not data.get("nextPageToken"):
+            backlog = bool(data.get("nextPageToken"))
+            if not backlog:
                 break
         since, prev = (_utc(str(cur.get(k) or "")) or now for k in ("since", "at"))
         new_from = max(since, prev - FILE_CREATED_LOOKBACK)
@@ -343,8 +347,12 @@ class _Account:
             if folder is not None:  # "" = the root; absent = unknown
                 payload["folder"] = folder
             await self._send("file.changed", payload, drive, fid, modified, payload["change"])
-        keep = {k: v for k, v in created.items() if (_utc(v) or now) >= now - FILE_CREATED_LOOKBACK}
-        self._save(resource, {"token": token, "at": _iso(now), "since": _iso(since), "created": keep})
+        # While catching up, "at" stays at the last complete pass: the "did the file really
+        # change" test below compares with it.
+        if not backlog:
+            created = {k: v for k, v in created.items() if (_utc(v) or now) >= now - FILE_CREATED_LOOKBACK}
+        self._save(resource, {"token": token, "at": _iso(prev if backlog else now), "since": _iso(since),
+                              "created": created})
 
     async def _folder(self, fid: str, drive: str, cache: dict[str, str | None], depth: int = 0) -> str | None:
         if fid == drive:

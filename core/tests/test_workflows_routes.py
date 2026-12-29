@@ -103,33 +103,6 @@ def test_gateway_flag_is_opt_in():
     assert flag_allowed({"flags_json": '{"can_workflows": true}'}, "can_workflows") is True
 
 
-def _hook_body(**kw):
-    import base64
-    body = {"hook": "deploy", "source": "satellite:dev1", "idempotency_key": "c" * 32,
-            "payload_b64": base64.b64encode(b'{"v": 1}').decode()}
-    return {**body, **kw}
-
-
-def test_hook_route_accepts_dedupes_and_validates(ctx):
-    c, allowed, svc = ctx
-    r = c.post("/workflows/events/hook", json=_hook_body())
-    assert r.status_code == 202 and r.json()["duplicate"] is False
-    assert c.post("/workflows/events/hook", json=_hook_body()).json()["duplicate"] is True
-    ev = svc.store.pending_events()
-    assert len(ev) == 1 and ev[0]["payload"]["body"] == {"v": 1}
-    # non-JSON payloads are wrapped, never rejected
-    import base64
-    raw = base64.b64encode(b"plain text").decode()
-    assert c.post("/workflows/events/hook", json=_hook_body(idempotency_key="d" * 32, payload_b64=raw)).status_code == 202
-    for bad in (_hook_body(hook="Bad Name"), _hook_body(source="user:x"), _hook_body(idempotency_key="zz"),
-                _hook_body(payload_b64="!!!")):
-        assert c.post("/workflows/events/hook", json=bad).status_code == 422
-    big = base64.b64encode(b"x" * (256 * 1024 + 1)).decode()
-    assert c.post("/workflows/events/hook", json=_hook_body(idempotency_key="e" * 32, payload_b64=big)).status_code == 413
-    allowed["on"] = False
-    assert c.post("/workflows/events/hook", json=_hook_body(idempotency_key="f" * 32)).status_code == 403
-
-
 def test_parse_and_render_roundtrip_for_the_visual_editor(ctx):
     c, allowed, _ = ctx
     r = c.post("/workflows/parse", json={"yaml": "# note\n" + WF}).json()
@@ -243,28 +216,3 @@ async def test_run_status_exposes_the_trigger_data(ctx):
     trig = c.get(f"/workflows/runs/{rid}").json()["trigger"]
     assert trig["event"] == {"title": "Hi"} and trig["input"] == {"q": 1}
     assert "depth" not in trig and "test" not in trig
-
-
-def test_m365_event_route_accepts_dedupes_and_validates(ctx):
-    c, allowed, svc = ctx
-    body = {"event": "mail.received", "idempotency_key": "mail:" + "a" * 40, "payload": {"subject": "Hi"}}
-    r = c.post("/workflows/events/m365", json=body)
-    assert r.status_code == 202 and r.json()["duplicate"] is False
-    assert c.post("/workflows/events/m365", json=body).json()["duplicate"] is True
-    ev = svc.store.pending_events()
-    assert len(ev) == 1 and ev[0]["kind"] == "m365.event" and ev[0]["payload"]["event"] == "mail.received"
-    for bad in ({**body, "event": "drive.changed"}, {**body, "idempotency_key": "no spaces allowed"},
-                {**body, "idempotency_key": "x" * 300}):
-        assert c.post("/workflows/events/m365", json=bad).status_code == 422
-    big = {**body, "idempotency_key": "mail:big", "payload": {"subject": "x" * 20000}}
-    assert c.post("/workflows/events/m365", json=big).status_code == 413
-
-
-def test_google_event_route_has_its_own_events_and_kind(ctx):
-    c, _allowed, svc = ctx
-    body = {"event": "mail.received", "idempotency_key": "mail:" + "b" * 40, "payload": {"subject": "Hi"}}
-    assert c.post("/workflows/events/google", json=body).json() == {"ok": True, "duplicate": False}
-    assert c.post("/workflows/events/google", json=body).json()["duplicate"] is True
-    assert c.post("/workflows/events/m365", json=body).json()["duplicate"] is False  # separate key spaces
-    assert [e["kind"] for e in svc.store.pending_events()] == ["google.event", "m365.event"]
-    assert c.post("/workflows/events/google", json={**body, "event": "teams.message"}).status_code == 422

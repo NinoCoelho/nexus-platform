@@ -8,7 +8,7 @@
 
 The gateway is the only place that holds Graph tokens, so it polls on behalf of each
 user whose workflows declared a need (``PUT /internal/m365/triggers``, table
-``m365_wants``) and pushes plain events to that user's worker (``/workflows/events/m365``).
+``m365_wants``) and queues plain events for them (``events/``).
 
 Rules:
 * Outbound calls only (no public endpoint, nothing to renew). One pass every
@@ -45,6 +45,7 @@ from urllib.parse import quote, unquote
 import httpx
 
 from .backup.boot import schedulers_paused
+from .events.turns import Turn, always
 from .capabilities import flag_allowed
 from .m365 import M365Error
 from .m365_ops import OpError, _addr, _drive_path, _get, _id, _odata_str
@@ -56,7 +57,8 @@ Deliver = Callable[[str, dict[str, Any]], Awaitable[int]]
 MAIL_SELECT = "id,subject,from,receivedDateTime,isRead,hasAttachments,importance,conversationId"
 SENT_SELECT = "id,subject,toRecipients,sentDateTime,hasAttachments,conversationId"
 TEAMS_LOOKBACK = dt.timedelta(minutes=10)
-MAX_FILE_EVENTS_PER_PASS = 200
+MAX_FILE_EVENTS_PER_PASS = 200  # soft: the pass ends at the page that reaches it
+MAX_DELTA_PAGES = 50  # pages can come back empty
 # The delta feed can show a new file a little late: one created up to this long before the
 # previous pass, and not reported yet, still counts as "created".
 FILE_CREATED_LOOKBACK = dt.timedelta(minutes=10)
@@ -101,6 +103,21 @@ async def _folder_path(graph: Any, base: str, folder_id: str) -> str | None:
     return "/".join(p for p in (unquote(above).strip("/"), str(f.get("name") or "")) if p)
 
 
+async def _read_delta(graph: Any, url: str) -> tuple[list[dict[str, Any]], str, bool]:
+    """Whole pages of a delta feed until there are enough items for one pass. Returns
+    ``(items, link to continue from, more is waiting)``; nothing read is ever dropped."""
+    items: list[dict[str, Any]] = []
+    for _ in range(MAX_DELTA_PAGES):
+        data = await _get(graph, url)
+        items += data.get("value", [])
+        url = str(data.get("@odata.nextLink") or "")
+        if not url:
+            return items, str(data.get("@odata.deltaLink") or ""), False
+        if len(items) >= MAX_FILE_EVENTS_PER_PASS:
+            break
+    return items, url, True
+
+
 class M365Poller:
     def __init__(
         self,
@@ -114,11 +131,13 @@ class M365Poller:
         self._clock = clock
 
     # lifecycle -------------------------------------------------------------------
-    async def run_forever(self) -> None:
+    async def run_forever(self, turn: Turn = always) -> None:
         while True:
             await asyncio.sleep(self._ent.m365_config().poll_interval_s)
             try:
-                await self.poll_all()
+                with turn() as mine:  # one poller per home: see events/turns.py
+                    if mine:
+                        await self.poll_all()
             except Exception:  # noqa: BLE001 — the loop must outlive any one bad pass
                 log.exception("m365 poll pass failed")
 
@@ -156,24 +175,36 @@ class M365Poller:
             return
         graph = self._ent.m365.graph_for(http, user_id)
         events = {str(w.get("event")) for w in wants}
+        jobs: list[Callable[[], Awaitable[None]]] = []
+        me = ""
+
+        async def with_me(want: dict[str, Any], poll: Callable[..., Awaitable[None]]) -> None:
+            nonlocal me
+            me = me or await self._me(graph)  # asked once per pass, inside the job that needs it
+            await poll(graph, user_id, want, me)
+
         if "mail.received" in events:
-            await self._poll_mail(graph, user_id)
+            jobs.append(lambda: self._poll_mail(graph, user_id))
         if "mail.sent" in events:
-            await self._poll_sent(graph, user_id)
+            jobs.append(lambda: self._poll_sent(graph, user_id))
         teams = [w for w in wants if w.get("event") == "teams.message"]
         if teams and "teams" in self._ent.m365_config().active_packs:
-            me = await self._me(graph)
             for w in teams:
-                await self._poll_teams(graph, user_id, w, me)
-        files = [w for w in wants if w.get("event") == "file.changed"]
-        if files:
-            me = await self._me(graph)
-            for w in files:
-                await self._poll_files(graph, user_id, w, me)
+                jobs.append(lambda w=w: with_me(w, self._poll_teams))
+        for w in wants:
+            if w.get("event") == "file.changed":
+                jobs.append(lambda w=w: with_me(w, self._poll_files))
         mbs = sorted({int(w["minutes_before"]) for w in wants
                       if w.get("event") == "calendar.upcoming" and isinstance(w.get("minutes_before"), int)})
         if mbs:
-            await self._poll_calendar(graph, user_id, mbs)
+            jobs.append(lambda: self._poll_calendar(graph, user_id, mbs))
+        for job in jobs:  # one resource failing (403, throttled) never stops the others
+            try:
+                await job()
+            except (M365Error, OpError) as exc:
+                log.info("m365 poll skipped for user %s: %s", user_id, getattr(exc, "code", exc))
+            except Exception:  # noqa: BLE001
+                log.warning("m365 poll failed for user %s", user_id, exc_info=True)
 
     async def _me(self, graph: Any) -> str:
         return str((await _get(graph, "/me?$select=id")).get("id") or "")
@@ -315,22 +346,17 @@ class M365Poller:
             if link:
                 store.m365_put_cursor(user_id, resource, {"link": link, "at": _iso(now), "since": _iso(now)})
             return
-        url, items = str(cur["link"]), []
-        for _ in range(10):  # pages
-            data = await _get(graph, url)
-            items += data.get("value", [])
-            if data.get("@odata.nextLink"):
-                url = str(data["@odata.nextLink"])
-                continue
-            link = str(data.get("@odata.deltaLink") or "")
-            break
-        else:
-            link = ""  # too many pages: try again from the same link next pass
+        try:
+            items, link, backlog = await _read_delta(graph, str(cur["link"]))
+        except OpError as exc:
+            if exc.status != 410 and exc.graph_code != "syncStateNotFound":
+                raise
+            recovered = await self._recover_delta(graph, user_id, resource, base, str(cur.get("at") or ""))
+            if recovered is None:
+                return
+            items, link, backlog = recovered
         if not link:
             return
-        if len(items) > MAX_FILE_EVENTS_PER_PASS:
-            log.warning("m365 file.changed: %d changes in one pass, delivering the first %d",
-                        len(items), MAX_FILE_EVENTS_PER_PASS)
         # A cursor written before `kind` existed has no times: files up to now count as modified.
         since = _utc(str(cur.get("since") or "")) or now
         prev = _utc(str(cur.get("at") or "")) or now
@@ -338,7 +364,7 @@ class M365Poller:
         reported: dict[str, str] = dict(cur.get("created") or {})  # ids already sent as created
         created_now: dict[str, str] = {}
         folders: dict[str, str | None] = {}
-        for it in items[:MAX_FILE_EVENTS_PER_PASS]:
+        for it in items:
             if "folder" in it or "root" in it or not it.get("id"):
                 continue  # only files are events
             deleted = "deleted" in it
@@ -366,10 +392,33 @@ class M365Poller:
             key = _key("file", drive, it["id"], when, payload["change"], it.get("cTag") or "")
             if not await self._send(user_id, "file.changed", key, payload):
                 return  # keep the old delta link: the whole batch is retried (the key dedupes)
-        keep_from = now - FILE_CREATED_LOOKBACK
-        recent = {k: v for k, v in {**reported, **created_now}.items() if (_utc(v) or now) >= keep_from}
+        # While catching up, "at" stays at the last complete pass: it decides what counts as
+        # created, and is where an expired link recovers from.
+        recent = {**reported, **created_now}
+        if not backlog:
+            recent = {k: v for k, v in recent.items() if (_utc(v) or now) >= now - FILE_CREATED_LOOKBACK}
         store.m365_put_cursor(user_id, resource, {
-            "link": link, "at": _iso(now), "since": _iso(since), "created": recent})
+            "link": link, "at": _iso(prev if backlog else now), "since": _iso(since), "created": recent})
+
+    async def _recover_delta(
+        self, graph: Any, user_id: str, resource: str, base: str, at: str,
+    ) -> tuple[list[dict[str, Any]], str, bool] | None:
+        """The delta link expired: ask for the changes since the last complete pass (SharePoint
+        and OneDrive for Business accept a timestamp as the token); failing that, start again
+        from now (None) and say so."""
+        if at:
+            try:
+                return await _read_delta(graph, f"{base}/root/delta?token={quote(at, safe='')}")
+            except OpError as exc:
+                if exc.status not in (400, 404, 410):
+                    raise  # transient: keep the cursor and try again
+        log.warning("m365 file.changed: the delta link of %s (user %s) expired; changes since %s may "
+                    "have been missed", resource, user_id, at or "the last pass")
+        data = await _get(graph, f"{base}/root/delta?token=latest")
+        link, now = str(data.get("@odata.deltaLink") or ""), _iso(self._clock())
+        if link:
+            self._ent.estore.m365_put_cursor(user_id, resource, {"link": link, "at": now, "since": now})
+        return None
 
     # calendar --------------------------------------------------------------------
     async def _poll_calendar(self, graph: Any, user_id: str, mbs: list[int]) -> None:

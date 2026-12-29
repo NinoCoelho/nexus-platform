@@ -392,6 +392,15 @@ class WorkerSupervisor:
         return None
 
     # --- uso -----------------------------------------------------------------
+    def running(self, user_id: str) -> bool:
+        """A live worker exists (asking never starts one)."""
+        handle = self._workers.get(user_id)
+        return handle is not None and handle.proc.poll() is None
+
+    def live(self) -> list[tuple[str, WorkerHandle]]:
+        """Workers ready right now. Using one of these handles does not count as activity."""
+        return [(uid, h) for uid, h in list(self._workers.items()) if h.ready and h.proc.poll() is None]
+
     def touch(self, handle: WorkerHandle) -> None:
         handle.last_active = time.monotonic()
 

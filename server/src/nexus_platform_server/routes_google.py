@@ -129,6 +129,8 @@ async def google_callback(
     except GoogleError as exc:
         log.info("google: connect refused (%s)", exc.code)  # never the code/token/Google body
         return _back(exc.code)
+    # the callback names no user: everyone blocked on a Google sign-in gets one probe
+    request.app.state.platform.events.release("auth:google")
     return _back()
 
 
@@ -342,6 +344,7 @@ async def internal_google_triggers(request: Request) -> JSONResponse:
     except ValueError as exc:
         return JSONResponse({"ok": False, "error": str(exc)}, status_code=422)
     _ent(request).estore.google_set_wants(handle.user_id, wants)
+    request.app.state.platform.events.release("workflow:", handle.user_id)  # sent on every workflow change
     return JSONResponse({"ok": True, "wants": len(wants)})
 
 

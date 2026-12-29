@@ -17,6 +17,7 @@ import pytest
 
 from enterprise_fakes import client, install_transport, make_user
 from google_fakes import ANA, WORK, connect, mail, setup_google, uid_of
+from nexus_platform_server import google_poller
 from nexus_platform_server.google_poller import GooglePoller
 
 T0 = dt.datetime(2026, 1, 1, 12, 0, tzinfo=dt.UTC)
@@ -358,3 +359,16 @@ async def test_turning_one_workflow_off_and_on_does_not_replay(tmp_path: Path) -
     assert await x.step() == []
     x.feed.add_mail("after", x.now)
     assert ids(await x.step()) == [("mail.received", "after")]
+
+
+async def test_a_long_file_backlog_keeps_old_modifications(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.setattr(google_poller, "MAX_FILES_PER_PASS", 2)
+    x = await env(tmp_path, wants=[FILES])
+    assert await x.step() == []
+    born = T0 - dt.timedelta(days=90)
+    for n in range(5):  # changed while the server was down
+        x.feed.add_file(f"f{n}", T0 + dt.timedelta(hours=1), born=born)
+    got = []
+    for minutes in (3 * 24 * 60, 5, 5):
+        got += [e["payload"]["id"] for e in await x.step(minutes)]
+    assert got == ["f0", "f1", "f2", "f3", "f4"]

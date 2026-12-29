@@ -18,12 +18,12 @@ Exit codes: `0` delivered, `2` usage/validation, `3` queued but not confirmed
 2. The running app/daemon pumps the spool on its 1 s tick (max 20/tick, resend
    after 20 s) as `hook_event {hook, hook_id, payload_b64, created_at}`.
 3. The gateway validates, checks the group's `can_workflows`, rate-limits per
-   device (120/min) and forwards to the owner's worker
-   (`POST /workflows/events/hook`). It answers `hook_ack {hook_id, status, code?}`:
+   device (120/min) and stores the hook in the event
+   queue (`docs/event-queue.md`), whether or not the owner's worker is running. It answers `hook_ack {hook_id, status, code?}`:
    `accepted` (deleted from spool), `rejected` (moved to `hooks/rejected/` with
    a `.reason`, pruned after 7 days) or `retry` (kept; resent later).
-4. The worker queues `hook.received` in the durable outbox, deduplicated by
-   `satellite:<device_id>:<hook_id>`, so at-least-once resend never double-runs.
+4. The queue deduplicates by `satellite:<device_id>:<hook_id>`, so at-least-once
+   resend never double-runs; the dispatcher then hands it to the worker.
 
 ## Trust
 

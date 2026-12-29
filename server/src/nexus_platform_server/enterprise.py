@@ -43,12 +43,16 @@ SP_BOOT_DELAY_SECS = 300
 
 
 class Enterprise:
-    def __init__(self, config: PlatformConfig, store: PlatformStore, auth: AuthService) -> None:
+    def __init__(self, config: PlatformConfig, store: PlatformStore, auth: AuthService,
+                 *, serve: bool = True) -> None:
+        """``serve=False`` (the event producer, beside a running gateway): no start-up upkeep,
+        only the connector services."""
         self.config = config
         self.store = store
         self.auth = auth
         self.estore = EnterpriseStore(store)
-        self.estore.sync_reset_running()
+        if serve:
+            self.estore.sync_reset_running()  # never from a second process: it would reset a live sync
         self.index = KnowledgeIndex(config.data_dir / "knowledge.db")
         self.kb = KnowledgeBase(
             config.data_dir / "kb", self.index, self.estore, config.enterprise.kb.max_doc_kb
@@ -56,12 +60,14 @@ class Enterprise:
         self.http_factory = lambda: httpx.AsyncClient(timeout=httpx.Timeout(30.0))
         self.oidc = OidcService(self)
         self.sharepoint = SharepointSync(self)
-        setup_sync_log(config.data_dir / "logs")
+        if serve:
+            setup_sync_log(config.data_dir / "logs")
         self.m365 = M365Service(self)
         self.google = GoogleService(self)
         self._task: asyncio.Task | None = None
         self._started = time.monotonic()
-        self.kb.reindex_all()
+        if serve:
+            self.kb.reindex_all()
 
     # config efetiva ----------------------------------------------------------
     def oidc_config(self) -> OidcConfig:

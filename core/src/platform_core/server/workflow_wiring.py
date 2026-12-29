@@ -15,7 +15,10 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import os
 import time
+from collections.abc import Callable
+from pathlib import Path
 from typing import Any
 
 from ..home import root as home_root
@@ -130,6 +133,7 @@ def start_workflows(app: Any, agent: Any, sessions: Any) -> WorkflowService | No
             store, vault_root, tool_call=tool_call, agent_turn=agent_turn, mcp_call=mcp_call,
             allowed=lambda: host_policy.feature_allowed("can_workflows"),
             on_gate=on_gate, on_gate_closed=_notice_gate_closed, on_failed=_notice_failed,
+            queued=os.environ.get("NEXUS_PLATFORM_EVENT_QUEUE") == "1",
         )
         set_service(svc)
         app.state.workflow_service = svc
@@ -138,6 +142,7 @@ def start_workflows(app: Any, agent: Any, sessions: Any) -> WorkflowService | No
         _connect_trigger_declarations(svc)
         _connect_kanban(svc)
         app.state.workflow_vault_task = _connect_vault(svc)
+        app.state.workflow_vault_scan = _watch_offline_changes(svc, vault_root)
         try:
             svc.start_dispatcher()
         except RuntimeError:  # no running loop (sync/test context): events wait in the outbox
@@ -302,13 +307,74 @@ def _connect_vault(svc: WorkflowService) -> asyncio.Task[None] | None:
     return loop.create_task(pump())
 
 
+_ALIVE_KEY = "vault_alive"
+_ALIVE_EVERY_S = 5.0
+_MAX_CATCH_UP = 1000
+
+
+def changed_since(root: Path, since: float) -> list[str]:
+    """Vault paths modified after ``since`` (deletions cannot be seen this way)."""
+    from ..workflows.triggers import ignored_vault_path
+
+    found: list[str] = []
+    for folder, dirs, files in os.walk(root):
+        dirs[:] = [d for d in dirs if not d.startswith(".") and d != "_system"]
+        for name in files:
+            full = Path(folder, name)
+            rel = full.relative_to(root).as_posix()
+            try:
+                if not ignored_vault_path(rel) and not full.is_symlink() and full.stat().st_mtime > since:
+                    found.append(rel)
+            except OSError:
+                continue
+    return sorted(found)
+
+
+def catch_up_vault(svc: WorkflowService, root: Path) -> int:
+    """Files changed while this worker was stopped: nobody was watching them."""
+    from ..workflows.triggers import VAULT_EVENT
+
+    last = svc.store.get_meta(_ALIVE_KEY)
+    started = time.time()
+    paths: list[str] = []
+    if last and any(t.type == "vault" for _, wf in svc._enabled_workflows() for t in wf.triggers):
+        paths = changed_since(root, float(last))
+        if len(paths) > _MAX_CATCH_UP:
+            log.warning("vault: %d files changed while stopped, only %d raise events", len(paths), _MAX_CATCH_UP)
+        for path in paths[:_MAX_CATCH_UP]:
+            svc.emit(VAULT_EVENT, {"path": path})
+    svc.store.set_meta(_ALIVE_KEY, str(started))
+    return min(len(paths), _MAX_CATCH_UP)
+
+
+def _watch_offline_changes(svc: WorkflowService, vault_root: Callable[[], Path]) -> asyncio.Task[None] | None:
+    try:
+        loop = asyncio.get_running_loop()
+    except RuntimeError:
+        return None
+
+    async def watch() -> None:
+        try:
+            await asyncio.to_thread(catch_up_vault, svc, vault_root())
+        except Exception:  # noqa: BLE001 — catching up is best-effort
+            log.warning("vault catch-up failed", exc_info=True)
+        while True:
+            await asyncio.sleep(_ALIVE_EVERY_S)
+            svc.store.set_meta(_ALIVE_KEY, str(time.time()))
+
+    return loop.create_task(watch())
+
+
 async def stop_workflows(app: Any) -> None:
     svc = getattr(app.state, "workflow_service", None)
     if svc is not None:
         await svc.stop_dispatcher()
-    task = getattr(app.state, "workflow_vault_task", None)
-    if task is not None:
-        task.cancel()
+        if getattr(app.state, "workflow_vault_scan", None) is not None:
+            svc.store.set_meta(_ALIVE_KEY, str(time.time()))  # watched until now
+    for name in ("workflow_vault_task", "workflow_vault_scan"):
+        task = getattr(app.state, name, None)
+        if task is not None:
+            task.cancel()
 
 
 def describe_error(exc: Exception) -> str:

@@ -203,6 +203,11 @@ class EnterpriseStore:
             (user_id, refresh_enc, scopes, upn, _iso()),
         )
 
+    def m365_rotate_token(self, user_id: str, old_enc: str, new_enc: str) -> None:
+        """Compare-and-set: the gateway and the event producer may refresh at once."""
+        self._exec("UPDATE m365_tokens SET refresh_token_enc=?, updated_at=? WHERE user_id=? AND refresh_token_enc=?",
+                   (new_enc, _iso(), user_id, old_enc))
+
     def m365_get_token(self, user_id: str) -> dict[str, Any] | None:
         return self._one("SELECT * FROM m365_tokens WHERE user_id=?", (user_id,))
 
@@ -256,6 +261,12 @@ class EnterpriseStore:
         cursors too, so a later re-enable starts from "now" instead of replaying old mail."""
         self._exec("DELETE FROM m365_wants WHERE user_id=?", (user_id,))
         self._exec("DELETE FROM m365_poll WHERE user_id=?", (user_id,))
+
+    def m365_drop_dead_token(self, user_id: str, failed_enc: str) -> None:
+        """Disconnect only if that token is still the stored one: a late failure of an old
+        token never undoes a reconnect or another process's rotation."""
+        if self._exec("DELETE FROM m365_tokens WHERE user_id=? AND refresh_token_enc=?", (user_id, failed_enc)) > 0:
+            self._exec("DELETE FROM m365_poll WHERE user_id=?", (user_id,))
 
     def m365_delete_token(self, user_id: str) -> bool:
         # cursors go with the token: after a reconnect the poller restarts from "now"
