@@ -226,30 +226,12 @@ final class NexusClient {
         return try await get("sessions", query: query)
     }
 
-    func session(_ id: String) async throws -> ChatSession {
-        // include_tools=1: without it the server omits the `tool` rows and the plan card
-        // does not exist in the history. Only the most recent result of each plan is kept
-        // (the rest is LLM plumbing and stays out of the conversation).
-        var s: ChatSession = try await get("sessions/\(id)", query: ["include_tools": "1"])
-        var seenPaths = Set<String>()
-        var keep = [Bool](repeating: true, count: s.messages.count)
-        for (i, m) in s.messages.enumerated().reversed() where m.role == "tool" {
-            if let plan = PlanResult.parse(m.content.displayText), seenPaths.insert(plan.path).inserted { continue }
-            keep[i] = false
-        }
-        var msgs = s.messages.enumerated().filter { keep[$0.offset] }.map(\.element)
-        // The card goes at the end of the turn (below the reply), not where the tool ran.
-        var i = 0
-        while i < msgs.count {
-            guard msgs[i].role == "tool" else { i += 1; continue }
-            let card = msgs.remove(at: i)
-            var j = i
-            while j < msgs.count, msgs[j].role != "user" { j += 1 }
-            msgs.insert(card, at: j)
-            i = max(i, 0) + (j == i ? 1 : 0)
-        }
-        s.messages = msgs
-        return s
+    /// The newest `limit` rows, or the page before `beforeSeq`. include_tools=1 brings
+    /// the `tool` rows, which carry the tool results and plan cards.
+    func session(_ id: String, limit: Int = 200, beforeSeq: Int? = nil) async throws -> ChatSession {
+        var query = ["include_tools": "1", "limit": String(limit)]
+        if let beforeSeq { query["before_seq"] = String(beforeSeq) }
+        return try await get("sessions/\(id)", query: query)
     }
 
     /// GET /sessions/{id}/usage — context usage (chat ring). nil if the server doesn't report it.
@@ -358,9 +340,12 @@ final class NexusClient {
         /// tell where each message/turn came from. Always "ios" from this
         /// app; the server defaults to "web" when absent.
         var surface: String = "ios"
+        /// Continuation of a turn paused by a rate limit.
+        var resume: String?
 
         enum CodingKeys: String, CodingKey {
             case message, attachments, model, mode, inference, surface
+            case resume = "resume_working_messages_json"
             case sessionId = "session_id"
             case projectId = "project_id"
         }
@@ -376,12 +361,14 @@ final class NexusClient {
         model: String? = nil,
         mode: String = "auto",
         reasoning: String? = nil,
-        surface: String = "ios"
+        surface: String = "ios",
+        resume: String? = nil
     ) -> AsyncThrowingStream<ChatStreamEvent, Error> {
         var req = request("chat/stream", method: "POST", body: SendMessageBody(
             sessionId: sessionId, message: message, attachments: attachments,
             projectId: projectId, model: model, mode: mode,
-            inference: reasoning.map { SendMessageBody.Inference(reasoning: $0) }, surface: surface
+            inference: reasoning.map { SendMessageBody.Inference(reasoning: $0) }, surface: surface,
+            resume: resume
         ))
         req.timeoutInterval = 60 * 30
         req.setValue("text/event-stream", forHTTPHeaderField: "Accept")
@@ -490,9 +477,81 @@ final class NexusClient {
         }
     }
 
+    /// The server answers 204 with no body.
     func respond(sessionId: String, requestId: String, answer: String) async throws {
-        struct OK: Decodable { var ok: Bool? }
-        let _: OK = try await send("chat/\(sessionId)/respond", method: "POST", body: RespondBody(requestId: requestId, answer: answer))
+        _ = try await run(request("chat/\(sessionId)/respond", method: "POST",
+                                  body: RespondBody(requestId: requestId, answer: answer)))
+    }
+
+    // MARK: - Turns, queue, approvals across sessions
+
+    struct ActiveTurns: Decodable {
+        struct Item: Decodable {
+            var sessionId: String
+            var needsInput: Bool?
+            enum CodingKeys: String, CodingKey {
+                case sessionId = "session_id"
+                case needsInput = "needs_input"
+            }
+        }
+        var turns: [Item]
+    }
+
+    /// 404 on servers older than this route.
+    func activeTurns() async throws -> [ActiveTurns.Item] {
+        let r: ActiveTurns = try await get("chat/turns/active")
+        return r.turns
+    }
+
+    /// Live and parked approvals of every session.
+    func pendingNotifications() async throws -> [(sessionId: String, request: PendingRequest)] {
+        let r: JSONValue = try await get("notifications/pending")
+        guard case .array(let items)? = r["pending"] else { return [] }
+        return items.compactMap { item in
+            guard let sid = item["session_id"]?.stringValue,
+                  let data = try? JSONEncoder().encode(item),
+                  let request = try? JSONDecoder().decode(PendingRequest.self, from: data) else { return nil }
+            return (sid, request)
+        }
+    }
+
+    func notificationEvents() -> AsyncThrowingStream<SSEEvent, Error> {
+        sse(request("notifications/events"))
+    }
+
+    func removeQueued(sessionId: String, qid: String) async throws {
+        _ = try await run(request("chat/\(sessionId)/queue/\(qid)", method: "DELETE"))
+    }
+
+    struct PausedInfo: Decodable {
+        var paused: Bool?
+        var remainingSeconds: Double?
+        var errorDetail: String?
+        enum CodingKeys: String, CodingKey {
+            case paused
+            case remainingSeconds = "remaining_seconds"
+            case errorDetail = "error_detail"
+        }
+    }
+
+    func pausedTurn(sessionId: String) async throws -> PausedInfo {
+        try await get("sessions/\(sessionId)/paused")
+    }
+
+    struct ResumedTurn: Decodable {
+        var workingMessages: String
+        var userMessage: String?
+        var modelId: String?
+        enum CodingKeys: String, CodingKey {
+            case workingMessages = "working_messages_json"
+            case userMessage = "user_message"
+            case modelId = "model_id"
+        }
+    }
+
+    func resumePaused(sessionId: String) async throws -> ResumedTurn {
+        let data = try await run(request("sessions/\(sessionId)/resume-paused", method: "POST"))
+        return try decoder.decode(ResumedTurn.self, from: data)
     }
 
     /// POST /chat/{sid}/hitl/{request_id}/cancel — dismiss a pending
@@ -633,6 +692,31 @@ final class NexusClient {
         var platform: String = "ios"
         var bundleId: String
         var environment: String
+        var serverRef: String
+    }
+
+    struct PushWatchBody: Encodable {
+        var sessionId: String
+        var serverRef: String
+        var activityToken: String
+        var environment: String
+    }
+
+    static var apnsEnvironment: String {
+        #if DEBUG
+        "sandbox"
+        #else
+        "production"
+        #endif
+    }
+
+    /// PUT /api/devices/push/watch — Live Activity updates and the "finished" alert for
+    /// this turn. Best effort: older servers lack the route.
+    func watchTurn(sessionId: String, serverRef: String, activityToken: String?) async {
+        _ = try? await run(request("devices/push/watch", method: "PUT", body: PushWatchBody(
+            sessionId: sessionId, serverRef: serverRef, activityToken: activityToken ?? "",
+            environment: Self.apnsEnvironment
+        )))
     }
 
     struct PushRegisterResponse: Decodable {
@@ -642,15 +726,9 @@ final class NexusClient {
 
     /// POST /api/devices/push — gateway route (stores the user's APNs token).
     @discardableResult
-    func registerApns(token: String) async throws -> PushRegisterResponse {
-        let env: String
-        #if DEBUG
-        env = "sandbox"
-        #else
-        env = "production"
-        #endif
-        return try await send("devices/push", method: "POST", body: PushRegisterBody(
-            token: token, bundleId: Bundle.main.bundleIdentifier ?? "br.com.opex.nexus-platform", environment: env
+    func registerApns(token: String, serverRef: String = "") async throws -> PushRegisterResponse {
+        try await send("devices/push", method: "POST", body: PushRegisterBody(
+            token: token, bundleId: Bundle.main.bundleIdentifier ?? "br.com.opex.nexus-platform", environment: Self.apnsEnvironment, serverRef: serverRef
         ))
     }
 

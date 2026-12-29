@@ -227,6 +227,11 @@ def main() -> int:
 
     _register_live_shared_mounts(nexus_app)
 
+    if gateway_url:
+        from nexus_platform_worker.push_events import register as _register_push_events
+
+        _register_push_events(nexus_app, gateway_url=gateway_url, instance_token=instance_token)
+
     import uvicorn
 
     # graceful-shutdown timeout: an SSE stuck without a timeout held the graceful

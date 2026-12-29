@@ -142,6 +142,9 @@ extension URLSession {
                         status: http.statusCode, body: String(decoding: body, as: UTF8.self)))
                     return
                 }
+                if let id = (response as? HTTPURLResponse)?.value(forHTTPHeaderField: "X-Session-Id") {
+                    continuation.yield(SSEEvent(event: ChatStreamEvent.sessionHeaderEvent, data: id))
+                }
                 do {
                     for try await ev in SSEParser.events(from: bytes) {
                         if Task.isCancelled { break }

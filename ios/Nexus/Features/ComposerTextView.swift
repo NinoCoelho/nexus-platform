@@ -38,7 +38,7 @@ struct ComposerTextView: UIViewRepresentable {
 
     /// Growth ceiling for the composer, in text lines. Beyond that the
     /// draft scrolls internally instead of covering the transcript.
-    static let maxLines = 3
+    static let maxLines = 6
     /// Floor: one line of text.
     static let minHeight: CGFloat = 22
 
@@ -60,7 +60,8 @@ struct ComposerTextView: UIViewRepresentable {
 
     func makeUIView(context: Context) -> AttachPasteTextView {
         let tv = AttachPasteTextView()
-        tv.font = .systemFont(ofSize: 17)
+        tv.font = .preferredFont(forTextStyle: .body)
+        tv.adjustsFontForContentSizeCategory = true
         tv.backgroundColor = .clear
         tv.isScrollEnabled = false
         tv.textContainerInset = .zero
@@ -73,13 +74,14 @@ struct ComposerTextView: UIViewRepresentable {
 
         let label = UILabel()
         label.text = placeholder
-        label.font = .systemFont(ofSize: 17)
+        label.font = .preferredFont(forTextStyle: .body)
+        label.adjustsFontForContentSizeCategory = true
         label.textColor = UIColor.placeholderText
         label.translatesAutoresizingMaskIntoConstraints = false
         label.tag = ComposerTextView.placeholderTag
         tv.addSubview(label)
         NSLayoutConstraint.activate([
-            label.topAnchor.constraint(equalTo: tv.topAnchor, constant: 2),
+            label.topAnchor.constraint(equalTo: tv.topAnchor),
             label.leadingAnchor.constraint(equalTo: tv.leadingAnchor),
         ])
         return tv
@@ -87,6 +89,7 @@ struct ComposerTextView: UIViewRepresentable {
 
     func updateUIView(_ tv: AttachPasteTextView, context: Context) {
         context.coordinator.parent = self
+        (tv.viewWithTag(Self.placeholderTag) as? UILabel)?.text = placeholder
         // Programmatic clears (send resets the draft) must reflect; echo
         // updates from typing are no-ops because the strings already match.
         if tv.text != text {

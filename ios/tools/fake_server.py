@@ -113,7 +113,10 @@ async def sessions(request: Request):
 @app.get("/api/sessions/{sid}")
 async def session(sid: str, request: Request):
     _auth(request)
-    return {"id": sid, "title": "Fechamento de novembro", "messages": MESSAGES.get(sid, [])}
+    messages = list(MESSAGES.get(sid, []))
+    if _live(sid):
+        messages.append({"seq": 3, "role": "user", "content": "Agora gere o relatório para a diretoria, com o que ficou em aberto."})
+    return {"id": sid, "title": "Conciliação bancária" if sid == "s-fin" else "Fechamento de novembro", "messages": messages}
 
 
 @app.get("/api/sessions/{sid}/usage")
@@ -123,16 +126,74 @@ async def usage(sid: str, request: Request):
             "context_zone": "green"}
 
 
+def _live(sid: str) -> bool:
+    """FAKE_LIVE=1: the finance thread has a turn that stays running, for screenshots."""
+    return os.environ.get("FAKE_LIVE") == "1" and sid == "s-fin"
+
+
+def _sse(event: str, data: dict) -> str:
+    return f"event: {event}\ndata: {json.dumps(data)}\n\n"
+
+
+@app.get("/api/chat/turns/active")
+async def turns_active(request: Request):
+    _auth(request)
+    turns = [{"session_id": "s-fin", "started_at": "2026-01-01T00:00:00+00:00", "needs_input": False}]
+    return {"turns": turns if _live("s-fin") else []}
+
+
 @app.get("/api/chat/{sid}/turn/active")
 async def active(sid: str, request: Request):
     _auth(request)
-    return {"running": False}
+    return {"running": _live(sid)}
+
+
+@app.get("/api/chat/{sid}/turn/stream")
+async def turn_stream(sid: str, request: Request):
+    _auth(request)
+
+    async def gen():
+        yield _sse("thinking", {"text": "Preciso cruzar o extrato com os lançamentos do cofre e separar o que ficou em aberto."})
+        for i, (name, args, result) in enumerate([
+            ("vault_read", {"path": "Financeiro/Fechamento novembro.md"}, "42 linhas"),
+            ("vault_search", {"query": "Gráfica Aurora"}, "3 resultados"),
+            ("datatable_manage", {"op": "query", "path": "Financeiro/contas.csv"}, "error: coluna 'venc' não existe"),
+            ("datatable_manage", {"op": "describe", "path": "Financeiro/contas.csv"}, "8 colunas"),
+        ]):
+            yield _sse("tool", {"name": name, "args": args, "call_id": f"c{i}"})
+            await asyncio.sleep(0.6)
+            yield _sse("tool", {"name": name, "result_preview": result, "result": result, "call_id": f"c{i}"})
+        yield _sse("delta", {"text": "Encontrei **dois lançamentos** sem comprovante. Estou conferindo os vencimentos antes de fechar o relatório."})
+        yield _sse("tool", {"name": "terminal", "args": {"command": "python conciliar.py --mes 11"}, "call_id": "c9"})
+        while True:
+            yield ": ping\n\n"
+            await asyncio.sleep(10)
+
+    return StreamingResponse(gen(), media_type="text/event-stream")
+
+
+@app.get("/api/notifications/events")
+async def notification_events(request: Request):
+    _auth(request)
+
+    async def gen():
+        while True:
+            yield ": ping\n\n"
+            await asyncio.sleep(15)
+
+    return StreamingResponse(gen(), media_type="text/event-stream")
+
+
+@app.get("/api/notifications/pending")
+async def notification_pending(request: Request):
+    _auth(request)
+    return {"pending": []}
 
 
 @app.get("/api/chat/{sid}/pending")
 async def pending(sid: str, request: Request):
     _auth(request)
-    if STATE["pending"] and os.environ.get("FAKE_HITL") == "1":
+    if STATE["pending"] and sid == "s-main" and os.environ.get("FAKE_HITL") == "1":
         return {"pending": {"request_id": "r1", "kind": "confirm",
                             "prompt": "Enviar o e-mail de cobrança para a Gráfica Aurora?"}}
     return {"pending": None}
@@ -157,22 +218,34 @@ async def events(sid: str, request: Request):
     return StreamingResponse(gen(), media_type="text/event-stream")
 
 
+@app.post("/api/vault/upload")
+async def vault_upload(request: Request):
+    _auth(request)
+    body = await request.body()
+    name = body.split(b'filename="', 1)[-1].split(b'"', 1)[0].decode(errors="replace")
+    print(f"upload {name}: {len(body)} bytes", flush=True)
+    return {"uploaded": [{"path": f"uploads/{name}"}]}
+
+
 @app.post("/api/chat/stream")
 async def chat_stream(request: Request):
     _auth(request)
+    sent = await request.json()
+    print(f"chat: session={sent.get('session_id')} message={sent.get('message')!r} attachments={len(sent.get('attachments') or [])}", flush=True)
 
     async def gen():
         yield ": ping\n\n"
-        yield "event: thinking\ndata: \"Vou consultar o cofre.\"\n\n"
+        yield "event: thinking\ndata: {\"text\": \"Vou consultar o cofre.\"}\n\n"
         yield ": ping\n\n"
         yield "event: tool\ndata: {\"name\": \"vault_read\", \"result_preview\": \"Fechamento novembro.md\"}\n\n"
         yield "data: KEEPALIVE\n\n"
         yield "event: delta\ndata: {not json at all\n\n"  # invalid frame: does not drop the turn
         for word in ["Claro. ", "O fechamento ", "está **em dia**. ", "Veja ", "[a nota](vault://Financeiro/Fechamento novembro.md)."]:
-            yield f"event: delta\ndata: {json.dumps(word)}\n\n"
+            yield f"event: delta\ndata: {json.dumps({'text': word})}\n\n"
             await asyncio.sleep(0.05)
         yield "event: context\ndata: {\"estimated_context_tokens\": 52000, \"context_window_tokens\": 128000, \"pct\": 40.6}\n\n"
         yield "event: done\ndata: {\"session_id\": \"s-main\", \"reply\": \"Claro. O fechamento está **em dia**.\"}\n\n"
+        yield "event: turn_settled\ndata: {\"session_id\": \"s-main\"}\n\n"
 
     return StreamingResponse(gen(), media_type="text/event-stream")
 

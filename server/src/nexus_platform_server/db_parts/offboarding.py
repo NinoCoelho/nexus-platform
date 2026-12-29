@@ -125,7 +125,7 @@ class OffboardingMixin(StoreBase):
         ("pending_ops", "user_id"), ("desktop_approvals", "user_id"),
         ("site_credentials", "user_id"), ("skill_grants", "user_id"),
         ("skill_overrides", "user_id"), ("skill_clones", "user_id"),
-        ("session_routing_state", "user_id"), ("push_devices", "user_id"),
+        ("session_routing_state", "user_id"), ("push_devices", "user_id"), ("push_watches", "user_id"),
         ("user_identity", "user_id"), ("oidc_handoff", "user_id"), ("kb_proposals", "user_id"),
         ("m365_tokens", "user_id"), ("m365_states", "user_id"),
         ("m365_wants", "user_id"), ("m365_poll", "user_id"),

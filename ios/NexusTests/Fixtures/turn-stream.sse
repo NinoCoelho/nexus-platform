@@ -1,0 +1,48 @@
+event: turn_bot
+data: {"session_id": "s1", "bot": {"id": "p1", "name": "Ops", "slug": "ops"}}
+
+event: routing_hint
+data: {"tier": "fast", "domain": "code", "source": "gateway", "reasoning": "low"}
+
+event: thinking
+data: {"text": "pensando"}
+
+event: delta
+data: {"text": "Ol\u00e1 "}
+
+event: tool
+data: {"name": "vault_read", "args": {"path": "a.md"}, "call_id": "c1"}
+
+event: tool
+data: {"name": "vault_read", "result_preview": "ok", "call_id": "c1"}
+
+event: reconnecting
+data: {"attempt": 1, "max_attempts": 3, "delay_seconds": 2, "reason": "timeout"}
+
+event: paused_for_cooldown
+data: {"retry_after": "", "estimated_seconds": 60, "reason": "rate_limit"}
+
+event: user_enqueued
+data: {"qid": "q1", "session_id": "s1", "text": "depois"}
+
+event: user_injected
+data: {"qid": "q1", "session_id": "s1", "text": "depois"}
+
+event: queue_removed
+data: {"qid": "q2", "session_id": "s1", "reason": "user"}
+
+event: delta
+data: {"text": "mundo"}
+
+event: limit_reached
+data: {"iterations": 32}
+
+event: error
+data: {"detail": "falhou", "reason": "upstream", "retryable": true, "status_code": null}
+
+event: done
+data: {"session_id": "s1", "reply": "Ol\u00e1 mundo", "trace": [], "skills_touched": [], "iterations": 2, "usage": {"model": "m1", "input_tokens": 3, "output_tokens": 4}, "model": "m1"}
+
+event: turn_settled
+data: {"qid": "", "session_id": "s1", "text": ""}
+

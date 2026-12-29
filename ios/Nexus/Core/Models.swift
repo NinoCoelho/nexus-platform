@@ -4,6 +4,7 @@
 // Commercial use requires a separate license.
 
 import Foundation
+import UniformTypeIdentifiers
 
 // MARK: - Server profile
 
@@ -403,109 +404,6 @@ struct ChatSession: Codable, Identifiable, Equatable {
     }
 }
 
-// MARK: - Chat stream events (POST /chat/stream SSE)
-
-struct StreamDone: Codable, Equatable {
-    var sessionId: String?
-    var reply: String?
-    var iterations: Int?
-    var model: String?
-
-    enum CodingKeys: String, CodingKey {
-        case reply, iterations, model
-        case sessionId = "session_id"
-    }
-}
-
-struct StreamError: Codable, Equatable {
-    var detail: String?
-    var reason: String?
-    var retryable: Bool?
-}
-
-struct QueueEvent: Codable, Equatable {
-    var qid: String?
-    var text: String?
-    var sessionId: String?
-    var origin: String?
-
-    enum CodingKeys: String, CodingKey {
-        case qid, text, origin
-        case sessionId = "session_id"
-    }
-}
-
-/// One decoded SSE frame from /chat/stream (or /chat/{sid}/turn/stream).
-enum ChatStreamEvent: Equatable {
-    case delta(String)
-    case thinking(String)
-    case tool(name: String?, preview: String?, result: String? = nil)
-    case done(StreamDone)
-    case error(StreamError)
-    case limitReached
-    case reconnecting
-    case queued(qid: String)
-    case userEnqueued(QueueEvent)
-    case userInjected(QueueEvent)
-    case queueRemoved(qid: String)
-    case turnSettled
-    case turnBot(name: String?)
-    case context(ContextSnapshot)
-    case unknown(event: String)
-
-    static func decode(event: String?, data: String) -> ChatStreamEvent {
-        let obj = try? JSONDecoder().decode(JSONValue.self, from: Data(data.utf8))
-        switch event ?? "" {
-        case "delta":
-            return .delta(obj?.stringValue ?? "")
-        case "thinking":
-            return .thinking(obj?.stringValue ?? "")
-        case "tool":
-            return .tool(name: obj?["name"]?.stringValue, preview: obj?["result_preview"]?.stringValue,
-                         result: obj?["result"]?.stringValue)
-        case "done":
-            var payload = StreamDone(sessionId: nil, reply: nil, iterations: nil, model: nil)
-            payload.sessionId = obj?["session_id"]?.stringValue
-            payload.reply = obj?["reply"]?.stringValue
-            payload.iterations = obj?["iterations"]?.intValue
-            payload.model = obj?["model"]?.stringValue
-            return .done(payload)
-        case "error":
-            return .error(StreamError(
-                detail: obj?["detail"]?.stringValue,
-                reason: obj?["reason"]?.stringValue,
-                retryable: obj?["retryable"]?.boolValue
-            ))
-        case "limit_reached":
-            return .limitReached
-        case "reconnecting":
-            return .reconnecting
-        case "queued":
-            return .queued(qid: obj?["qid"]?.stringValue ?? "")
-        case "user_enqueued":
-            return .userEnqueued(decodeQueue(data))
-        case "user_injected":
-            return .userInjected(decodeQueue(data))
-        case "queue_removed":
-            return .queueRemoved(qid: obj?["qid"]?.stringValue ?? "")
-        case "turn_settled":
-            return .turnSettled
-        case "turn_bot":
-            return .turnBot(name: obj?["name"]?.stringValue ?? obj?["bot"]?.stringValue)
-        case "context":
-            if let snap = ContextSnapshot(json: obj) { return .context(snap) }
-            return .unknown(event: "context")
-        default:
-            return .unknown(event: event ?? "")
-        }
-    }
-
-    private static func decodeQueue(_ data: String) -> QueueEvent {
-        (try? JSONDecoder().decode(QueueEvent.self, from: Data(data.utf8)))
-            ?? QueueEvent(qid: nil, text: nil, sessionId: nil, origin: nil)
-    }
-}
-
 // MARK: - HITL (ask_user)
 
 struct PendingRequest: Codable, Equatable, Identifiable {
@@ -520,7 +418,9 @@ struct PendingRequest: Codable, Equatable, Identifiable {
     var id: String { requestId }
 
     enum CodingKeys: String, CodingKey {
-        case prompt, kind, choices, form
+        case prompt, kind, choices, form, fields
+        case formTitle = "form_title"
+        case formDescription = "form_description"
         case requestId = "request_id"
         case `default`
         case timeoutSeconds = "timeout_seconds"
@@ -538,6 +438,12 @@ struct PendingRequest: Codable, Equatable, Identifiable {
         // Forms may arrive as `form` or under the pending payload's form_schema key.
         form = try c.decodeIfPresent(FormSchema.self, forKey: .form)
             ?? c.decodeIfPresent(FormSchema.self, forKey: .formSchema)
+        // /notifications/pending flattens the form: fields next to the prompt.
+        if form == nil, let fields = try c.decodeIfPresent([FormField].self, forKey: .fields) {
+            form = FormSchema(title: try c.decodeIfPresent(String.self, forKey: .formTitle),
+                              description: try c.decodeIfPresent(String.self, forKey: .formDescription),
+                              fields: fields)
+        }
     }
 
     func encode(to encoder: Encoder) throws {
@@ -751,5 +657,32 @@ struct ContextSnapshot: Equatable {
         case "green", "ok": return .ok
         default: return pct >= 85 ? .hot : (pct >= 60 ? .warn : .ok)
         }
+    }
+}
+
+extension ContentPart {
+    /// Render class for this part. Server kinds map straight through
+    /// ("text" / "image" / "audio" / "document"); an unknown kind is
+    /// re-sniffed from the path extension so generically stored files
+    /// still render richly. Anything unclassifiable keeps the raw kind —
+    /// the bubble then renders it as the "📎 <path>" fallback.
+    var renderKind: String {
+        switch kind {
+        case "text", "image", "audio", "document":
+            return kind
+        default:
+            guard let path = vaultPath else { return kind }
+            let ext = (path as NSString).pathExtension.lowercased()
+            guard !ext.isEmpty, let type = UTType(filenameExtension: ext) else { return kind }
+            if type.conforms(to: .image) { return "image" }
+            if type.conforms(to: .audio) { return "audio" }
+            return kind
+        }
+    }
+
+    /// Last path component of the vault path (or the kind when absent).
+    var fileName: String {
+        guard let path = vaultPath, !path.isEmpty else { return kind }
+        return (path as NSString).lastPathComponent
     }
 }

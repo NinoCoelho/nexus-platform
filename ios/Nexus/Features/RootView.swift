@@ -9,18 +9,15 @@ import SwiftUI
 /// main surfaces. Notification taps route here.
 struct RootView: View {
     @Environment(ServerStore.self) private var servers
-    @State private var selectedTab: Tab = .bots
-    @State private var openSessionId: String?
+    @State private var selectedTab: AppTab = .bots
+    @State private var links = DeepLinkRouter.shared
     @State private var vaultNote: VaultNoteRef?
     @State private var meeting = MeetingSession()
+    @State private var chats = ChatStore.shared
     @Environment(\.scenePhase) private var scenePhase
 
-    enum Tab: Hashable {
-        case bots, browser, apps, dashboards, vault, brain
-    }
-
-    private var showsBrowser: Bool {
-        servers.activeStatus?.features?.browserRemoteControl == true
+    enum AppTab: Hashable {
+        case bots, apps, vault, brain
     }
 
     var body: some View {
@@ -30,27 +27,15 @@ struct RootView: View {
                 VStack(spacing: 0) {
                 MeetingBanner()
                 TabView(selection: $selectedTab) {
-                    BotsView(openSessionId: $openSessionId)
-                        .tabItem { Label("Conversas", systemImage: "bubble.left.and.text.bubble.right") }
-                        .tag(Tab.bots)
-                    if showsBrowser {
-                        BrowserView()
-                            .tabItem { Label("Navegador", systemImage: "safari") }
-                            .tag(Tab.browser)
+                    Tab("Conversas", systemImage: "bubble.left.and.text.bubble.right", value: AppTab.bots) {
+                        BotsView()
                     }
-                    AppsView()
-                        .tabItem { Label("Apps", systemImage: "square.grid.2x2") }
-                        .tag(Tab.apps)
-                    DashboardsView()
-                        .tabItem { Label("Dashboards", systemImage: "chart.bar.xaxis") }
-                        .tag(Tab.dashboards)
-                    VaultView()
-                        .tabItem { Label("Cofre", systemImage: "books.vertical") }
-                        .tag(Tab.vault)
-                    BrainView()
-                        .tabItem { Label("Cérebro", systemImage: "brain") }
-                        .tag(Tab.brain)
+                    Tab("Apps", systemImage: "square.grid.2x2", value: AppTab.apps) { AppsView() }
+                    Tab("Cofre", systemImage: "books.vertical", value: AppTab.vault) { VaultView() }
+                    Tab("Cérebro", systemImage: "brain", value: AppTab.brain) { BrainView() }
                 }
+                .tabViewStyle(.sidebarAdaptable)
+                .tabBarMinimizeBehavior(.onScrollDown)
                 .tint(Theme.accent)
                 // Another server = another world: rebuild every tab (chats, vault, sheets) from scratch.
                 .id(servers.activeID)
@@ -72,8 +57,12 @@ struct RootView: View {
             }
         }
         .environment(meeting)
+        .environment(chats)
         .onChange(of: scenePhase) { _, phase in
-            if phase == .active { meeting.resumeIfNeeded() }
+            if phase == .active {
+                meeting.resumeIfNeeded()
+                chats.resume()
+            }
         }
         .onChange(of: servers.client == nil) { _, signedOut in
             if signedOut { meeting.presented = false; meeting.reset() }
@@ -82,13 +71,21 @@ struct RootView: View {
             meeting.presented = false
             meeting.reset()
             selectedTab = .bots
-            openSessionId = nil
             vaultNote = nil
         }
-        .onReceive(NotificationCenter.default.publisher(for: .openSession)) { note in
-            if let sid = note.userInfo?["session_id"] as? String {
-                openSessionId = sid
-                selectedTab = .bots
+        .onOpenURL { url in
+            if let link = DeepLink(url: url) { links.pending = link }
+        }
+        .onChange(of: links.pending, initial: true) { _, link in
+            guard let link else { return }
+            selectedTab = .bots
+            // BotsView shows it once its account is the active one.
+            if let server = link.server, server != servers.activeID {
+                if servers.profiles.contains(where: { $0.id == server }) {
+                    Task { await servers.switchTo(server) }
+                } else {
+                    links.pending = nil
+                }
             }
         }
         .onReceive(NotificationCenter.default.publisher(for: .openVaultNote)) { note in
@@ -110,11 +107,13 @@ struct RootView: View {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) { vaultNote = VaultNoteRef(path: note) }
             }
             if let sid = env["NEXUS_DEBUG_SESSION"] {
-                DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) { openSessionId = sid }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) { links.pending = DeepLink(server: nil, session: sid, bot: nil) }
             }
             #endif
         }
+        .onChange(of: servers.profiles.map(\.id)) { _, _ in chats.sync() }
         .task(id: servers.sessionVersion) {
+            chats.sync()
             if servers.client != nil {
                 await servers.refreshStatus()
                 await servers.refreshLanguage()

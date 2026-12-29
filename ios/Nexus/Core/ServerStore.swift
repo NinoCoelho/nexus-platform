@@ -6,22 +6,10 @@
 import Foundation
 import Observation
 
-/// Whoever holds the session token and knows how to renew it. `NexusClient` asks
-/// on every request (the token changes after a renewal) and, on receiving a
-/// 401, asks for a renewal before giving up.
-protocol SessionAuthority: AnyObject {
-    var currentToken: String? { get }
-    /// Tries to obtain a new token (silent re-login, if the user opted to
-    /// store the password). `rejected` is the token that just got a 401 —
-    /// if it has already changed, another call renewed it and retrying is enough.
-    func renewSession(rejected: String?) async -> Bool
-    /// The session could not be renewed: ask for login again.
-    func sessionRejected()
-}
-
 /// Global app state: the saved accounts (address + email in UserDefaults; token, device
-/// token and optional password per account in the Keychain), which one is active, and the
-/// HTTP client of the active one.
+/// token and optional password per account in the Keychain) and which one is active. Each
+/// account has its own `ServerContext` (token, renewal, HTTP client), so switching accounts
+/// changes what is shown and interrupts nothing.
 @Observable
 final class ServerStore: SessionAuthority {
     static let shared = ServerStore()
@@ -31,15 +19,9 @@ final class ServerStore: SessionAuthority {
     private static let legacyProfileKey = "nexus.platform.profile.v1"
     private static let legacyRememberKey = "nexus.platform.rememberPassword.v1"
 
-    /// Kinds of per-account secret. The Keychain account is `"<kind>.<profile id>"`.
-    enum Secret: String, CaseIterable {
-        case token = "session-token"
-        /// The app's only persistent secret when paired by QR / Entra ID (revocable on the server).
-        case device = "device-token"
-        case password = "session-password"
-    }
+    typealias Secret = AccountSecret
 
-    static func account(_ kind: Secret, _ id: UUID) -> String { "\(kind.rawValue).\(id.uuidString)" }
+    static func account(_ kind: Secret, _ id: UUID) -> String { kind.account(id) }
 
     private struct Persisted: Codable { var profiles: [ServerProfile]; var active: UUID? }
 
@@ -63,10 +45,7 @@ final class ServerStore: SessionAuthority {
     /// Resolved language (account › device › English); updated by `refreshLanguage()`.
     @ObservationIgnored let languages: LanguageStore
     @ObservationIgnored private let lock = NSLock()
-    @ObservationIgnored private var tokenCache: String?
-    @ObservationIgnored private var cachedClient: NexusClient?
-    @ObservationIgnored private var renewTask: Task<Bool, Never>?
-    @ObservationIgnored private var renewID: UUID?
+    @ObservationIgnored private var contexts: [UUID: ServerContext] = [:]
     @ObservationIgnored private let urlProtocols: [AnyClass]?
     /// Accounts whose device the server revoked (401 on renewal).
     @ObservationIgnored private var revokedIDs: Set<UUID> = []
@@ -84,6 +63,10 @@ final class ServerStore: SessionAuthority {
         self.languages = languages
         self.auth = auth
         self.urlProtocols = urlProtocols
+        // Items saved by older builds are visible to the app only: move them
+        // to the group the share extension can read.
+        if defaults === UserDefaults.standard { Keychain.shareExisting() }
+        defer { mirror() }
         if let data = defaults.data(forKey: Self.profilesKey),
            let saved = try? JSONDecoder().decode(Persisted.self, from: data) {
             profiles = saved.profiles
@@ -113,19 +96,39 @@ final class ServerStore: SessionAuthority {
 
     private func persist() {
         defaults.set(try? JSONEncoder().encode(Persisted(profiles: profiles, active: activeID)), forKey: Self.profilesKey)
+        mirror()
     }
 
-    /// Loads the active account's token; with none, renews from the device token or asks for login.
+    /// Test stores (their own defaults) never touch the shared copy.
+    private func mirror() {
+        guard defaults === UserDefaults.standard else { return }
+        SharedAccounts(profiles: profiles, active: activeID).save()
+    }
+
+    /// With no stored token, renews from the device token or asks for login.
     private func resume(_ id: UUID) {
-        lock.lock(); tokenCache = Keychain.getString(account: Self.account(.token, id)); lock.unlock()
-        if currentToken == nil {
-            if Keychain.getString(account: Self.account(.device, id)) != nil {
-                // Paired: the JWT regenerates itself from the device token.
-                Task { _ = await self.renewSession(rejected: nil) }
-            } else {
-                expiredIDs.insert(id)
-            }
+        guard context(id)?.currentToken == nil else { return }
+        if Keychain.getString(account: Self.account(.device, id)) != nil {
+            // Paired: the JWT regenerates itself from the device token.
+            Task { _ = await self.context(id)?.renewSession(rejected: nil) }
+        } else {
+            expiredIDs.insert(id)
         }
+    }
+
+    /// The account's own session and client; nil for an unknown account.
+    func context(_ id: UUID) -> ServerContext? {
+        guard let profile = profiles.first(where: { $0.id == id }) else { return nil }
+        lock.lock(); defer { lock.unlock() }
+        if let c = contexts[id], c.profile == profile { return c }
+        let c = ServerContext(profile: profile, store: self, auth: auth,
+                              appVersion: Self.appVersion, protocolClasses: urlProtocols)
+        contexts[id] = c
+        return c
+    }
+
+    private func dropContext(_ id: UUID) {
+        lock.lock(); contexts[id] = nil; lock.unlock()
     }
 
     /// Device paired by QR / Entra ID (has a device token) — active account.
@@ -135,73 +138,57 @@ final class ServerStore: SessionAuthority {
         Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
     }
 
-    // MARK: SessionAuthority
+    // MARK: SessionAuthority (the active account)
 
-    var currentToken: String? {
-        lock.lock(); defer { lock.unlock() }
-        return tokenCache
+    var currentToken: String? { activeID.flatMap { context($0)?.currentToken } }
+
+    func renewSession(rejected: String?) async -> Bool {
+        guard let id = activeID, let c = context(id) else { return false }
+        return await c.renewSession(rejected: rejected)
     }
 
-    /// Stores `token` for account `id`. Only the active account touches the in-memory cache / UI.
-    private func setToken(_ token: String?, for id: UUID) {
-        let acct = Self.account(.token, id)
-        if let token { Keychain.set(token, account: acct) } else { Keychain.delete(account: acct) }
-        guard id == activeID else { return }
-        lock.lock(); tokenCache = token; lock.unlock()
-        bumpVersion()
+    func sessionRejected() {
+        activeID.flatMap { context($0) }?.sessionRejected()
     }
+
+    // MARK: Called by the contexts
+
+    func tokenChanged() { bumpVersion() }
 
     private func bumpVersion() {
         if Thread.isMainThread { sessionVersion += 1 } else { DispatchQueue.main.async { self.sessionVersion += 1 } }
     }
 
-    func renewSession(rejected: String?) async -> Bool {
-        if let rejected, let now = currentToken, now != rejected { return true }
-        guard let profile else { return false }
-        let id = profile.id
-        if let task = renewTask, renewID == id { return await task.value }
-        let device = Keychain.getString(account: Self.account(.device, id))
-        let password = Keychain.getString(account: Self.account(.password, id))
-        guard device != nil || password != nil else { return false }
-        let task = Task<Bool, Never> { [auth] in
-            do {
-                if let device {
-                    let token = try await auth.renew(server: profile.serverURL, deviceToken: device, version: Self.appVersion)
-                    self.setToken(token, for: id)
-                } else if let password {
-                    let result = try await auth.login(server: profile.serverURL, email: profile.email, password: password)
-                    self.setToken(result.token, for: id)
-                }
-                return true
-            } catch AuthError.deviceRevoked {
-                self.revokedIDs.insert(id)
-                return false
-            } catch {
-                return false  // no network etc.: the device token remains valid
-            }
-        }
-        renewTask = task
-        renewID = id
-        let ok = await task.value
-        if renewID == id { renewTask = nil; renewID = nil }
-        return ok
+    // Renewals of several accounts report here from any thread: `lock` guards the set.
+    func deviceRevoked(_ id: UUID) {
+        lock.lock(); revokedIDs.insert(id); lock.unlock()
     }
 
-    func sessionRejected() {
-        guard let id = activeID, !expiredIDs.contains(id) else { return }
+    private func isRevoked(_ id: UUID) -> Bool {
+        lock.lock(); defer { lock.unlock() }
+        return revokedIDs.contains(id)
+    }
+
+    private func forgetRevocation(_ id: UUID) {
+        lock.lock(); revokedIDs.remove(id); lock.unlock()
+    }
+
+    /// The server refused the account's session and renewal was not possible.
+    func rejected(_ context: ServerContext) {
+        let id = context.id
+        // The server could not be asked (network, 5xx, rate limit): keep the secrets.
+        guard !context.renewalWasUnavailable else { return }
         // Paired and just couldn't renew right now (no network...): doesn't drop the session.
         // Only revocation by the server sends the user to sign in again.
-        if isPaired {
-            guard revokedIDs.contains(id) else { return }
+        if Keychain.getString(account: Self.account(.device, id)) != nil {
+            guard isRevoked(id) else { return }
             Keychain.delete(account: Self.account(.device, id))
         }
-        setToken(nil, for: id)
+        if context.currentToken != nil { context.setToken(nil) }
         Keychain.delete(account: Self.account(.password, id))
         Task { @MainActor in
-            guard self.activeID == id else { return }
-            self.expiredIDs.insert(id)
-            self.activeStatus = nil
-            self.cachedClient = nil
+            guard self.expiredIDs.insert(id).inserted else { return }
+            if self.activeID == id { self.activeStatus = nil }
             self.bumpVersion()
         }
     }
@@ -210,11 +197,8 @@ final class ServerStore: SessionAuthority {
 
     var client: NexusClient? {
         _ = sessionVersion  // registers the dependency for observation
-        guard let profile, currentToken != nil else { return nil }
-        if let cachedClient, cachedClient.profile == profile { return cachedClient }
-        let c = NexusClient(profile: profile, authority: self, protocolClasses: urlProtocols)
-        cachedClient = c
-        return c
+        guard let id = activeID, let c = context(id), c.currentToken != nil else { return nil }
+        return c.client
     }
 
     // MARK: Login / logout
@@ -231,20 +215,20 @@ final class ServerStore: SessionAuthority {
         if let password { Keychain.set(password, account: Self.account(.password, id)) } else {
             Keychain.delete(account: Self.account(.password, id))
         }
-        revokedIDs.remove(id)
+        forgetRevocation(id)
         expiredIDs.remove(id)
         // Token BEFORE the profile: the `profile` change is what re-renders the UI,
         // and `client` only exists with a token.
         Keychain.set(token, account: Self.account(.token, id))
-        lock.lock(); tokenCache = token; lock.unlock()
         if let i = profiles.firstIndex(where: { $0.id == id }) { profiles[i] = next } else { profiles.append(next) }
+        context(id)?.setToken(token)
         activeID = id
-        cachedClient = nil
         activeStatus = nil
         lastError = nil
         persist()
         bumpVersion()
-        await registerPushIfPossible()
+        // Not awaited: an unreachable server must not hold up the screen.
+        Task { await registerPushIfPossible() }
     }
 
     /// Validates the address, authenticates at `/auth/login` and stores the session.
@@ -281,14 +265,14 @@ final class ServerStore: SessionAuthority {
     func switchTo(_ id: UUID) async {
         guard id != activeID, profiles.contains(where: { $0.id == id }) else { return }
         activeID = id
-        cachedClient = nil
         activeStatus = nil
         lastError = nil
         persist()
         resume(id)
         bumpVersion()
         // Not unregistered from the previous server: pushes from every saved server keep arriving.
-        await registerPushIfPossible()
+        // Not awaited: an unreachable server must not hold up the screen.
+        Task { await registerPushIfPossible() }
     }
 
     /// Revokes the session on the server (best effort) and erases the account's secrets.
@@ -297,26 +281,29 @@ final class ServerStore: SessionAuthority {
     func signOut(_ id: UUID? = nil) async {
         guard let target = id ?? activeID, let gone = profiles.first(where: { $0.id == target }) else { return }
         let isActive = target == activeID
-        if isActive, let apns = apnsToken, let client { await client.unregisterApns(token: apns) }
-        let token = isActive ? currentToken : Keychain.getString(account: Self.account(.token, target))
+        // With the removed account's own client: it may not be the active one.
+        if let apns = apnsToken, let context = context(target), context.currentToken != nil {
+            await context.client.unregisterApns(token: apns)
+        }
+        let token = context(target)?.currentToken
         if let token { await auth.logout(server: gone.serverURL, token: token) }
         if let device = Keychain.getString(account: Self.account(.device, target)) {
             await auth.unpair(server: gone.serverURL, deviceToken: device)
         }
         for kind in Secret.allCases { Keychain.delete(account: Self.account(kind, target)) }
-        revokedIDs.remove(target)
+        forgetRevocation(target)
         expiredIDs.remove(target)
         profiles.removeAll { $0.id == target }
+        dropContext(target)
         guard isActive else { persist(); bumpVersion(); return }
-        lock.lock(); tokenCache = nil; lock.unlock()
         activeID = profiles.first?.id
-        cachedClient = nil
         activeStatus = nil
         languages.setAccount(nil)
         persist()
         if let next = activeID { resume(next) }
         bumpVersion()
-        await registerPushIfPossible()
+        // Not awaited: an unreachable server must not hold up the screen.
+        Task { await registerPushIfPossible() }
     }
 
     // MARK: Status / push
@@ -360,8 +347,16 @@ final class ServerStore: SessionAuthority {
         } catch {}
     }
 
+    /// Every signed-in account registers: a turn can need attention on any of them.
+    @MainActor
     func registerPushIfPossible() async {
-        guard let token = apnsToken, let client else { return }
-        _ = try? await client.registerApns(token: token)
+        guard let token = apnsToken else { return }
+        await withTaskGroup(of: Void.self) { group in
+            for profile in profiles {
+                guard let context = context(profile.id), context.currentToken != nil else { continue }
+                let client = context.client
+                group.addTask { _ = try? await client.registerApns(token: token, serverRef: profile.id.uuidString) }
+            }
+        }
     }
 }

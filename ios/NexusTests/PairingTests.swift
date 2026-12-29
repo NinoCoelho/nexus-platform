@@ -159,6 +159,27 @@ final class PairingStoreTests: XCTestCase {
     }
 
     @MainActor
+    func testPasswordRenewalServerErrorKeepsTheCredentials() async throws {
+        var logins = 0
+        StubProtocol.reset { req in
+            guard req.url?.path == "/auth/login" else { return .json("{}", status: 401) }
+            logins += 1
+            return logins == 1
+                ? .json("{\"token\":\"jwt-1\",\"user\":{\"email\":\"a@b.c\"}}")
+                : .json("{}", status: 500)
+        }
+        let store = ServerStore(defaults: defaults(), auth: auth(), urlProtocols: [StubProtocol.self])
+        try await store.signIn(server: "https://a.test", email: "a@b.c", password: "pw", remember: true)
+        let id = try XCTUnwrap(store.profile?.id)
+        _ = try? await store.client!.bots()
+        try await Task.sleep(nanoseconds: 100_000_000)
+        XCTAssertEqual(logins, 2, "the renewal was attempted")
+        XCTAssertFalse(store.sessionExpired)
+        XCTAssertEqual(Keychain.getString(account: ServerStore.account(.password, id)), "pw")
+        XCTAssertEqual(store.currentToken, "jwt-1")
+    }
+
+    @MainActor
     func testSignOutRevokesTheDeviceOnTheServer() async throws {
         StubProtocol.reset { req in req.url?.path == "/mobile/pair" ? self.pairReply() : .json("{\"ok\":true}") }
         let store = ServerStore(defaults: defaults(), auth: auth(), urlProtocols: [StubProtocol.self])

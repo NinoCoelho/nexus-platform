@@ -161,7 +161,11 @@ def try_queue_on_active_turn(
     async def _queued_ack() -> AsyncIterator[str]:
         yield "event: queued\ndata: " + json.dumps({"qid": qid, "session_id": session_id}) + "\n\n"
 
-    return StreamingResponse(_queued_ack(), media_type="text/event-stream", headers=SSE_HEADERS)
+    return StreamingResponse(
+        _queued_ack(),
+        media_type="text/event-stream",
+        headers={**SSE_HEADERS, "X-Session-Id": session_id},
+    )
 
 
 QUICK_MODEL = "strategy:economy"

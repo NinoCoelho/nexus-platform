@@ -12,6 +12,8 @@ final class StubProtocol: URLProtocol {
         var status = 200
         var headers: [String: String] = ["Content-Type": "application/json"]
         var chunks: [Data] = []
+        /// Pause before each chunk, to keep a stream open during a test.
+        var chunkDelay: TimeInterval = 0
         static func json(_ s: String, status: Int = 200) -> Reply { Reply(status: status, chunks: [Data(s.utf8)]) }
         static func sse(_ chunks: [String]) -> Reply {
             Reply(headers: ["Content-Type": "text/event-stream"], chunks: chunks.map { Data($0.utf8) })
@@ -36,8 +38,14 @@ final class StubProtocol: URLProtocol {
         let reply = h?(request) ?? Reply(status: 500)
         let resp = HTTPURLResponse(url: request.url!, statusCode: reply.status, httpVersion: "HTTP/1.1", headerFields: reply.headers)!
         client?.urlProtocol(self, didReceive: resp, cacheStoragePolicy: .notAllowed)
-        for c in reply.chunks { client?.urlProtocol(self, didLoad: c) }
-        client?.urlProtocolDidFinishLoading(self)
+        let deliver = { [self] in
+            for c in reply.chunks {
+                if reply.chunkDelay > 0 { Thread.sleep(forTimeInterval: reply.chunkDelay) }
+                client?.urlProtocol(self, didLoad: c)
+            }
+            client?.urlProtocolDidFinishLoading(self)
+        }
+        if reply.chunkDelay > 0 { DispatchQueue.global().async(execute: deliver) } else { deliver() }
     }
 
     override func stopLoading() {}

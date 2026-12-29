@@ -790,6 +790,23 @@ async def chat_events(
     )
 
 
+@router.get("/chat/turns/active")
+async def active_turns(store: SessionStore = Depends(get_sessions)) -> dict[str, Any]:
+    """All turns in flight, so a client can mark busy chats without probing each one."""
+    from ..services.chat_turn_runner import running_turns
+
+    return {
+        "turns": [
+            {
+                "session_id": sid,
+                "started_at": runner.started_at.isoformat(),
+                "needs_input": bool(store.broker.pending(sid)),
+            }
+            for sid, runner in running_turns()
+        ]
+    }
+
+
 @router.get("/chat/{session_id}/turn/active")
 async def turn_active(session_id: str) -> dict[str, Any]:
     """Check whether a background chat turn is still running for this session.

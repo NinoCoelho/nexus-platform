@@ -57,7 +57,7 @@ final class SSETests: XCTestCase {
     }
 
     func testByteStreamEndToEndWithPingsAndInvalidFrames() async throws {
-        let raw = ": ping\n\nevent: thinking\ndata: \"pensando\"\n\n: ping\n\nevent: delta\ndata: {nao e json\n\nevent: delta\ndata: \"ola\"\n\nevent: done\ndata: {\"session_id\":\"s1\",\"reply\":\"ola\"}\n\n"
+        let raw = ": ping\n\nevent: thinking\ndata: {\"text\":\"pensando\"}\n\n: ping\n\nevent: delta\ndata: {nao e json\n\nevent: delta\ndata: {\"text\":\"ola\"}\n\nevent: done\ndata: {\"session_id\":\"s1\",\"reply\":\"ola\"}\n\n"
         let bytes = AsyncStream<UInt8> { c in raw.utf8.forEach { c.yield($0) }; c.finish() }
         var events: [ChatStreamEvent] = []
         for try await ev in SSEParser.events(from: bytes) {
@@ -71,8 +71,8 @@ final class SSETests: XCTestCase {
     }
 
     func testThinkingAndDeltaAreSeparateEvents() {
-        XCTAssertEqual(ChatStreamEvent.decode(event: "thinking", data: "\"x\""), .thinking("x"))
-        XCTAssertEqual(ChatStreamEvent.decode(event: "delta", data: "\"x\""), .delta("x"))
+        XCTAssertEqual(ChatStreamEvent.decode(event: "thinking", data: "{\"text\":\"x\"}"), .thinking("x"))
+        XCTAssertEqual(ChatStreamEvent.decode(event: "delta", data: "{\"text\":\"x\"}"), .delta("x"))
     }
 
     func testContextEvent() {

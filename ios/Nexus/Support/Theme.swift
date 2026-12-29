@@ -9,6 +9,20 @@ import SwiftUI
 /// warm paper, ink, teal as the only accent, vermilion for
 /// attention. Light and dark resolved dynamically.
 enum Theme {
+    enum Space {
+        static let xs: CGFloat = 4, s: CGFloat = 8, m: CGFloat = 12, l: CGFloat = 16, xl: CGFloat = 20
+    }
+    enum Radius {
+        static let small: CGFloat = 8, card: CGFloat = 14, bubble: CGFloat = 20
+    }
+    enum Size {
+        static let target: CGFloat = 44
+        /// Dense rows and strips.
+        static let compactTarget: CGFloat = 36
+        /// Widest comfortable line on iPad.
+        static let readingWidth: CGFloat = 760
+    }
+
     private static func dynamic(light: UInt32, dark: UInt32) -> Color {
         Color(uiColor: UIColor { trait in
             let hex = trait.userInterfaceStyle == .dark ? dark : light

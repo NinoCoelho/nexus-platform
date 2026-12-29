@@ -16,33 +16,6 @@ import UIKit
 
 // MARK: - Content-part classification
 
-extension ContentPart {
-    /// Render class for this part. Server kinds map straight through
-    /// ("text" / "image" / "audio" / "document"); an unknown kind is
-    /// re-sniffed from the path extension so generically stored files
-    /// still render richly. Anything unclassifiable keeps the raw kind —
-    /// the bubble then renders it as the "📎 <path>" fallback.
-    var renderKind: String {
-        switch kind {
-        case "text", "image", "audio", "document":
-            return kind
-        default:
-            guard let path = vaultPath else { return kind }
-            let ext = (path as NSString).pathExtension.lowercased()
-            guard !ext.isEmpty, let type = UTType(filenameExtension: ext) else { return kind }
-            if type.conforms(to: .image) { return "image" }
-            if type.conforms(to: .audio) { return "audio" }
-            return kind
-        }
-    }
-
-    /// Last path component of the vault path (or the kind when absent).
-    var fileName: String {
-        guard let path = vaultPath, !path.isEmpty else { return kind }
-        return (path as NSString).lastPathComponent
-    }
-}
-
 // MARK: - Vault file cache
 
 /// Disk cache for vault files pulled into bubbles — images to decode,

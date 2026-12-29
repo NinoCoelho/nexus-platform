@@ -26,7 +26,14 @@ enum Keychain {
             var add = query
             add[kSecValueData as String] = data
             add[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
-            return SecItemAdd(add as CFDictionary, nil) == errSecSuccess
+            add[kSecAttrAccessGroup as String] = AppGroup.id
+            var added = SecItemAdd(add as CFDictionary, nil)
+            if added == errSecMissingEntitlement {
+                // A build signed without the App Group still keeps its own session.
+                add[kSecAttrAccessGroup as String] = nil
+                added = SecItemAdd(add as CFDictionary, nil)
+            }
+            return added == errSecSuccess
         }
         return status == errSecSuccess
     }
@@ -53,6 +60,31 @@ enum Keychain {
     static func getString(account: String) -> String? {
         guard let data = get(account: account) else { return nil }
         return String(data: data, encoding: .utf8)
+    }
+
+    /// Moves items saved without a group into the App Group. Reads and updates
+    /// name no group, so an item that cannot be moved keeps working in the app.
+    static func shareExisting() {
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service,
+            kSecReturnAttributes as String: true,
+            kSecMatchLimit as String: kSecMatchLimitAll,
+        ]
+        var result: AnyObject?
+        guard SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess,
+              let items = result as? [[String: Any]] else { return }
+        for item in items {
+            guard let account = item[kSecAttrAccount as String] as? String,
+                  let group = item[kSecAttrAccessGroup as String] as? String, group != AppGroup.id else { continue }
+            let old: [String: Any] = [
+                kSecClass as String: kSecClassGenericPassword,
+                kSecAttrService as String: service,
+                kSecAttrAccount as String: account,
+                kSecAttrAccessGroup as String: group,
+            ]
+            SecItemUpdate(old as CFDictionary, [kSecAttrAccessGroup as String: AppGroup.id] as CFDictionary)
+        }
     }
 
     static func delete(account: String) {

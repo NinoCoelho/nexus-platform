@@ -77,6 +77,11 @@
   ],
   [
    "GET",
+   "/chat/turns/active",
+   "APIRoute"
+  ],
+  [
+   "GET",
    "/chat/{session_id}/turn/active",
    "APIRoute"
   ],

@@ -9,8 +9,22 @@ import SwiftUI
 /// lives in Settings › Servers.
 struct ServerSwitcherMenu: View {
     @Environment(ServerStore.self) private var servers
+    @Environment(ChatStore.self) private var chats
     var onAdd: () -> Void
     var onManage: () -> Void
+
+    /// The most urgent thing happening on an account.
+    private func status(_ id: UUID) -> String? {
+        let all = chats.activity[id]?.values.map { $0 } ?? []
+        if all.contains(where: \.needsInput) { return L10n.tr("Aguardando você") }
+        if all.contains(where: \.running) { return L10n.tr("Respondendo") }
+        if all.contains(where: \.unread) { return L10n.tr("Resposta nova") }
+        return nil
+    }
+
+    private var elsewhere: Bool {
+        servers.profiles.contains { $0.id != servers.activeID && status($0.id) != nil }
+    }
 
     var body: some View {
         Menu {
@@ -18,11 +32,9 @@ struct ServerSwitcherMenu: View {
                 Button {
                     Task { await servers.switchTo(p.id) }
                 } label: {
-                    if p.id == servers.activeID {
-                        Label("\(p.name) · \(p.email)", systemImage: "checkmark")
-                    } else {
-                        Text("\(p.name) · \(p.email)")
-                    }
+                    Text(verbatim: "\(p.name) · \(p.email)")
+                    if let status = status(p.id) { Text(status) }
+                    if p.id == servers.activeID { Image(systemName: "checkmark") }
                 }
             }
             Divider()
@@ -30,13 +42,18 @@ struct ServerSwitcherMenu: View {
             Button { onManage() } label: { Label("Gerenciar servidores", systemImage: "gearshape") }
         } label: {
             HStack(spacing: 4) {
-                Text("Conectado a \(servers.profile?.name ?? L10n.tr("servidor"))")
+                Text(servers.profile?.name ?? L10n.tr("servidor"))
                     .lineLimit(1)
+                    .frame(maxWidth: 130)
                 Image(systemName: "chevron.up.chevron.down").font(.caption2)
+                if elsewhere {
+                    Circle().fill(Theme.attention).frame(width: 7, height: 7)
+                }
             }
             .font(.subheadline)
-            .foregroundStyle(Theme.subtleText)
         }
         .accessibilityIdentifier("server-switcher")
+        .accessibilityLabel("Conectado a \(servers.profile?.name ?? L10n.tr("servidor"))")
+        .accessibilityValue(elsewhere ? L10n.tr("Há novidades em outra conta") : "")
     }
 }
