@@ -31,7 +31,7 @@ from .executor import TRIGGER_ONLY, Executor, GatePending, Handler, definition_h
 from .expr import render
 from .model import ManifestError, Stage, Workflow, load_yaml
 from .store import COMPLETED, FAILED, PAUSED, WorkflowStore
-from .triggers import GOOGLE_EVENT, M365_EVENT, matches
+from .triggers import matches
 from ..secrets_substitute import resolve as resolve_secrets
 
 log = logging.getLogger(__name__)
@@ -44,6 +44,7 @@ MAX_SUBFLOW_DEPTH = 3  # a workflow may call a workflow that calls a workflow...
 _MAX_STATUS_OUT = 8_000  # per-stage output shown in the run inspector
 _MAX_SUBFLOW_OUT = 64_000  # chars of JSON handed back to the parent stage
 MAX_RUNS_PER_MINUTE = 20
+_DEFER_S = 10  # a rate-limited outbox event is looked at again after this long
 
 # (workflow_id, depth) of the stage currently executing in this task. Producers
 # (kanban/vault hooks) read it so events caused by a workflow are attributed to it.
@@ -642,31 +643,6 @@ class WorkflowService:
             self._nudge()
         return bool(seq)
 
-    def emit_m365(self, event: str, payload: dict[str, Any], idempotency_key: str) -> bool:
-        """Queue a Microsoft 365 event polled by the gateway. False = duplicate.
-
-        The gateway builds ``payload`` from Graph metadata only (never message bodies);
-        every text field in it is untrusted data. Deduped per ``idempotency_key`` for as
-        long as the outbox row exists, so a re-delivered poll never double-runs.
-        """
-        self._require_allowed()
-        seq = self.store.enqueue_event(
-            M365_EVENT, {**payload, "event": event}, dedupe_key=f"m365:{idempotency_key}",
-        )
-        if seq:
-            self._nudge()
-        return bool(seq)
-
-    def emit_google(self, event: str, payload: dict[str, Any], idempotency_key: str) -> bool:
-        """Same contract as ``emit_m365``, for the gateway's Google poller."""
-        self._require_allowed()
-        seq = self.store.enqueue_event(
-            GOOGLE_EVENT, {**payload, "event": event}, dedupe_key=f"google:{idempotency_key}",
-        )
-        if seq:
-            self._nudge()
-        return bool(seq)
-
     def connector_wants(self, source: str) -> list[dict[str, Any]]:
         """What the enabled workflows need from the gateway's poller (``m365`` or ``google``)."""
         wants: list[dict[str, Any]] = []
@@ -713,6 +689,76 @@ class WorkflowService:
         if loop is not None and wake is not None:
             loop.call_soon_threadsafe(wake.set)
 
+    def _enabled_workflows(self) -> list[tuple[str, Workflow]]:
+        found: list[tuple[str, Workflow]] = []
+        for item in self.list():
+            if item["enabled"] and item.get("valid"):
+                try:
+                    found.append((item["id"], self.load(item["id"])[0]))
+                except Exception:  # noqa: BLE001
+                    continue
+        return found
+
+    def _rate_limited(self, wid: str) -> bool:
+        since = (datetime.now(UTC) - timedelta(minutes=1)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        return self.store.count_runs_since(wid, since) >= MAX_RUNS_PER_MINUTE
+
+    # -- event-queue deliveries (the gateway owns the queue) ------------------
+
+    def match_event(self, kind: str, payload: dict[str, Any]) -> list[str]:
+        """Ids of the enabled workflows a queued event must run."""
+        self._require_allowed()
+        return [wid for wid, wf in self._enabled_workflows()
+                if any(matches(t, kind, payload) for t in wf.triggers)]
+
+    async def deliver(self, delivery_id: str, wid: str, kind: str, payload: dict[str, Any]) -> dict[str, Any]:
+        """Start the run of one delivery, once. ``blocked`` carries the ``block_key`` that
+        names what has to change before it can run."""
+        if self.store.run_by_delivery(delivery_id) is not None:
+            return self.delivery_status(delivery_id) or {}
+
+        def blocked(key: str, code: str) -> dict[str, Any]:
+            return {"state": "blocked", "block_key": key, "error_code": code}
+
+        if not self.allowed():
+            return blocked("policy:can_workflows", "not_allowed")
+        try:
+            wf, text = self.load(wid)
+        except FileNotFoundError:
+            return blocked(f"workflow:{wid}", "workflow_missing")
+        except (ManifestError, ValueError):
+            return blocked(f"workflow:{wid}", "workflow_invalid")
+        if not self.store.get_state(wid)["enabled"]:
+            return blocked(f"workflow:{wid}", "workflow_disabled")
+        if self._rate_limited(wid):
+            return blocked(f"rate:{wid}", "rate_limited")
+        trigger = {"type": kind, "event": payload, "depth": 1}
+        run_id = self.executor.start(wf, text, trigger, None, delivery_id)
+        await self._launch(wf, run_id, False)
+        return {"state": "running", "run_id": run_id}
+
+    def delivery_status(self, delivery_id: str) -> dict[str, Any] | None:
+        run = self.store.run_by_delivery(delivery_id)
+        if run is None:
+            return None
+        out: dict[str, Any] = {"run_id": run["id"]}
+        status = run["status"]
+        if status == COMPLETED:
+            return {**out, "state": "ok"}
+        if status == PAUSED:
+            return {**out, "state": "waiting"}
+        if status == FAILED:
+            errors = [e["error"] for e in self.store.events(run["id"]) if e["status"] == FAILED and e["error"]]
+            error = str(errors[-1]) if errors else ""
+            code = error.partition(":")[0] if ":" in error else "failed"
+            return {**out, "state": "failed", "error_code": code[:80], "error": error[:500]}
+        if run["id"] in self._tasks:
+            return {**out, "state": "running"}
+        # not finished and nobody executing it: the worker restarted mid-run. Never re-run by
+        # itself, the interrupted stage may already have acted.
+        return {**out, "state": "failed", "error_code": "interrupted",
+                "error": "the worker stopped while this run was executing"}
+
     async def dispatch_pending(self) -> int:
         """Match queued events against enabled workflows and start runs."""
         events = self.store.pending_events()
@@ -722,29 +768,25 @@ class WorkflowService:
             for ev in events:
                 self.store.mark_event(ev["seq"], "DROPPED", "not allowed")
             return 0
-        candidates: list[tuple[str, Workflow]] = []
-        for item in self.list():
-            if item["enabled"] and item.get("valid"):
-                try:
-                    candidates.append((item["id"], self.load(item["id"])[0]))
-                except Exception:  # noqa: BLE001
-                    continue
-        since = (datetime.now(UTC) - timedelta(minutes=1)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        candidates = self._enabled_workflows()
         fired_total = 0
         for ev in events:
             notes: list[str] = []
             if ev["depth"] >= MAX_EVENT_DEPTH:
                 self.store.mark_event(ev["seq"], "DROPPED", f"depth>={MAX_EVENT_DEPTH}")
                 continue
+            fired, deferred = set(ev["fired"]), False
             for wid, wf in candidates:
-                if not any(matches(t, ev["kind"], ev["payload"]) for t in wf.triggers):
+                if wid in fired or not any(matches(t, ev["kind"], ev["payload"]) for t in wf.triggers):
                     continue
                 if ev["origin_wf"] == wid:
                     notes.append(f"{wid}: skipped (caused by itself)")
                     continue
-                if self.store.count_runs_since(wid, since) >= MAX_RUNS_PER_MINUTE:
+                if self._rate_limited(wid):
                     notes.append(f"{wid}: rate-limited")
+                    deferred = True
                     continue
+                fired.add(wid)
                 try:
                     await self.run(wid, {"type": ev["kind"], "event": ev["payload"], "depth": ev["depth"] + 1})
                     notes.append(f"{wid}: fired")
@@ -752,7 +794,11 @@ class WorkflowService:
                 except Exception as e:  # noqa: BLE001
                     log.exception("workflow %s failed to start from event %s", wid, ev["kind"])
                     notes.append(f"{wid}: error {e}")
-            self.store.mark_event(ev["seq"], "DONE", "; ".join(notes) or "no match")
+            if deferred:  # stays NEW: the workflows over the limit run later
+                later = (datetime.now(UTC) + timedelta(seconds=_DEFER_S)).strftime("%Y-%m-%dT%H:%M:%SZ")
+                self.store.defer_event(ev["seq"], sorted(fired), later, "; ".join(notes))
+            else:
+                self.store.mark_event(ev["seq"], "DONE", "; ".join(notes) or "no match")
         return fired_total
 
     def start_dispatcher(self) -> None:

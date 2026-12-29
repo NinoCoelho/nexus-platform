@@ -102,8 +102,8 @@ A workflow can start from Microsoft 365 (`triggers: [{type: m365, event: ...}]`)
 
 How it works: the worker declares what its enabled workflows need (`PUT /internal/m365/triggers`, table
 `m365_wants`); the gateway's poller (`m365_poller.py`, every `[m365] poll_interval_s`, default 300, range
-60-3600) asks Graph on behalf of those users only and pushes events to the worker
-(`POST /workflows/events/m365`), deduplicated by key. Outbound calls only: no public endpoint, nothing to
+60-3600) asks Graph on behalf of those users only and puts events in the event queue
+(`docs/event-queue.md`), deduplicated by key. Outbound calls only: no public endpoint, nothing to
 renew. Rules: the first pass of a user records "now" (old mail never triggers; cursors are dropped on
 disconnect/disable so a reconnect also restarts from "now"); mail uses a timestamp cursor plus a seen-set
 (a 30-minute look-back catches late-synced mail); calendar fires at the first poll where `start - now <= minutes_before`

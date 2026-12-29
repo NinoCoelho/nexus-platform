@@ -97,6 +97,9 @@ from .routes_offboarding import user_router as handover_router
 from .routes_meeting import router as meeting_router
 from .routes_voice import router as voice_router
 from .standalone import StandaloneGuard, background, ensure_local_user
+from .events.dispatcher import Dispatcher
+from .events.producer import producer
+from .events.store import EventStore
 from .supervisor import OffboardedUserError, WorkerSupervisor
 
 
@@ -156,22 +159,12 @@ def create_app(config: PlatformConfig | None = None) -> FastAPI:
 
     relay_hub.set_hook_forwarder(_forward_hook)
 
-    def _deliver_to(path: str):
-        """Poller → owner's worker (``/workflows/events/<source>``). Never wakes an offboarded one."""
-
-        async def deliver(user_id: str, body: dict[str, Any]) -> int:
-            try:
-                handle = await supervisor.ensure(user_id)
-            except OffboardedUserError:
-                return 403
-            resp = await handle.client.post(path, json=body, timeout=15.0)
-            return int(resp.status_code)
-
-        return deliver
-
+    # Producers only queue; the dispatcher wakes workers and follows each delivery.
+    events = EventStore(config.data_dir / "events.db")
+    dispatcher = Dispatcher(events, store, supervisor)
     pollers = (
-        M365Poller(enterprise, _deliver_to("/workflows/events/m365")),
-        GooglePoller(enterprise, _deliver_to("/workflows/events/google")),
+        M365Poller(enterprise, producer(events, "m365")),
+        GooglePoller(enterprise, producer(events, "google")),
     )
     claude_code = ClaudeCodeTransport()  # the host's own CLI, behind a reserved host name
     upstream_client = httpx.AsyncClient(
@@ -198,6 +191,7 @@ def create_app(config: PlatformConfig | None = None) -> FastAPI:
 
             sweep_task = asyncio.create_task(_terminal_sweep())
         poll_tasks = [asyncio.create_task(p.run_forever()) for p in pollers]
+        poll_tasks.append(asyncio.create_task(dispatcher.run_forever()))
         if config.standalone:
             poll_tasks.append(asyncio.create_task(background(_app.state.platform)))
         try:
@@ -233,6 +227,7 @@ def create_app(config: PlatformConfig | None = None) -> FastAPI:
         auth=auth,
         quota=quota,
         supervisor=supervisor,
+        events=events,
         relay_hub=relay_hub,
         terminal_sandbox=terminal_sandbox,
         enterprise=enterprise,

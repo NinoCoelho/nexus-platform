@@ -71,8 +71,9 @@ class Executor:
         self.rollback_handler = rollback_handler
         self._sleep = sleep
 
-    def start(self, wf: Workflow, def_text: str, trigger: dict[str, Any] | None = None, owner: str | None = None) -> str:
-        return self.store.create_run(wf.id, definition_hash(def_text), trigger or {}, owner)
+    def start(self, wf: Workflow, def_text: str, trigger: dict[str, Any] | None = None, owner: str | None = None,
+              delivery_id: str | None = None) -> str:
+        return self.store.create_run(wf.id, definition_hash(def_text), trigger or {}, owner, delivery_id)
 
     def _ctx(self, run_id: str, run: dict[str, Any]) -> dict[str, Any]:
         trigger = run["trigger"]

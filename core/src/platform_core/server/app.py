@@ -59,7 +59,7 @@ _ROUTER_MODULES: tuple[str, ...] = (
     "site_credentials", "costs", "models", "local_llm", "mlx",
     # notifications, automation
     "notifications", "push", "skill_wizard", "tts", "webhook", "heartbeat",
-    "workflows", "dashboards", "cookies", "dream", "plans", "mcp", "jobs",
+    "workflows", "event_deliveries", "dashboards", "cookies", "dream", "plans", "mcp", "jobs",
     # platform surface
     "update", "ext", "ext_delegate", "bootstrap", "projects", "bots", "browser", "pair",
     "voice", "meeting",

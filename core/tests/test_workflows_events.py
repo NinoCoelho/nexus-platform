@@ -366,9 +366,10 @@ async def test_m365_event_starts_workflow_and_dedupes(env):
     svc.save("m", wf_yaml("m", "{type: m365, event: mail.received}").replace(
         "tool: echo}", "tool: echo, args: {s: '${trigger.event.subject}'}}"))
     svc.set_enabled("m", True)
-    assert svc.emit_m365("mail.received", {"subject": "Hi"}, "mail:abc") is True
-    assert svc.emit_m365("mail.received", {"subject": "Hi"}, "mail:abc") is False  # re-delivery
-    assert await svc.dispatch_pending() == 1
+    ev = {"event": "mail.received", "subject": "Hi"}
+    assert svc.match_event("m365.event", ev) == ["m"]
+    await svc.deliver("d1", "m", "m365.event", ev)
+    await svc.deliver("d1", "m", "m365.event", ev)  # re-delivery
     await settle(svc)
     assert [c[1]["s"] for c in calls] == ["Hi"]
 
@@ -536,9 +537,10 @@ async def test_google_event_starts_a_workflow_once(env):
     svc, calls, *_ = env
     svc.save("m", wf_yaml("m", "{type: google, event: mail.received}"))
     svc.set_enabled("m", True)
-    assert svc.emit_google("mail.received", {"subject": "Hi"}, "k") is True
-    assert svc.emit_google("mail.received", {"subject": "Hi"}, "k") is False
-    assert await svc.dispatch_pending() == 1
+    ev = {"event": "mail.received", "subject": "Hi"}
+    assert svc.match_event("google.event", ev) == ["m"]
+    await svc.deliver("d1", "m", "google.event", ev)
+    await svc.deliver("d1", "m", "google.event", ev)  # re-delivery
     await settle(svc)
     assert len(svc.store.list_runs("m")) == 1
 

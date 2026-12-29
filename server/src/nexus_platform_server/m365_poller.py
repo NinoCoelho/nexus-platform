@@ -8,7 +8,7 @@
 
 The gateway is the only place that holds Graph tokens, so it polls on behalf of each
 user whose workflows declared a need (``PUT /internal/m365/triggers``, table
-``m365_wants``) and pushes plain events to that user's worker (``/workflows/events/m365``).
+``m365_wants``) and queues plain events for them (``events/``).
 
 Rules:
 * Outbound calls only (no public endpoint, nothing to renew). One pass every

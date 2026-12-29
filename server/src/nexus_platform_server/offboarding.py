@@ -357,6 +357,7 @@ async def offboard_user(platform: Any, actor: str, user_id: str, reason_raw: Any
         )
     op_id = new_op_id()
     platform.enterprise.estore.set_user_status(user_id, "offboarded")
+    platform.events.clear_user(user_id)  # queued events of an offboarded account never run
     revoked = store.revoke_all_sessions(user_id)
     # No worker may outlive the state change (a running one would keep its triggers
     # and LLM access); handover re-spawns it on demand, read-only.
@@ -459,6 +460,7 @@ async def delete_user(platform: Any, actor: str, user_id: str, confirm_email: An
                 500, "could not remove the home directory", code="home_delete_failed"
             ) from exc
         store.delete_user_account(user_id)
+        platform.events.clear_user(user_id)
     except BaseException as exc:
         # Account row stays (the home may be partially gone): the delete can be retried.
         with _suppress():

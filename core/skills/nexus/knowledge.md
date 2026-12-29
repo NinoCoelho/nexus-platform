@@ -1550,6 +1550,8 @@ manual, api, cron (delegated to heartbeats; no own scheduler), webhook (`/webhoo
 ### Canvas editor, test and pin
 Visual canvas editor (`web/src/components/workflows/editor/`: FlowCanvas, StepDrawer, TriggerDrawer, VariablePicker, TestDialog). Test endpoints: `POST /workflows/{id}/trigger/test` (records sample data), `POST /workflows/{id}/stages/{sid}/test` (run one stage). A stage `pin:` mapping is test-only data: in test runs the stage does not execute and the pin becomes its output; real runs ignore it. Other routes: `/workflows/validate`, `/parse`, `/render`, `/triggers/catalog`, `/connectors`, `/runs/{run_id}[/resume]`.
 
+- Event queue (Microsoft 365 and Google triggers): events are queued on the gateway and kept until each matching workflow runs, so a worker that cannot start only delays them. More than 20 runs a minute of one workflow also only delays (nothing is dropped, for any event trigger). A delivery that cannot run (workflow disabled meanwhile, group without `can_workflows`) is retried later; a FAILED run, or one cut by a worker restart (`interrupted`), is never re-run by itself: check the workflow's run list and resume it (`manage_workflow action=resume run_id=...`). No queue screen yet.
+
 Keywords: workflow model, workflow reasoning, modelo do workflow, nível de reasoning, tool loop, workflow, workflow_manage, workflow-builder, can_workflows, YAML, trigger, cron, webhook, satellite sensor, hook, subflow, gate, mcp_tool, run_if, pin, canvas editor, fluxo de trabalho, automação, gatilho, etapa, editor visual
 
 ## published dashboards: dashboard_publish_manage, widgets, access, approval, refresh
