@@ -33,6 +33,7 @@ from typing import Any
 import httpx
 
 from .backup.boot import schedulers_paused
+from .events.turns import Turn, always
 from .capabilities import flag_allowed
 from .google import GoogleError
 from .google_client import GoogleClient, GoogleOpError
@@ -68,11 +69,13 @@ class GooglePoller:
         self._deliver = deliver
         self._clock = clock
 
-    async def run_forever(self) -> None:
+    async def run_forever(self, turn: Turn = always) -> None:
         while True:
             await asyncio.sleep(self._ent.google_config().poll_interval_s)
             try:
-                await self.poll_all()
+                with turn() as mine:  # one poller per home: see events/turns.py
+                    if mine:
+                        await self.poll_all()
             except Exception:  # noqa: BLE001 — the loop must outlive any one bad pass
                 log.exception("google poll pass failed")
 

@@ -11,11 +11,14 @@ is opened the swap happens (no root, no extra service unit).
 
 from __future__ import annotations
 
+import contextlib
 import json
 import logging
 import os
 import secrets
 import sys
+import time
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
@@ -56,11 +59,36 @@ def apply_pending(home: Path) -> bool:
     if not pending.exists() and not journal.exists():
         return False
     # nothing else may be serving or backing up this home while files move
-    with restore.gateway_lock(home, exclusive=True), engine.job_lock(home, wait=True):
+    with _exclusive_home(home), engine.job_lock(home, wait=True):
         if not pending.exists():  # crashed mid-swap: put the previous content back
             restore._Moves(journal).undo()
             return False
         return _apply_requested(home, pending)
+
+
+@contextlib.contextmanager
+def _exclusive_home(home: Path, wait_s: float = 120.0) -> Iterator[None]:
+    """The event producer holds the home shared for the length of one poll pass: wait it out."""
+    deadline = time.monotonic() + wait_s
+    while True:
+        lock = restore.gateway_lock(home, exclusive=True)
+        try:
+            lock.__enter__()
+            break
+        except BackupError:
+            if time.monotonic() > deadline:
+                raise
+            time.sleep(0.5)
+    try:
+        yield
+    finally:
+        lock.__exit__(None, None, None)
+
+
+def restore_pending(home: Path) -> bool:
+    """A restore was requested or is half done: nothing may write into the home."""
+    work = home / restore._WORK
+    return (work / _PENDING).exists() or (work / "journal.json").exists()
 
 
 def _apply_requested(home: Path, pending: Path) -> bool:

@@ -102,6 +102,7 @@ from .events.producer import producer
 from .events.routes import router as events_router
 from .events.signals import ReleaseAfterAdminChange
 from .events.store import EventStore
+from .events.turns import shared_turn
 from .supervisor import OffboardedUserError, WorkerSupervisor
 
 
@@ -192,7 +193,8 @@ def create_app(config: PlatformConfig | None = None) -> FastAPI:
                         await terminal_sandbox.sweep()
 
             sweep_task = asyncio.create_task(_terminal_sweep())
-        poll_tasks = [asyncio.create_task(p.run_forever()) for p in pollers]
+        poll_tasks = [asyncio.create_task(p.run_forever(shared_turn(config.data_dir, name)))
+                      for name, p in zip(("m365", "google"), pollers, strict=True)]
         poll_tasks.append(asyncio.create_task(dispatcher.run_forever()))
         if config.standalone:
             poll_tasks.append(asyncio.create_task(background(_app.state.platform)))

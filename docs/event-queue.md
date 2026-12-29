@@ -10,6 +10,17 @@ The poller only inserts, so events keep being collected while a worker cannot st
 takes each event to the worker, which answers with the matching workflows; every event x workflow
 pair is one *delivery*.
 
+## Producer process
+
+`python -m nexus_platform_server.events` polls the connectors and writes into `events.db`, so events
+keep being collected while the gateway is down or being updated (unit template:
+`scripts/nexus-events.service`). It is optional: without it the gateway polls by itself, and it takes
+over again whenever the producer stops (a file lock in `<home>/run/` decides, nothing to configure).
+The producer exits on purpose once a restore is requested or the databases were replaced; the service
+manager restarts it. The command line restore refuses while a poll is running: stop the producer
+first. If the whole machine is off nothing is collected; on return the pollers catch up with what the
+provider still has.
+
 ## Delivery states
 
 | State | Meaning |

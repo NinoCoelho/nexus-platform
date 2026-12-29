@@ -45,6 +45,7 @@ from urllib.parse import quote, unquote
 import httpx
 
 from .backup.boot import schedulers_paused
+from .events.turns import Turn, always
 from .capabilities import flag_allowed
 from .m365 import M365Error
 from .m365_ops import OpError, _addr, _drive_path, _get, _id, _odata_str
@@ -130,11 +131,13 @@ class M365Poller:
         self._clock = clock
 
     # lifecycle -------------------------------------------------------------------
-    async def run_forever(self) -> None:
+    async def run_forever(self, turn: Turn = always) -> None:
         while True:
             await asyncio.sleep(self._ent.m365_config().poll_interval_s)
             try:
-                await self.poll_all()
+                with turn() as mine:  # one poller per home: see events/turns.py
+                    if mine:
+                        await self.poll_all()
             except Exception:  # noqa: BLE001 — the loop must outlive any one bad pass
                 log.exception("m365 poll pass failed")
 

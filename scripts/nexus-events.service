@@ -1,0 +1,26 @@
+# Event producer of one Nexus Platform instance: keeps collecting Microsoft 365 / Google
+# events while the gateway is down or being updated. Optional: without it the gateway polls.
+#
+# Install (one per instance, e.g. nexus-events-opex.service), adjusting user, paths and home:
+#   cp scripts/nexus-events.service /etc/systemd/system/nexus-events.service
+#   systemctl daemon-reload && systemctl enable --now nexus-events
+# Then make the updater restart it too: NEXUS_UNITS="nexus-platform nexus-events" in the update
+# unit, and allow that restart in sudoers. No PartOf=: stopping the gateway must not stop it.
+
+[Unit]
+Description=Nexus Platform event producer
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=nexus
+WorkingDirectory=/home/nexus/nexus-platform
+Environment=NEXUS_PLATFORM_HOME=/home/nexus/.nexus-platform
+EnvironmentFile=-/home/nexus/.nexus-platform/secrets.env
+ExecStart=/home/nexus/nexus-platform/.venv/bin/python -m nexus_platform_server.events
+# Restart=always: it exits on purpose when a backup restore replaces the databases.
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

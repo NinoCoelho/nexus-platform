@@ -15,6 +15,7 @@ Nothing here logs a token, a code or an IdP response body.
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import logging
 import secrets
@@ -53,7 +54,9 @@ def _pkce_challenge(verifier: str) -> str:
 class M365Service:
     def __init__(self, ent: "Enterprise") -> None:
         self._ent = ent
-        self._access: dict[str, tuple[str, float]] = {}  # user_id -> (token, monotonic expiry)
+        # user_id -> (token, monotonic expiry, stored refresh token it came from)
+        self._access: dict[str, tuple[str, float, str]] = {}
+        self._locks: dict[str, asyncio.Lock] = {}
 
     # helpers -------------------------------------------------------------------
     def _secret(self, cfg: "M365Config") -> str:
@@ -150,15 +153,15 @@ class M365Service:
             upn = str(me.get("userPrincipalName") or "")
         except GraphError:
             pass  # cosmetic: the connection is valid without it
-        self._ent.estore.m365_save_token(
-            user_id, self._enc(refresh), str(data.get("scope") or " ".join(cfg.scopes)), upn
-        )
-        self._cache(user_id, data)
+        blob = self._enc(refresh)
+        self._ent.estore.m365_save_token(user_id, blob, str(data.get("scope") or " ".join(cfg.scopes)), upn)
+        self._cache(user_id, data, blob)
         return user_id
 
-    def _cache(self, user_id: str, data: dict[str, Any]) -> None:
+    def _cache(self, user_id: str, data: dict[str, Any], blob: str) -> None:
         ttl = int(data.get("expires_in") or 3600)
-        self._access[user_id] = (str(data["access_token"]), time.monotonic() + ttl)
+        # keyed by the stored token too: a disconnect or reconnect in another process drops it
+        self._access[user_id] = (str(data["access_token"]), time.monotonic() + ttl, blob)
 
     # status / disconnect --------------------------------------------------------------
     def status(self, user_id: str) -> dict[str, Any]:
@@ -187,35 +190,44 @@ class M365Service:
 
     # delegated Graph ------------------------------------------------------------------
     async def _access_token(self, user_id: str) -> str:
-        cached = self._access.get(user_id)
-        if cached and time.monotonic() < cached[1] - 60:
-            return cached[0]
-        cfg = self._ent.m365_config()
-        row = self._ent.estore.m365_get_token(user_id)
-        if not cfg.ready or row is None:
-            raise M365Error("not_connected", "Microsoft 365 is not connected", 409)
-        try:
-            data = await self._token_request(
-                cfg,
-                {
-                    "grant_type": "refresh_token",
-                    "refresh_token": self._dec(str(row["refresh_token_enc"])),
-                    "scope": str(row["scopes"]) or " ".join(cfg.scopes),
-                },
-            )
-        except M365Error as exc:
-            if exc.detail in ("invalid_grant", "interaction_required"):
-                # revoked / expired / password changed: force a fresh consent
-                self.disconnect(user_id)
-                raise M365Error("not_connected", "Microsoft 365 session expired; reconnect", 409) from exc
-            raise
-        new_refresh = str(data.get("refresh_token") or "")
-        if new_refresh:  # rotation
-            self._ent.estore.m365_save_token(
-                user_id, self._enc(new_refresh), str(row["scopes"]), str(row["upn"])
-            )
-        self._cache(user_id, data)
-        return str(data["access_token"])
+        async with self._locks.setdefault(user_id, asyncio.Lock()):
+            cfg = self._ent.m365_config()
+            for attempt in (1, 2):
+                row = self._ent.estore.m365_get_token(user_id)
+                if not cfg.ready or row is None:
+                    self._access.pop(user_id, None)
+                    raise M365Error("not_connected", "Microsoft 365 is not connected", 409)
+                blob = str(row["refresh_token_enc"])
+                cached = self._access.get(user_id)
+                if cached and cached[2] == blob and time.monotonic() < cached[1] - 60:
+                    return cached[0]
+                try:
+                    data = await self._token_request(
+                        cfg,
+                        {
+                            "grant_type": "refresh_token",
+                            "refresh_token": self._dec(blob),
+                            "scope": str(row["scopes"]) or " ".join(cfg.scopes),
+                        },
+                    )
+                    break
+                except M365Error as exc:
+                    if exc.detail not in ("invalid_grant", "interaction_required"):
+                        raise
+                    current = self._ent.estore.m365_get_token(user_id)
+                    if attempt == 1 and current and current["refresh_token_enc"] != blob:
+                        continue  # another process rotated it meanwhile
+                    # revoked / expired / password changed: force a fresh consent
+                    self._access.pop(user_id, None)
+                    self._ent.estore.m365_drop_dead_token(user_id, blob)
+                    raise M365Error("not_connected", "Microsoft 365 session expired; reconnect", 409) from exc
+            new_refresh = str(data.get("refresh_token") or "")
+            if new_refresh:  # rotation
+                new_blob = self._enc(new_refresh)
+                self._ent.estore.m365_rotate_token(user_id, blob, new_blob)
+                blob = new_blob
+            self._cache(user_id, data, blob)
+            return str(data["access_token"])
 
     def graph_for(self, http: httpx.AsyncClient, user_id: str) -> GraphClient:
         """Graph client acting as ``user_id``. The caller owns ``http``."""
