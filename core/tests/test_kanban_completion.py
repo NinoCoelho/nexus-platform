@@ -108,6 +108,19 @@ def test_overdue_excludes_completed_and_query_filter(board):
     assert vault_kanban.query_boards(completed=False) == []
 
 
+@pytest.mark.parametrize("flagged", [True, False])
+def test_query_counts_done_like_the_board_stats(board, flagged):
+    """A card that only sits in the done column (no completed_at) is not open work."""
+    path, todo, last, card = board
+    vault_kanban.move_card(path, card.id, last)  # before the flag: nothing marks it completed
+    if flagged:
+        vault_kanban.update_lane(path, last, {"done": True})
+    vault_kanban.add_card(path, todo, "open")
+    assert [h["title"] for h in vault_kanban.query_boards(completed=False)] == ["open"]
+    assert [h["title"] for h in vault_kanban.query_boards(completed=True)] == ["task"]
+    assert _board_stats(vault_kanban.read_board(path))["done"] == 1
+
+
 # --- HTTP routes ------------------------------------------------------------------
 
 from test_kanban_lane_bot import client  # noqa: E402,F401

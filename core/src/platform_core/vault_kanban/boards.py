@@ -58,20 +58,22 @@ def update_board(path: str, updates: dict[str, Any]) -> Board:
     return board
 
 
-def _board_stats(board: Board) -> dict[str, Any]:
-    """Cheap summary for the home cards: totals, per lane, running, failures, overdue.
-
-    "Done" = cards the people marked completed, plus cards sitting in a lane flagged
-    ``done``. Boards with no flagged lane fall back to the old heuristic (the last
-    lane, when there is more than one).
-    """
-    today = date.today().isoformat()
-    cards = [c for lane in board.lanes for c in lane.cards]
+def _done_ids(board: Board) -> set[int]:
+    """``id()`` of the cards that count as done: marked completed, or sitting in a lane flagged ``done``.
+    Boards with no flagged lane fall back to the old heuristic (the last lane, when there is more than one)."""
     done_lanes = [ln for ln in board.lanes if ln.done]
     if not done_lanes and len(board.lanes) > 1:
-        done_lanes = [board.lanes[-1]]  # legacy heuristic
-    done_ids = {id(c) for ln in done_lanes for c in ln.cards}
-    done_ids |= {id(c) for c in cards if c.completed}
+        done_lanes = [board.lanes[-1]]
+    done = {id(c) for ln in done_lanes for c in ln.cards}
+    done |= {id(c) for ln in board.lanes for c in ln.cards if c.completed}
+    return done
+
+
+def _board_stats(board: Board) -> dict[str, Any]:
+    """Cheap summary for the home cards: totals, per lane, running, failures, overdue ("done": ``_done_ids``)."""
+    today = date.today().isoformat()
+    cards = [c for lane in board.lanes for c in lane.cards]
+    done_ids = _done_ids(board)
     return {
         "total": len(cards),
         "done": len(done_ids),
@@ -139,6 +141,7 @@ def query_boards(
 
     Returns a flat list of hit dicts: ``{path, board_title, lane_id, lane_title,
     card_id, title, body, due, priority, labels, assignees, status, session_id}``.
+    ``completed`` means done as the board counts it (``_done_ids``), so lists and totals agree.
     All filters are AND-combined; a missing filter matches everything. ``text``
     is case-insensitive substring match against title + body + labels.
     """
@@ -160,13 +163,14 @@ def query_boards(
             board = parse(file["content"])
         except Exception:
             continue
+        done_ids = _done_ids(board)
         for ln in board.lanes:
             if lane and ln.id != lane and ln.title != lane:
                 continue
             for card in ln.cards:
                 if status and card.status != status:
                     continue
-                if completed is not None and card.completed != completed:
+                if completed is not None and (id(card) in done_ids) != completed:
                     continue
                 if completed_after and (not card.completed_at or card.completed_at < completed_after):
                     continue
