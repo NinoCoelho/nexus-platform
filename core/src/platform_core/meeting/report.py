@@ -22,6 +22,7 @@ from typing import Awaitable, Callable
 from .. import vault
 from . import ladder
 from .coverage import extractive
+from .presets import language
 from .profile import MeetingContext, system_block
 
 log = logging.getLogger(__name__)
@@ -78,11 +79,91 @@ _SYSTEM = (
     "TEMPLATE:\n{template}"
 )
 
-def ensure_template() -> None:
+DEFAULT_TEMPLATES = {
+    "pt": DEFAULT_TEMPLATE,
+    "en": """---
+type: meeting-report-template
+---
+
+# Meeting report template
+
+This file is the "meta prompt" of the final report: edit it freely. The text below is sent to the model with the
+transcript. You can use {{title}}, {{topic}}, {{date}} and {{duration}}.
+
+Write the report in the language the meeting was spoken in. Be objective, use only what is in the transcript and the
+notes, and mark your own inferences as "(to confirm)". Do not invent names, dates or numbers.
+
+Report structure (markdown):
+
+## Summary
+Five lines at most: what was discussed and the outcome.
+
+## Main points
+The subjects covered, in order, 1 to 3 lines each.
+
+## Decisions
+What was decided, who decided and why, when said.
+
+## Action items
+A table with the columns: Action | Owner | Due | Context. Use "—" when it was not said.
+
+## Problems and risks
+Problems raised, risks, blockers and dependencies, with the perceived severity (high/medium/low).
+
+## Open questions
+What was left unanswered and who could answer it.
+
+## Terms and acronyms
+Technical terms, acronyms and business processes mentioned, one line each.
+
+## Next steps
+What happens after this meeting and when.
+""",
+    "es": """---
+type: meeting-report-template
+---
+
+# Plantilla del informe de la reunión
+
+Este archivo es el "meta prompt" del informe final: edítalo libremente. El texto de abajo se envía al modelo junto con
+la transcripción. Puedes usar {{title}}, {{topic}}, {{date}} y {{duration}}.
+
+Escribe el informe en el idioma en que se habló la reunión. Sé objetivo, usa solo lo que está en la transcripción y
+las notas, y marca tus deducciones como "(por confirmar)". No inventes nombres, plazos ni cifras.
+
+Estructura del informe (markdown):
+
+## Resumen
+Cinco líneas como máximo: qué se trató y el resultado.
+
+## Puntos principales
+Los temas tratados, en orden, de 1 a 3 líneas cada uno.
+
+## Decisiones
+Qué se decidió, quién y por qué, cuando se diga.
+
+## Acciones
+Tabla con las columnas: Acción | Responsable | Plazo | Contexto. Usa "—" cuando no se haya dicho.
+
+## Problemas y riesgos
+Problemas, riesgos, bloqueos y dependencias, con la gravedad percibida (alta/media/baja).
+
+## Preguntas abiertas
+Lo que quedó sin respuesta y quién podría responder.
+
+## Términos y siglas
+Términos técnicos, siglas y procesos citados, una línea cada uno.
+
+## Próximos pasos
+Qué ocurre después de esta reunión y cuándo.
+""",
+}
+
+def ensure_template(lang: str | None = None) -> None:
     """Creates the default template the first time; never touches one the user already has."""
     try:
         if not vault.resolve_path(TEMPLATE_PATH).exists():
-            vault.write_file(TEMPLATE_PATH, DEFAULT_TEMPLATE)
+            vault.write_file(TEMPLATE_PATH, DEFAULT_TEMPLATES[language(lang)])
     except Exception:  # noqa: BLE001 — plan mode / shared folder: the report falls back to the built-in default
         log.warning("[meeting] cannot create the report template", exc_info=True)
 

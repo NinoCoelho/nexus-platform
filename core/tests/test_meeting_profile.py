@@ -277,8 +277,21 @@ def test_example_profiles_are_created_once_and_stay_deleted(vault_root):
     from platform_core.meeting.profile import list_profiles
 
     ensure_presets()
-    assert {p["id"] for p in list_profiles()} == {pid for pid, _, _ in PRESETS}
+    assert {p["id"] for p in list_profiles()} == {pid for pid, _, _ in PRESETS["pt"]}
     assert load_profile("vendas").persona.startswith("Você está ajudando o usuário, que é vendedor")
     (vault_root / "meetings/_profiles/vendas.md").unlink()
     ensure_presets()
     assert "vendas" not in {p["id"] for p in list_profiles()}
+
+
+def test_example_profiles_follow_the_language_and_carry_a_summary(vault_root):
+    from platform_core.meeting.presets import PRESETS, ensure_presets
+    from platform_core.meeting.profile import list_profiles
+    from platform_core.meeting.report import TEMPLATE_PATH, ensure_template
+
+    assert {p[0] for p in PRESETS["en"]} == {p[0] for p in PRESETS["es"]} == {p[0] for p in PRESETS["pt"]}
+    ensure_presets("en-US")
+    ensure_template("es")
+    sales = next(p for p in list_profiles() if p["id"] == "vendas")
+    assert sales["name"] == "Sales" and sales["summary"].startswith("You are helping the user")
+    assert "Plantilla del informe" in (vault_root / TEMPLATE_PATH).read_text(encoding="utf-8")
