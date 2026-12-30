@@ -270,7 +270,7 @@ export function boardRows(boards: BoardLike[]): BoardRow[] {
     .sort((a, b) => b.total - a.total || a.title.localeCompare(b.title));
 }
 
-export type Kpis = { pending: number; overdue: number; cards: number; events: number; completedCards: number; totalCards: number };
+export type Kpis = { pending: number; overdue: number; boardsOverdue: number; cards: number; events: number; completedCards: number; totalCards: number };
 
 /** Headline numbers: what is on my plate, what is late, and how the boards I can see are doing. */
 export function overviewKpis(pending: PendingItem[], boards: BoardRow[], today: string): Kpis {
@@ -279,6 +279,7 @@ export function overviewKpis(pending: PendingItem[], boards: BoardRow[], today: 
     overdue: pending.filter((p) => isOverdue(p.due, today)).length,
     cards: pending.filter((p) => p.kind === "card").length,
     events: pending.filter((p) => p.kind === "event").length,
+    boardsOverdue: boards.reduce((n, b) => n + b.overdue, 0),
     completedCards: boards.reduce((n, b) => n + b.done, 0),
     totalCards: boards.reduce((n, b) => n + b.total, 0),
   };
@@ -403,4 +404,30 @@ export function teamRows(open: TeamHit[], done: TeamHit[], today: string): TeamR
   }
   return [...rows.values()].sort((a, b) =>
     Number(!a.who) - Number(!b.who) || b.overdue - a.overdue || b.open.length - a.open.length || a.who.localeCompare(b.who));
+}
+
+export type TeamSort = "who" | "open" | "overdue" | "done";
+
+/** Numbers sort biggest first and names A-Z; ``reverse`` flips it. Ties fall back to the name. */
+export function sortTeam(rows: TeamRow[], by: TeamSort, reverse = false): TeamRow[] {
+  const value = (r: TeamRow) => (by === "open" ? r.open.length : by === "done" ? r.done.length : r.overdue);
+  return [...rows].sort((a, b) => {
+    const d = by === "who" ? a.who.localeCompare(b.who) : value(b) - value(a);
+    return (reverse ? -d : d) || a.who.localeCompare(b.who);
+  });
+}
+
+export type BotRun = { id: string; title: string; updated_at: number; bot: string };
+export type RunGroup = { key: string; bot: string; title: string; runs: BotRun[] };
+
+/** Runs of one bot with the same title are one row (newest first, and the groups by their newest run). */
+export function groupRuns(runs: BotRun[]): RunGroup[] {
+  const groups = new Map<string, RunGroup>();
+  for (const r of [...runs].sort((a, b) => b.updated_at - a.updated_at)) {
+    const key = `${r.bot}\u0000${r.title}`;
+    const g = groups.get(key);
+    if (g) g.runs.push(r);
+    else groups.set(key, { key, bot: r.bot, title: r.title, runs: [r] });
+  }
+  return [...groups.values()];
 }

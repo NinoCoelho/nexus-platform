@@ -3,30 +3,25 @@
 // See LICENSE for details.
 // Commercial use requires a separate license.
 
-// Team: who has what on the boards I can already see, what got done this week, and what my
-// bots ran on their own.
+// Team: who has what on the boards I can already see, what got done this week, and the cards nobody owns.
 
-import { useCallback, useEffect, useRef, useState } from "react";
-import { api } from "../../api";
-import { useT } from "../../i18n";
+import { Fragment, useCallback, useEffect, useRef, useState } from "react";
+import { ChevronDown, ChevronRight } from "lucide-react";
+import { useT, type I18nKey } from "../../i18n";
 import { Button } from "../Button";
 import { kanban, type CardHit } from "../kanban/api";
-import { useNotifications } from "../notifications/NotificationsProvider";
 import CardOpener from "./CardOpener";
-import { teamRows, type TeamCard } from "./model";
-import { Avatar, Empty, PaneIntro, When, type Guard } from "./parts";
+import { sortTeam, teamRows, type TeamCard, type TeamSort } from "./model";
+import { Avatar, Empty, PaneIntro, type Guard } from "./parts";
 
 const LIMIT = 500;
-const RUNS = 10;
-
-type Run = { id: string; title: string; updated_at: number; bot: string };
+const COLUMNS: TeamSort[] = ["who", "open", "overdue", "done"];
 
 export default function TeamPane({ guard }: { guard: Guard }) {
   const { t } = useT();
-  const { peekSession } = useNotifications();
   const [data, setData] = useState<{ open: CardHit[]; done: CardHit[] } | null>(null);
-  const [runs, setRuns] = useState<Run[]>([]);
   const [who, setWho] = useState<string | null>(null);
+  const [sort, setSort] = useState<{ by: TeamSort; reverse: boolean }>({ by: "overdue", reverse: false });
   const [card, setCard] = useState<{ path: string; id: string } | null>(null);
   const [gone, setGone] = useState(false);
   const since = useRef(new Date(Date.now() - 7 * 86400_000).toISOString().slice(0, 19) + "Z");
@@ -40,22 +35,11 @@ export default function TeamPane({ guard }: { guard: Guard }) {
   }), [guard]);
   useEffect(() => { void load(); }, [load]);
 
-  useEffect(() => {
-    // Extra information: a bot that cannot be read must not break the team numbers.
-    void (async () => {
-      const bots = await api<{ id: string; handle?: string; name?: string; kind?: string }[]>("GET", "/api/bots")
-        .catch(() => []);
-      const all = await Promise.all(bots.filter((b) => b.kind !== "main").slice(0, 20).map((b) =>
-        api<{ id: string; title: string; updated_at: number }[]>("GET", `/api/bots/${encodeURIComponent(b.id)}/activity?limit=${RUNS}`)
-          .then((rows) => rows.map((r) => ({ ...r, bot: b.handle || b.name || b.id })))
-          .catch(() => [] as Run[])));
-      setRuns(all.flat().sort((a, b) => b.updated_at - a.updated_at).slice(0, RUNS));
-    })();
-  }, []);
-
   if (!data) return <p className="co-hint">{t("common.loading")}</p>;
   const today = new Date().toLocaleDateString("en-CA");
   const rows = teamRows(data.open, data.done, today);
+  const nobody = rows.find((r) => !r.who);
+  const people = sortTeam(rows.filter((r) => r.who), sort.by, sort.reverse);
   const partial = data.open.length >= LIMIT || data.done.length >= LIMIT;
   const list = (title: string, cards: TeamCard[]) => cards.length > 0 && (
     <>
@@ -85,39 +69,60 @@ export default function TeamPane({ guard }: { guard: Guard }) {
         {partial && <p className="co-hint">{t("collab.team.partial", { n: LIMIT })}</p>}
         {gone && <p className="co-error" role="alert">{t("collab.inbox.gone")}</p>}
         {!rows.length && <Empty title={t("collab.team.emptyTitle")} text={t("collab.team.emptyText")} />}
-        <ul className="co-team">
-          {rows.map((r) => (
-            <li key={r.who || "-"} className="co-card">
-              <button type="button" className="co-team-head" aria-expanded={who === r.who}
-                onClick={() => setWho(who === r.who ? null : r.who)}>
-                <Avatar label={r.who || "?"} />
-                <strong className="co-grow">{r.who || t("collab.team.unassigned")}</strong>
-                <span className="co-sub">{t("collab.team.open", { n: r.open.length })}</span>
-                <span className={`co-sub${r.overdue ? " co-late" : ""}`}>{t("collab.team.overdue", { n: r.overdue })}</span>
-                <span className="co-sub">{t("collab.team.done", { n: r.done.length })}</span>
-              </button>
-              {who === r.who && <div>{list(t("collab.team.openTitle"), r.open)}{list(t("collab.team.doneTitle"), r.done)}</div>}
-            </li>
-          ))}
-        </ul>
-      </section>
 
-      {runs.length > 0 && (
-        <section aria-label={t("collab.team.runs")}>
-          <PaneIntro title={t("collab.team.runs")} text={t("collab.team.runsHint")} />
-          <ul className="co-feed">
-            {runs.map((r) => (
-              <li key={r.id} className="co-feed-row">
-                <div className="co-grow">
-                  <p className="co-feed-title">{r.title}</p>
-                  <p className="co-sub">@{r.bot} · <When iso={new Date(r.updated_at * 1000).toISOString()} /></p>
-                </div>
-                <Button size="compact" variant="secondary" onClick={() => peekSession(r.id)}>{t("collab.inbox.view")}</Button>
-              </li>
-            ))}
-          </ul>
-        </section>
-      )}
+        {nobody && nobody.open.length > 0 && (
+          <div className="co-callout">
+            <div className="co-callout-head">
+              <p className="co-grow">
+                <strong>{t("collab.team.noOwner", { n: nobody.open.length })}</strong>
+                {nobody.overdue > 0 && <span className="co-late"> · {t("collab.team.noOwnerLate", { n: nobody.overdue })}</span>}
+                <span className="co-sub">{t("collab.team.noOwnerHint")}</span>
+              </p>
+              <Button size="compact" variant="secondary" aria-expanded={who === ""} onClick={() => setWho(who === "" ? null : "")}>
+                {who === "" ? t("collab.team.hide") : t("collab.team.review")}
+              </Button>
+            </div>
+            {who === "" && list(t("collab.team.openTitle"), [...nobody.open].sort((a, b) => Number(b.late) - Number(a.late)))}
+          </div>
+        )}
+
+        {people.length > 0 && (
+          <table className="co-table">
+            <thead>
+              <tr>
+                {COLUMNS.map((c) => (
+                  <th key={c} className={c === "who" ? "" : "co-num"} aria-sort={sort.by !== c ? "none" : (c === "who") !== sort.reverse ? "ascending" : "descending"}>
+                    <button type="button" className="co-link" onClick={() => setSort({ by: c, reverse: sort.by === c && !sort.reverse })}>
+                      {t(`collab.team.col.${c}` as I18nKey)}{sort.by === c ? ((c === "who") !== sort.reverse ? " ↑" : " ↓") : ""}
+                    </button>
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {people.map((r) => (
+                <Fragment key={r.who}>
+                  <tr className="co-person" onClick={() => setWho(who === r.who ? null : r.who)}>
+                    <td>
+                      <button type="button" className="co-link co-who" aria-expanded={who === r.who}>
+                        {who === r.who ? <ChevronDown size={14} aria-hidden /> : <ChevronRight size={14} aria-hidden />}
+                        <Avatar label={r.who} />
+                        <span className="co-grow">{r.who}</span>
+                      </button>
+                    </td>
+                    <td className="co-num">{r.open.length}</td>
+                    <td className={`co-num${r.overdue ? " co-late" : ""}`}>{r.overdue}</td>
+                    <td className="co-num">{r.done.length}</td>
+                  </tr>
+                  {who === r.who && (
+                    <tr><td colSpan={COLUMNS.length}>{list(t("collab.team.openTitle"), r.open)}{list(t("collab.team.doneTitle"), r.done)}</td></tr>
+                  )}
+                </Fragment>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </section>
 
       {card && (
         <CardOpener path={card.path} cardId={card.id} onClose={() => setCard(null)} onChanged={() => void load()}

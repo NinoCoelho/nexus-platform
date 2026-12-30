@@ -20,7 +20,7 @@ export type Req = {
   id: string; folder_id: string; folder_name: string; requester_email: string; role: Role;
   note: string; status: "pending" | "approved" | "denied";
 };
-export type TabId = "inbox" | "folders" | "skills" | "team";
+export type TabId = "inbox" | "folders" | "skills" | "team" | "runs";
 
 export default function InboxPane({ items, unread, guard, reload, goTab, openFolder, onOpenInVault, me = "" }: {
   items: InboxItem[];
