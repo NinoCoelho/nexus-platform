@@ -214,6 +214,8 @@ function Shell() {
   const suggestionCount = useSuggestionCount(me !== null, view);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  // Kept here so that looking at an attachment in the vault and coming back reopens the same meeting.
+  const [openMeetingId, setOpenMeetingId] = useState<string | null>(null);
   useEffect(() => {
     const onOpen = () => setSettingsOpen(true);
     window.addEventListener(OPEN_SETTINGS_EVENT, onOpen);
@@ -473,7 +475,7 @@ function Shell() {
           collapsed={collapsed}
           quotaPct={showQuota ? usedPct : null}
           onSettings={() => setSettingsOpen(true)}
-          onLogout={() => { setToken(null); setMe(null); setView("auth"); }}
+          onLogout={() => { setToken(null); setMe(null); setOpenMeetingId(null); setView("auth"); }}
         />
         {!collapsed && (
           <div
@@ -529,6 +531,8 @@ function Shell() {
         {view === "meetings" && (
           <Suspense fallback={<p className="ax-note ax-loading">{t("common.loading")}</p>}>
             <Meetings
+              openId={openMeetingId}
+              onOpen={setOpenMeetingId}
               onOpenInVault={(path) => { setPendingVaultPath(path); setView("vault"); }}
               onOpenInChat={openSessionInChat}
             />

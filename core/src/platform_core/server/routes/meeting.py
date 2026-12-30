@@ -129,7 +129,7 @@ async def meeting_ws(ws: WebSocket) -> None:
     engine = InsightEngine(make_complete(getattr(ws.app.state, "agent", None)), emit, _start_language(start)[:2], context=mctx, kb=KbRetriever(mctx))
     jobs: set[asyncio.Task] = set()
     drafts: list[tuple[str, str]] = []  # (label, vault path) of what the user asked for during the meeting
-    meeting_report.ensure_template()
+    meeting_report.ensure_template(_start_language(start))
 
     async def emit_and_feed(ev: dict) -> None:
         # the insight engine reads exactly what the transcript file got
@@ -354,10 +354,12 @@ def meeting_targets() -> dict:
 
 
 @router.get("/meetings/profiles")
-def meeting_profiles() -> dict:
+def meeting_profiles(lang: str = "") -> dict:
     """The meeting profiles in the vault (``meetings/_profiles/*.md``): who the user can be in a meeting."""
     _gate()
-    ensure_presets()
+    lang = lang or account_language() or ""
+    ensure_presets(lang)
+    meeting_report.ensure_template(lang)  # the screen links to it before any meeting was recorded
     return {"profiles": list_profiles()}
 
 

@@ -5,6 +5,7 @@
 
 // Client of the worker's /meetings routes (through the gateway).
 import { api } from "../../api";
+import { getLang } from "../../i18n";
 import { appFetch, httpError } from "../apps/http";
 
 export interface MeetingSummary {
@@ -32,7 +33,7 @@ export interface Targets {
   boards: { path: string; title: string; lanes: { id: string; title: string }[] }[];
   calendars: { path: string; title: string }[];
 }
-export interface Profile { id: string; name: string }
+export interface Profile { id: string; name: string; summary?: string }
 
 const at = (id: string) => `/api/meetings/${encodeURIComponent(id)}`;
 
@@ -48,7 +49,7 @@ export const meetings = {
   targets: () => api<Targets>("GET", "/api/meetings/targets"),
   send: (body: { meeting_id: string; items: ActionItem[]; board?: string; lane?: string; calendar?: string }) =>
     api<{ cards: number; events: number; errors: string[] }>("POST", "/api/meetings/actions", body),
-  profiles: () => api<{ profiles: Profile[] }>("GET", "/api/meetings/profiles").then((r) => r.profiles),
+  profiles: () => api<{ profiles: Profile[] }>("GET", `/api/meetings/profiles?${new URLSearchParams({ lang: getLang() })}`).then((r) => r.profiles),
 
   async exportZip(id: string): Promise<Blob> {
     const res = await appFetch(`${at(id)}/export`);

@@ -93,7 +93,7 @@ def load_profile(profile_id: object) -> MeetingContext:
 
 
 def list_profiles() -> list[dict]:
-    """``[{id, name, refs}]`` of the profiles in the vault (for the satellite's picker), by name."""
+    """``[{id, name, summary, refs, template}]`` of the profiles in the vault, by name."""
     try:
         folder = vault.resolve_path(PROFILES_DIR)
         files = sorted(folder.glob("*.md")) if folder.is_dir() else []
@@ -104,7 +104,8 @@ def list_profiles() -> list[dict]:
         if not _ID_RE.match(f.stem):
             continue
         ctx = load_profile(f.stem)
-        out.append({"id": f.stem, "name": ctx.name or f.stem, "refs": len(ctx.refs), "template": bool(ctx.report_template)})
+        summary = next((ln.lstrip("-*# ").strip() for ln in ctx.persona.splitlines() if ln.strip()), "")
+        out.append({"id": f.stem, "name": ctx.name or f.stem, "summary": summary[:200], "refs": len(ctx.refs), "template": bool(ctx.report_template)})
     return sorted(out, key=lambda x: x["name"].lower())
 
 
