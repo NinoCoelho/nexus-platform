@@ -162,7 +162,7 @@ export default function OverviewPane({ me, guard, onOpenInVault, version }: Prop
                 </button>
                 <div className="co-bar" role="img" aria-label={b.lanes.map((l) => `${l.title}: ${l.count}`).join(", ")}>
                   {b.lanes.filter((l) => l.count > 0).map((l, i) => (
-                    <span key={l.id ?? i} className={`co-seg${l.done ? " co-seg-done" : ""}`} style={{ flexGrow: l.count }} title={`${l.title}: ${l.count}`} />
+                    <span key={l.id ?? i} className={`co-bar-seg${l.done ? " co-bar-seg-done" : ""}`} style={{ flexGrow: l.count }} title={`${l.title}: ${l.count}`} />
                   ))}
                 </div>
                 <ul className="co-lanes">

@@ -42,6 +42,7 @@
 .co-note { margin: var(--space-2) 0 0; padding: var(--space-2) var(--space-3); border-left: 2px solid var(--border-strong); color: var(--text-secondary); font-size: var(--text-sm); }
 .co-field { display: inline-flex; flex-direction: column; gap: 2px; font-size: 11px; color: var(--text-muted); margin-right: auto; }
 .co-feed { list-style: none; margin: 0; padding: 0; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface); }
+.co-feed:empty { display: none; }
 .co-feed-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); padding: var(--space-3) var(--space-4); }
 .co-feed-row + .co-feed-row { border-top: 1px solid var(--border); }
 .co-feed-title { margin: 0; font-size: var(--text-sm); }
@@ -123,17 +124,19 @@
 .co-link:hover .co-feed-title, .co-link:focus-visible .co-feed-title { text-decoration: underline; }
 .co-boards { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; list-style: none; margin: 0 0 8px; padding: 0; }
 .co-board { display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; border: 1px solid var(--border, #e3e3e3); border-radius: 10px; }
-.co-board-head { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; background: none; border: 0; padding: 0; cursor: pointer; font: inherit; color: inherit; text-align: left; }
+.co-board-head { height: auto; line-height: 1.4; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; background: none; border: 0; padding: 0; cursor: pointer; font: inherit; color: inherit; text-align: left; }
 .co-bar { display: flex; height: 8px; border-radius: 4px; overflow: hidden; background: var(--border, #e3e3e3); gap: 1px; }
-.co-seg { background: var(--accent, #4a6cf7); opacity: .55; min-width: 4px; }
-.co-seg-done { background: var(--success, #2e9e5b); opacity: 1; }
+/* not .co-seg: that is the people picker's segmented control */
+.co-bar-seg { background: var(--accent, #4a6cf7); opacity: .55; min-width: 4px; }
+.co-bar-seg-done { background: var(--success, #2e9e5b); opacity: 1; }
 .co-lanes { display: flex; flex-wrap: wrap; gap: 4px 12px; list-style: none; margin: 0; padding: 0; font-size: 12px; }
 .co-lanes li { display: flex; gap: 4px; }
 .co-icon-spacer { display: inline-block; width: 40px; flex-shrink: 0; }
 
 .co-filters { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-bottom: var(--space-2); }
 .co-filters .input { width: auto; flex: 1 1 220px; }
-.co-day { margin: var(--space-3) 0 var(--space-1); font-size: 11px; font-weight: 600; text-transform: uppercase; color: var(--text-muted); }
+/* .co h4 would win over a single class */
+.co .co-day { margin: var(--space-3) 0 var(--space-1); font-size: 11px; font-weight: 600; text-transform: uppercase; color: var(--text-muted); }
 .co-history > summary { cursor: pointer; font-weight: 600; font-size: var(--text-sm); margin-bottom: var(--space-2); }
 .co-team { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-2); }
-.co-team-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); width: 100%; background: none; border: 0; padding: 0; color: inherit; cursor: pointer; text-align: left; }
+.co-team-head { height: auto; display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); width: 100%; background: none; border: 0; padding: 0; color: inherit; cursor: pointer; text-align: left; }
