@@ -34,7 +34,6 @@ export default function OverviewPane({ me, guard, onOpenInVault, version }: Prop
   const [boards, setBoards] = useState<BoardSummary[]>([]);
   const [cards, setCards] = useState<CardHit[]>([]);
   const [events, setEvents] = useState<cal.CalendarEvent[]>([]);
-  const [loaded, setLoaded] = useState(false);
   const [failed, setFailed] = useState(false);
   const [allPending, setAllPending] = useState(false);
   const [allBoards, setAllBoards] = useState(false);
@@ -57,7 +56,6 @@ export default function OverviewPane({ me, guard, onOpenInVault, version }: Prop
     setEvents(e.status === "fulfilled" ? e.value : []);
     // 403 means the feature is off for this user: nothing to show, not a failure.
     setFailed(res.some((r) => r.status === "rejected" && !(r.reason instanceof ApiError && r.reason.status === 403)));
-    setLoaded(true);
   }), [guard, me]);
   useEffect(() => { void load(); }, [load, version]);
 
@@ -101,17 +99,25 @@ export default function OverviewPane({ me, guard, onOpenInVault, version }: Prop
         </p>
       )}
 
-      {!failed && <section aria-label={t("collab.overview.indicators")}>
-        <ul className="co-kpis">
-          <Kpi label={t("collab.overview.kpi.pending")} value={kpis.pending} />
-          <Kpi label={t("collab.overview.kpi.overdue")} value={kpis.overdue} tone={kpis.overdue ? "warn" : undefined} />
-          <Kpi label={t("collab.overview.kpi.completed")} value={`${kpis.completedCards}/${kpis.totalCards}`} />
-        </ul>
+      {!failed && <section aria-label={t("collab.overview.indicators")} className="co-kpi-groups">
+        <div>
+          <h3 className="co-kpi-title">{t("collab.overview.mine")}</h3>
+          <ul className="co-kpis">
+            <Kpi label={t("collab.overview.kpi.pending")} value={kpis.pending} />
+            <Kpi label={t("collab.overview.kpi.overdue")} value={kpis.overdue} tone={kpis.overdue ? "warn" : undefined} />
+          </ul>
+        </div>
+        <div>
+          <h3 className="co-kpi-title">{t("collab.overview.allBoards")}</h3>
+          <ul className="co-kpis">
+            <Kpi label={t("collab.overview.kpi.overdue")} value={kpis.boardsOverdue} tone={kpis.boardsOverdue ? "warn" : undefined} />
+            <Kpi label={t("collab.overview.kpi.completed")} value={`${kpis.completedCards}/${kpis.totalCards}`} />
+          </ul>
+        </div>
       </section>}
 
-      <section aria-label={t("collab.overview.pending")}>
+      {pending.length > 0 && <section aria-label={t("collab.overview.pending")}>
         <h3 className="co-h3">{t("collab.overview.pending")}</h3>
-        {loaded && !failed && !pending.length && <p className="co-sub">{t("collab.overview.pendingEmpty")}</p>}
         <ul className="co-feed">
           {shownPending.shown.map((it) => (
             <li key={it.key} className="co-feed-row">
@@ -148,7 +154,7 @@ export default function OverviewPane({ me, guard, onOpenInVault, version }: Prop
         {shownPending.hidden > 0 && !allPending && (
           <Button variant="ghost" size="compact" onClick={() => setAllPending(true)}>{t("collab.overview.seeAll", { n: shownPending.hidden })}</Button>
         )}
-      </section>
+      </section>}
 
       {rows.length > 0 && (
         <section aria-label={t("collab.overview.boards")}>
@@ -158,12 +164,13 @@ export default function OverviewPane({ me, guard, onOpenInVault, version }: Prop
               <li key={b.path} className="co-board">
                 <button type="button" className="co-board-head" onClick={() => onOpenInVault(b.path)} title={t("collab.overview.goBoard")}>
                   <strong>{b.title}</strong>
-                  <span className="co-sub">{t("collab.overview.boardSummary", { done: b.done, total: b.total, pct: b.pct })}{b.overdue ? ` · ${t("collab.overview.boardOverdue", { n: b.overdue })}` : ""}</span>
+                  <span className="co-sub">
+                    {t("collab.overview.boardSummary", { done: b.done, total: b.total, pct: b.pct })}
+                    {b.overdue ? <span className="co-late"> · {t("collab.overview.boardOverdue", { n: b.overdue })}</span> : null}
+                  </span>
                 </button>
-                <div className="co-bar" role="img" aria-label={b.lanes.map((l) => `${l.title}: ${l.count}`).join(", ")}>
-                  {b.lanes.filter((l) => l.count > 0).map((l, i) => (
-                    <span key={l.id ?? i} className={`co-bar-seg${l.done ? " co-bar-seg-done" : ""}`} style={{ flexGrow: l.count }} title={`${l.title}: ${l.count}`} />
-                  ))}
+                <div className="co-bar" role="progressbar" aria-label={b.title} aria-valuemin={0} aria-valuemax={100} aria-valuenow={b.pct}>
+                  <span style={{ width: `${b.pct}%` }} />
                 </div>
                 <ul className="co-lanes">
                   {b.lanes.map((l, i) => <li key={l.id ?? i}><span>{l.title}</span><b>{l.count}</b></li>)}

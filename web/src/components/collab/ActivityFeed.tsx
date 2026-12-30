@@ -6,7 +6,7 @@
 // Activity: what other people did that concerns me. Filtered, searched and paged on the server.
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { FolderOpen, Mail, MailOpen } from "lucide-react";
+import { FolderOpen } from "lucide-react";
 import { api } from "../../api";
 import { fmtDate, useT, type I18nKey } from "../../i18n";
 import { Button } from "../Button";
@@ -137,9 +137,8 @@ export default function ActivityFeed({ version, unread, guard, reload, goTab, op
                   </p>
                 </div>
                 <Button size="compact" variant="ghost" onClick={() => void setRead([it.id], !it.read_at)}
-                  aria-label={t(it.read_at ? "collab.inbox.markUnread" : "collab.inbox.markRead")}
-                  title={t(it.read_at ? "collab.inbox.markUnread" : "collab.inbox.markRead")}>
-                  {it.read_at ? <Mail size={14} /> : <MailOpen size={14} />}
+>
+                  {t(it.read_at ? "collab.inbox.markUnread" : "collab.inbox.markRead")}
                 </Button>
                 {canOpen(it) && <Button size="compact" variant="secondary" onClick={() => open(it)}>{openLabel(it)}</Button>}
               </li>

@@ -9,7 +9,7 @@ import {
   roleRank, canWrite, canManage, inboxKindKey, inboxTarget, unreadCount, pendingAccess,
   subjectLabel, validFolderName, sharedPath, granteeName, initials, relativeTime, shareableSkills,
   sharedWithSummary, pendingFirst,
-  pendingItems, isOverdue, limitRows, boardRows, overviewKpis, dayOf, groupByDay, activityQuery, auditKey, freshItems, dueReminders, teamRows,
+  pendingItems, isOverdue, limitRows, boardRows, overviewKpis, dayOf, groupByDay, activityQuery, auditKey, freshItems, dueReminders, teamRows, sortTeam, groupRuns,
   unreadByBot, bellItems, newsKey, noticeSession, mergeInbox,
 } from "./model.ts";
 
@@ -123,7 +123,7 @@ test("overdue, limits, board rows and kpis", () => {
   assert.equal(rows[0].lanes[1].done, true);
   const pending = pendingItems([{ path: "a.md", board_title: "A", lane_id: "t", card_id: "1", title: "x", due: "2026-01-01" }], []);
   assert.deepEqual(overviewKpis(pending, rows, "2026-01-05"),
-    { pending: 1, overdue: 1, cards: 1, events: 0, completedCards: 1, totalCards: 4 });
+    { boardsOverdue: rows.reduce((n, b) => n + b.overdue, 0), pending: 1, overdue: 1, cards: 1, events: 0, completedCards: 1, totalCards: 4 });
 });
 
 test("completion notices are activity and open the item", () => {
@@ -229,4 +229,15 @@ test("bot notices: bell lines, per-bot unread and the chat they lead to", () => 
   assert.equal(noticeSession(items[0]), "s1");
   assert.equal(noticeSession(items[5]), "");
   assert.deepEqual(mergeInbox([item(5, "bot_message")], [item(7, "alarm"), item(5, "bot_message")]).map((i) => i.id), [7, 5]);
+});
+
+test("team sorting and run grouping", () => {
+  const row = (who, open, overdue) => ({ who, open: Array(open).fill({}), done: [], overdue });
+  const rows = [row("b", 1, 2), row("a", 3, 0), row("c", 3, 0)];
+  assert.deepEqual(sortTeam(rows, "overdue").map((r) => r.who), ["b", "a", "c"]);
+  assert.deepEqual(sortTeam(rows, "open").map((r) => r.who), ["a", "c", "b"]);
+  assert.deepEqual(sortTeam(rows, "who", true).map((r) => r.who), ["c", "b", "a"]);
+  const run = (id, title, updated_at, bot = "x") => ({ id, title, updated_at, bot });
+  const groups = groupRuns([run("1", "mail", 1), run("2", "file", 2), run("3", "mail", 3), run("4", "mail", 0, "y")]);
+  assert.deepEqual(groups.map((g) => [g.bot, g.title, g.runs.map((r) => r.id)]), [["x", "mail", ["3", "1"]], ["x", "file", ["2"]], ["y", "mail", ["4"]]]);
 });
