@@ -32,6 +32,8 @@
   "workflows.status.SKIPPED": "Omitido",
   "workflows.status.ROLLED_BACK": "Revertido",
   "workflows.confirmDelete": "¿Eliminar este workflow? El historial de ejecuciones se conserva.",
+  "workflows.confirmDiscardDraft": "Este workflow aún no se ha guardado. ¿Descartar el borrador? No se puede deshacer.",
+  "workflows.confirmRevert": "¿Descartar los cambios sin guardar? No se puede deshacer.",
   "workflows.stages": "{n} pasos",
   "workflows.canvas.title": "Lienzo",
   "workflows.canvas.add": "Añadir etapa",

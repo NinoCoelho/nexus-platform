@@ -32,6 +32,8 @@
   "workflows.status.SKIPPED": "Skipped",
   "workflows.status.ROLLED_BACK": "Rolled back",
   "workflows.confirmDelete": "Delete this workflow? Its run history is kept.",
+  "workflows.confirmDiscardDraft": "This workflow has not been saved yet. Discard the draft? This cannot be undone.",
+  "workflows.confirmRevert": "Discard the unsaved changes? This cannot be undone.",
   "workflows.stages": "{n} stages",
   "workflows.canvas.title": "Canvas",
   "workflows.canvas.add": "Add stage",

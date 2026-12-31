@@ -32,6 +32,8 @@
   "workflows.status.SKIPPED": "Ignorado",
   "workflows.status.ROLLED_BACK": "Revertido",
   "workflows.confirmDelete": "Excluir este workflow? O histórico de execuções é mantido.",
+  "workflows.confirmDiscardDraft": "Este workflow ainda não foi salvo. Descartar o rascunho? Não dá para desfazer.",
+  "workflows.confirmRevert": "Descartar as alterações não salvas? Não dá para desfazer.",
   "workflows.stages": "{n} etapas",
   "workflows.canvas.title": "Canvas",
   "workflows.canvas.add": "Adicionar etapa",

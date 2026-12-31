@@ -82,6 +82,8 @@ export interface TriggerDef {
 
 /** 403 with `feature_disabled:can_workflows` = the group lacks the permission. */
 export class FeatureDisabledError extends Error {}
+/** 404: the workflow (or run) no longer exists. */
+export class NotFoundError extends Error {}
 /** 422 validation: the server returns all the manifest's problems. */
 export class ValidationFailed extends Error {
   constructor(public errors: string[]) { super(errors.join("; ")); }
@@ -101,6 +103,7 @@ async function call<T>(method: string, url: string, body?: unknown): Promise<T> 
     const body = (await res.clone().json().catch(() => null)) as { detail?: { errors?: string[] } } | null;
     if (body?.detail?.errors) throw new ValidationFailed(body.detail.errors);
   }
+  if (res.status === 404) throw new NotFoundError((await httpError(res)).message);
   if (!res.ok) throw await httpError(res);
   return (await res.json().catch(() => undefined)) as T;
 }

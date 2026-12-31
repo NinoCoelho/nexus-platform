@@ -227,3 +227,10 @@ export const hUndo = <T,>(h: History<T>): History<T> =>
   h.past.length ? { past: h.past.slice(0, -1), present: h.past[h.past.length - 1], future: [h.present, ...h.future] } : h;
 export const hRedo = <T,>(h: History<T>): History<T> =>
   h.future.length ? { past: [...h.past, h.present], present: h.future[0], future: h.future.slice(1) } : h;
+
+/** Deletes a workflow. An unsaved draft has nothing on the server; "not found" means already gone. */
+export async function deleteWorkflow(saved: boolean, remove: () => Promise<unknown>, gone: (e: unknown) => boolean): Promise<void> {
+  if (!saved) return;
+  try { await remove(); }
+  catch (e) { if (!gone(e)) throw e; }
+}

@@ -10,8 +10,9 @@ import { Combobox } from "../../Popover";
 import { api } from "../../../api";
 import { listModelCatalog, strategyLabel } from "../../../apiModels";
 import { ConfirmDialog, toast } from "../../ui";
+import { useConfirm } from "../../../hooks/useConfirm";
 import {
-  ValidationFailed, workflows, type CatalogAction, type Connector, type RecommendedMcp, type RunStatus, type TriggerDef,
+  NotFoundError, ValidationFailed, workflows, type CatalogAction, type Connector, type RecommendedMcp, type RunStatus, type TriggerDef,
   type WorkflowDetail, type WorkflowSummary,
 } from "../api";
 import { type WfDoc, setStageField, stagesOf } from "../canvasModel.ts";
@@ -28,7 +29,7 @@ import { TriggerDrawer } from "./TriggerDrawer";
 import type { Widgets } from "./SchemaForm";
 import {
   addStageWith, addTrigger, hNew, hPush, hRedo, hUndo, insertAtStart, insertBetween, removeStageClean, removeTrigger,
-  renameStageClean, triggersOf, type History,
+  deleteWorkflow, renameStageClean, triggersOf, type History,
 } from "./editorModel.ts";
 import { payloadsFor } from "./catalogModel.ts";
 import { executableState } from "./variables.ts";
@@ -62,6 +63,7 @@ export default function WorkflowEditor({ id, onBack, draft }: Props) {
   const [picker, setPicker] = useState<PickerState>(null);
   const [code, setCode] = useState(false);
   const [del, setDel] = useState(false);
+  const [confirm, confirmEl] = useConfirm();
   const [trigMenu, setTrigMenu] = useState(false);
   const [runId, setRunId] = useState<string | null>(null);
   const [run, setRun] = useState<RunStatus | null>(null);
@@ -151,11 +153,22 @@ export default function WorkflowEditor({ id, onBack, draft }: Props) {
     } finally { setSaving(false); }
   }, [doc, id, reload, t]);
 
+  /** Never saved: the workflow exists only in this screen, there is nothing to delete or reload. */
+  const unsavedDraft = !!draft && !baseline;
+
+  const removeWorkflow = () => guard(async () => {
+    await deleteWorkflow(!unsavedDraft, () => workflows.remove(id), (e) => e instanceof NotFoundError);
+    onBack();
+  });
+
   const discard = () => { void guard(async () => {
     const d = await reload();
     const p = await workflows.parse(d.yaml);
     if (p.ok && p.doc) { setHist(hNew(p.doc as WfDoc)); setBaseline(JSON.stringify(p.doc)); setSel(null); }
   }); };
+  const askRevert = async () => {
+    if (await confirm({ title: t("workflows.canvas.revert"), message: t("workflows.confirmRevert"), confirmLabel: t("workflows.canvas.revert") })) discard();
+  };
 
   const runTest = (sample: TestSample) => guard(async () => {
     setTesting(false);
@@ -282,7 +295,7 @@ export default function WorkflowEditor({ id, onBack, draft }: Props) {
         <Button size="compact" onClick={() => setTrigMenu(true)} disabled={!doc}>+ {t("workflows.ed.bar.addTrigger")}</Button>
         <Button size="compact" onClick={() => setPanel((o) => !o)} aria-expanded={panel}>{t("workflows.runs")}{wf?.runs.length ? ` (${wf.runs.length})` : ""}</Button>
         <Button size="compact" onClick={() => setCode(true)}>{t("workflows.ed.bar.code")}</Button>
-        <Button size="compact" onClick={discard} disabled={!dirty}>{t("workflows.canvas.revert")}</Button>
+        <Button size="compact" onClick={() => void askRevert()} disabled={!dirty || unsavedDraft}>{t("workflows.canvas.revert")}</Button>
         <Button size="compact" variant="primary" onClick={() => void save()} disabled={!dirty || saving}>{t("workflows.save")}</Button>
         {wf && <Button size="compact" onClick={() => void toggle()} disabled={dirty}>{wf.enabled ? t("workflows.disable") : t("workflows.enable")}</Button>}
         <Button size="compact" variant="primary" onClick={() => setTesting(true)} disabled={!doc || problems.length > 0}>{t("workflows.ed.test.button")}</Button>
@@ -332,8 +345,9 @@ export default function WorkflowEditor({ id, onBack, draft }: Props) {
         onPick={(k) => { if (doc) { const next = addTrigger(doc, k); commit(next); setSel({ kind: "trigger", index: triggersOf(next).length - 1 }); } setTrigMenu(false); }} />
       <StepPicker open={picker !== null} catalog={catalog} recommended={recMcp} onPick={onPick} onClose={() => setPicker(null)} />
       <CodeModal open={code} yaml={yaml} onApply={(d) => { commit(d); setSel(null); }} onClose={() => setCode(false)} />
-      <ConfirmDialog open={del} title={t("workflows.delete")} message={t("workflows.confirmDelete")} confirmLabel={t("workflows.delete")} destructive
-        onConfirm={() => { setDel(false); void guard(async () => { await workflows.remove(id); onBack(); }); }} onClose={() => setDel(false)} />
+      <ConfirmDialog open={del} title={t("workflows.delete")} message={t(unsavedDraft ? "workflows.confirmDiscardDraft" : "workflows.confirmDelete")} confirmLabel={t("workflows.delete")} destructive
+        onConfirm={() => { setDel(false); void removeWorkflow(); }} onClose={() => setDel(false)} />
+      {confirmEl}
     </div>
   );
 }
