@@ -18,17 +18,47 @@ CPUs this process may actually use.
 
 from __future__ import annotations
 
+import math
 import os
+from pathlib import Path
 
 AUTO_CAP = 8
+_CGROUP_ROOT = Path("/sys/fs/cgroup")
+_PROC_SELF = Path("/proc/self/cgroup")
+
+
+def _quota_cpus() -> int | None:
+    """The tightest cgroup v2 ``cpu.max`` on the way to the root, in CPUs.
+
+    A quota does not change the affinity mask, so without this a thread pool
+    would be sized for the whole host and then throttled.
+    """
+    try:
+        line = next(x for x in _PROC_SELF.read_text().splitlines() if x.startswith("0::"))
+    except (OSError, StopIteration):
+        return None
+    group = _CGROUP_ROOT / line[3:].lstrip("/")
+    limits: list[float] = []
+    for level in (group, *group.parents):
+        try:
+            quota, period = (level / "cpu.max").read_text().split()
+            if quota != "max":
+                limits.append(int(quota) / int(period))
+        except (OSError, ValueError):
+            pass
+        if level == _CGROUP_ROOT:
+            break
+    return max(1, math.floor(min(limits))) if limits else None
 
 
 def cpu_count() -> int:
-    """CPUs this process may use (affinity-aware where the OS supports it)."""
+    """CPUs this process may use (affinity and cgroup quota, where the OS has them)."""
     try:
-        return max(1, len(os.sched_getaffinity(0)))  # type: ignore[attr-defined]
+        cpus = len(os.sched_getaffinity(0))  # type: ignore[attr-defined]
     except (AttributeError, OSError):
-        return max(1, os.cpu_count() or 1)
+        cpus = os.cpu_count() or 1
+    quota = _quota_cpus()
+    return max(1, min(cpus, quota) if quota else cpus)
 
 
 def auto_threads() -> int:
