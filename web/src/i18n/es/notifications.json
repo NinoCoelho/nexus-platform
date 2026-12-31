@@ -65,5 +65,7 @@
   "notifications.peek.hideConversation": "Ocultar conversación",
   "notifications.peek.openInChat": "Abrir en el chat",
   "notifications.peek.noPending": "Nada espera respuesta en esta sesión.",
-  "notifications.peek.close": "Cerrar"
+  "notifications.peek.close": "Cerrar",
+  "notifications.jobs.stopConfirm": "¿Detener la tarea \"{name}\"? El trabajo en curso se interrumpe y no continúa donde quedó.",
+  "notifications.jobs.stopAllConfirm": "¿Detener todas las tareas en ejecución ({n})? El trabajo en curso se interrumpe y no continúa donde quedó."
 }

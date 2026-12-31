@@ -356,5 +356,6 @@
   "admin.modelDialog.tools.untested": "Não testado.",
   "admin.modelDialog.tools.ok": "Este modelo usa ferramentas.",
   "admin.modelDialog.tools.ignored": "Este modelo ignora ferramentas: com ele, o agente não roda comandos, não cria skills e não age.",
-  "admin.models.badge.noTools": "sem ferramentas"
+  "admin.models.badge.noTools": "sem ferramentas",
+  "admin.routing.classifier.resetConfirm": "Redefinir o classificador? A configuração feita no painel é apagada e volta a valer a do arquivo de configuração."
 }

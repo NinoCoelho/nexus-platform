@@ -189,5 +189,8 @@
   "kanban.card.reopen": "Reopen",
   "kanban.card.completedBy": "Completed by {who}",
   "kanban.board.changedRemote": "This board was changed by someone else.",
-  "kanban.board.refresh": "Refresh"
+  "kanban.board.refresh": "Refresh",
+  "kanban.card.stopConfirm": "Stop the run of \"{name}\"? The work in progress is interrupted.",
+  "kanban.comments.deleteConfirm": "Delete the comment by {name}? This can't be undone.",
+  "kanban.dialog.revokeConfirm": "Revoke the webhook URL of lane \"{name}\"? Anything using it stops working and the URL can't be recovered."
 }

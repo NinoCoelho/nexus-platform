@@ -16,6 +16,7 @@ import {
   canDiscard, canRetry, canRunAgain, parseBlock, selectable, STATES, tone, type Item, type Queue,
   type State,
 } from "./model";
+import { useConfirm } from "../../hooks/useConfirm";
 
 const REFRESH_MS = 5000;
 const when = (s: number) => fmtDate(s * 1000, { dateStyle: "short", timeStyle: "short" });
@@ -57,6 +58,16 @@ export default function EventQueue({ admin = false }: { admin?: boolean }) {
     }
   };
 
+  const [confirm, confirmEl] = useConfirm();
+  const discard = async (ids: string[]) => {
+    const one = ids.length === 1 ? data?.items.find((i) => i.id === ids[0]) : undefined;
+    const message = one
+      ? t("workflows.queue.discardConfirm", { name: one.title || `${one.source} · ${one.event}` })
+      : t("workflows.queue.discardManyConfirm", { n: ids.length });
+    if (!(await confirm({ title: t("workflows.queue.discard"), message, confirmLabel: t("workflows.queue.discard") }))) return;
+    await act("discard", { ids });
+  };
+
   const blockLabel = (key: string) => {
     const { kind, target } = parseBlock(key);
     const label = `workflows.queue.block.${kind}`;
@@ -77,6 +88,7 @@ export default function EventQueue({ admin = false }: { admin?: boolean }) {
 
   return (
     <div className="evq">
+      {confirmEl}
       {error && <p className="wf-banner err" role="alert">{error}</p>}
       <div className="evq-filters" role="group" aria-label={t("workflows.queue.filter")}>
         <Button size="compact" variant={state === "" ? "primary" : "ghost"} onClick={() => setState("")}>
@@ -113,7 +125,7 @@ export default function EventQueue({ admin = false }: { admin?: boolean }) {
           <Button size="compact" disabled={!retryIds.length} onClick={() => void act("retry", { ids: retryIds })}>
             {t("workflows.queue.retrySelected", { n: retryIds.length })}
           </Button>
-          <Button size="compact" disabled={!discardIds.length} onClick={() => void act("discard", { ids: discardIds })}>
+          <Button size="compact" disabled={!discardIds.length} onClick={() => void discard(discardIds)}>
             {t("workflows.queue.discardSelected", { n: discardIds.length })}
           </Button>
           <Button size="compact" variant="ghost" onClick={() => void act("retry", filtered)}>
@@ -178,7 +190,7 @@ export default function EventQueue({ admin = false }: { admin?: boolean }) {
                           </Button>
                         )}
                         {canDiscard(i.state) && (
-                          <Button size="compact" variant="ghost" onClick={() => void act("discard", { ids: [i.id] })}>
+                          <Button size="compact" variant="ghost" onClick={() => void discard([i.id])}>
                             {t("workflows.queue.discard")}
                           </Button>
                         )}

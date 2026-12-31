@@ -18,6 +18,7 @@ import {
   type CsvPage,
 } from "./api";
 import "./csv.css";
+import { useConfirm } from "../../../hooks/useConfirm";
 
 const PAGE_SIZE = 50;
 
@@ -74,6 +75,12 @@ export default function CsvEditor({ path }: { path: string }) {
     try { await fn(); await load(); } catch (e) { setError(msg(e)); } finally { setBusy(false); }
   };
 
+  const [confirm, confirmEl] = useConfirm();
+  const removeRow = async (index: number) => {
+    if (!(await confirm({ title: t("apps.csv.deleteRow"), message: t("apps.csv.deleteRowConfirm", { n: index + 1 }), confirmLabel: t("apps.csv.deleteRow") }))) return;
+    await mutate(() => deleteVaultCsvRow(path, index));
+  };
+
   const totalPages = useMemo(() => (page ? Math.max(1, Math.ceil(page.total_rows / PAGE_SIZE)) : 1), [page]);
   const currentPage = Math.floor(offset / PAGE_SIZE) + 1;
 
@@ -82,6 +89,7 @@ export default function CsvEditor({ path }: { path: string }) {
 
   return (
     <div className="ax-csv">
+      {confirmEl}
       <ProposeWidgetsDialog path={path} open={vizOpen} onClose={() => setVizOpen(false)} />
       <div className="ax-csv-toolbar">
         <span className="ax-csv-meta">
@@ -143,7 +151,7 @@ export default function CsvEditor({ path }: { path: string }) {
                     title={t("apps.csv.deleteRow")}
                     aria-label={t("apps.csv.deleteRow")}
                     disabled={busy}
-                    onClick={() => void mutate(() => deleteVaultCsvRow(path, offset + i))}
+                    onClick={() => void removeRow(offset + i)}
                   >
                     <X size={14} />
                   </button>
@@ -181,6 +189,14 @@ function SchemaPanel({ path, columns, onClose, onSaved }: {
     try { await setVaultCsvSchema(path, draft); onSaved(); } catch (e) { setError(msg(e)); } finally { setBusy(false); }
   };
 
+  const [confirm, confirmEl] = useConfirm();
+  const removeColumn = async (i: number) => {
+    const col = draft[i];
+    // a column added in this draft has no data yet: nothing to lose
+    if (col.rename_from && !(await confirm({ title: t("apps.csv.colRemove"), message: t("apps.csv.colRemoveConfirm", { name: col.rename_from }), confirmLabel: t("apps.csv.colRemove") }))) return;
+    setDraft((d) => d.filter((x) => x !== col));
+  };
+
   const move = (i: number, delta: number) => {
     const j = i + delta;
     if (j < 0 || j >= draft.length) return;
@@ -191,6 +207,7 @@ function SchemaPanel({ path, columns, onClose, onSaved }: {
 
   return (
     <div className="ax-csv-schema">
+      {confirmEl}
       <div className="ax-csv-schema-head">
         <strong>{t("apps.csv.editSchema")}</strong>
         <Button size="compact" variant="ghost" onClick={onClose}>{t("common.cancel")}</Button>
@@ -210,7 +227,7 @@ function SchemaPanel({ path, columns, onClose, onSaved }: {
             </span>
             <button className="ax-csv-icon" aria-label={t("apps.csv.colUp")} onClick={() => move(i, -1)} disabled={i === 0}><ChevronUp size={14} /></button>
             <button className="ax-csv-icon" aria-label={t("apps.csv.colDown")} onClick={() => move(i, 1)} disabled={i === draft.length - 1}><ChevronDown size={14} /></button>
-            <button className="ax-csv-icon" title={t("apps.csv.colRemove")} aria-label={t("apps.csv.colRemove")} onClick={() => setDraft((d) => d.filter((_, k) => k !== i))}><X size={14} /></button>
+            <button className="ax-csv-icon" title={t("apps.csv.colRemove")} aria-label={t("apps.csv.colRemove")} onClick={() => void removeColumn(i)}><X size={14} /></button>
           </li>
         ))}
       </ul>

@@ -336,5 +336,9 @@
   "chat.plan.openVault": "Open in vault",
   "chat.plan.executeMsg": "Execute the plan.",
   "chat.switcher.otherUnread": "Another bot has an unread message",
-  "chat.switcher.unread": "{n} unread"
+  "chat.switcher.unread": "{n} unread",
+  "chat.msg.undoConfirm": "Undo the last turn? Your last message and the reply are erased from the conversation for good. Actions the agent already took are not reverted.",
+  "chat.thread.rewindConfirm": "Rewind to this message? It and everything after it are erased from the conversation for good; its text goes back to the composer. Actions already taken are not reverted.",
+  "chat.queue.removeConfirm": "Remove the queued message \"{name}\"? It won't be sent and its text is lost.",
+  "chat.plan.cancelConfirm": "Cancel this plan? It is abandoned and can't be resumed."
 }

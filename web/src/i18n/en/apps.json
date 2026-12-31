@@ -420,5 +420,8 @@
   "apps.rollupAgg.avg": "Average",
   "apps.rollupAgg.min": "Minimum",
   "apps.rollupAgg.max": "Maximum",
-  "apps.form.computed": "(computed)"
+  "apps.form.computed": "(computed)",
+  "apps.csv.deleteRowConfirm": "Delete row {n}? This can't be undone from here.",
+  "apps.csv.colRemoveConfirm": "Remove the column \"{name}\"? Its data is erased when you save the schema. Until then, Cancel undoes it.",
+  "apps.toolbar.deleteViewConfirm": "Delete the view \"{name}\"? The table data is kept, but the view can't be recovered."
 }

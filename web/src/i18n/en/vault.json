@@ -209,5 +209,6 @@
   "handover.goneText": "This handover has ended: access was revoked or the account was deleted. Copies you already imported stay in your vault.",
   "handover.goneVault": "Go to my Vault",
   "handover.none": "You have no handover access right now.",
-  "handover.loading": "Loading…"
+  "handover.loading": "Loading…",
+  "vault.delete.confirm": "Delete the file \"{name}\"? This can't be undone from here."
 }

@@ -420,5 +420,8 @@
   "apps.rollupAgg.avg": "Média",
   "apps.rollupAgg.min": "Mínimo",
   "apps.rollupAgg.max": "Máximo",
-  "apps.form.computed": "(calculado)"
+  "apps.form.computed": "(calculado)",
+  "apps.csv.deleteRowConfirm": "Excluir a linha {n}? Não é possível desfazer por aqui.",
+  "apps.csv.colRemoveConfirm": "Remover a coluna \"{name}\"? Os dados dela são apagados quando você salvar o esquema. Até lá, Cancelar desfaz.",
+  "apps.toolbar.deleteViewConfirm": "Excluir a visão \"{name}\"? Os dados da tabela são mantidos, mas a visão não pode ser recuperada."
 }

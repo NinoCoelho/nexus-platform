@@ -65,5 +65,7 @@
   "notifications.peek.hideConversation": "Hide conversation",
   "notifications.peek.openInChat": "Open in chat",
   "notifications.peek.noPending": "Nothing is waiting for a reply in this session.",
-  "notifications.peek.close": "Close"
+  "notifications.peek.close": "Close",
+  "notifications.jobs.stopConfirm": "Stop the task \"{name}\"? The work in progress is interrupted and does not resume where it left off.",
+  "notifications.jobs.stopAllConfirm": "Stop all running tasks ({n})? The work in progress is interrupted and does not resume where it left off."
 }

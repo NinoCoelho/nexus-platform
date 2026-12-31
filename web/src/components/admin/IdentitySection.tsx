@@ -16,6 +16,7 @@ import EntraSetupWizard from "./EntraSetupWizard";
 import { Badge, Skeleton, toast } from "../ui";
 import OffboardDialog from "./OffboardDialog";
 import { canOffboard, canToggleStatus } from "../handover/adminModel";
+import { useConfirm } from "../../hooks/useConfirm";
 
 type Oidc = {
   enabled: boolean;
@@ -105,9 +106,16 @@ export default function IdentitySection({ users, onRefreshUsers }: { users: User
     }
   }
 
-  async function removeMapping(id: string) {
-    await api("DELETE", `/admin/identity/group-map/${encodeURIComponent(id)}`);
-    void refresh();
+  const [confirm, confirmEl] = useConfirm();
+
+  async function removeMapping(id: string, name: string) {
+    if (!(await confirm({ title: t("org.identity.removeMap"), message: t("org.identity.removeMapConfirm", { name }), confirmLabel: t("org.identity.removeMap") }))) return;
+    try {
+      await api("DELETE", `/admin/identity/group-map/${encodeURIComponent(id)}`);
+      void refresh();
+    } catch (e) {
+      toast(errorMessage(e), "error");
+    }
   }
 
   async function syncDirectory() {
@@ -136,6 +144,7 @@ export default function IdentitySection({ users, onRefreshUsers }: { users: User
   const [offboarding, setOffboarding] = useState<UserRow | null>(null);
 
   async function setStatus(u: UserRow, status: "active" | "disabled") {
+    if (status === "disabled" && !(await confirm({ title: t("org.identity.disable"), message: t("org.identity.disableConfirm", { name: u.email }), confirmLabel: t("org.identity.disable") }))) return;
     try {
       await api("POST", `/admin/users/${u.id}/status`, { status });
       onRefreshUsers();
@@ -157,6 +166,7 @@ export default function IdentitySection({ users, onRefreshUsers }: { users: User
   return (
     <>
       {error && <div className="banner">{error}</div>}
+      {confirmEl}
       <EntraSetupWizard
         form={form}
         setForm={(f) => setForm(f)}
@@ -184,7 +194,7 @@ export default function IdentitySection({ users, onRefreshUsers }: { users: User
                 <td>{groups.find((g) => g.id === m.plan_id)?.name ?? <span className="muted">—</span>}</td>
                 <td>{m.grant_role === "kb-editor" ? t("org.identity.kbEditor") : <span className="muted">—</span>}</td>
                 <td className="admin-actions-cell">
-                  <button className="icon-btn danger" aria-label={t("org.identity.removeMapAria", { name: m.label || m.entra_group_id })} onClick={() => void removeMapping(m.entra_group_id)}>✕</button>
+                  <button className="icon-btn danger" aria-label={t("org.identity.removeMapAria", { name: m.label || m.entra_group_id })} onClick={() => void removeMapping(m.entra_group_id, m.label || m.entra_group_id)}>✕</button>
                 </td>
               </tr>
             ))}

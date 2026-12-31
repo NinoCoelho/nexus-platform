@@ -12,6 +12,7 @@ import { api } from "../../../api";
 import { errorMessage, hasKey, useT, type I18nKey } from "../../../i18n";
 import { Button } from "../../Button";
 import { Skeleton, toast } from "../../ui";
+import { useConfirm } from "../../../hooks/useConfirm";
 
 type M365Status = {
   enabled: boolean;
@@ -57,7 +58,10 @@ export function M365Section() {
     }
   }
 
+  const [confirm, confirmEl] = useConfirm();
+
   async function disconnect() {
+    if (!(await confirm({ title: t("settings.m365.disconnect"), message: t("settings.m365.disconnectConfirm", { name: st?.upn || "Microsoft 365" }), confirmLabel: t("settings.m365.disconnect") }))) return;
     setBusy(true);
     try {
       await api("DELETE", "/m365/connect");
@@ -72,6 +76,7 @@ export function M365Section() {
 
   return (
     <section className="settings-section">
+      {confirmEl}
       <h3>{t("settings.m365.title")}</h3>
       <p className="muted settings-help">{t("settings.m365.help")}</p>
       {error && <div className="banner">{error}</div>}

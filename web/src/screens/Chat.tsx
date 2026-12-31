@@ -37,6 +37,7 @@ import { useGlobalEvents } from "../hooks/useGlobalEvents";
 import { setOpenChat } from "../components/collab/openChat";
 import { useNotifications } from "../components/notifications/NotificationsProvider";
 import { errorMessage, useT } from "../i18n";
+import { useConfirm } from "../hooks/useConfirm";
 
 /** localStorage, or null when the browser blocks access to it. */
 function browserStorage(): Storage | null {
@@ -444,6 +445,7 @@ export default function Chat({
   }
 
   async function cancelPlan(path: string) {
+    if (!(await confirm({ title: tr("chat.plan.cancel"), message: tr("chat.plan.cancelConfirm"), confirmLabel: tr("chat.plan.cancel") }))) return;
     await api("POST", "/api/plans/cancel-plan", { path });
   }
 
@@ -485,6 +487,16 @@ export default function Chat({
   }
 
   /** Clear context: only runs after confirmation (dialog). */
+  const [confirm, confirmEl] = useConfirm();
+  async function undoTurn() {
+    if (!(await confirm({ title: tr("chat.msg.undo"), message: tr("chat.msg.undoConfirm"), confirmLabel: tr("chat.msg.undo") }))) return;
+    await chat.undoLastTurn();
+  }
+  async function rewind(seq: number | undefined, content: string) {
+    if (!(await confirm({ title: tr("chat.thread.rewind"), message: tr("chat.thread.rewindConfirm"), confirmLabel: tr("chat.thread.rewind") }))) return;
+    await chat.rewindTo(seq, content, setInput);
+  }
+
   async function clearContext() {
     const newSid = await chat.clearContext();
     setConfirmClear(false);
@@ -690,9 +702,9 @@ export default function Chat({
           marks={chat.marks}
           busy={busy}
           thinking={thinking}
-          onRewind={(seq, content) => void chat.rewindTo(seq, content, setInput)}
+          onRewind={(seq, content) => void rewind(seq, content)}
           onResend={resend}
-          onUndo={() => void chat.undoLastTurn()}
+          onUndo={() => void undoTurn()}
           onRetryWith={(o) => void chat.retryWith(o)}
           onForward={(content) => setFwdMsg({ content })}
           onDropFiles={att.add}
@@ -776,6 +788,7 @@ export default function Chat({
         onSubmit={(f) => (editing ? void saveBot(f) : void createBot(f))}
       />
 
+      {confirmEl}
       <Dialog open={fwdMsg !== null} title={tr("chat.page.forwardTitle")} onClose={() => setFwdMsg(null)}>
         <div className="fwd-list">
           {bots

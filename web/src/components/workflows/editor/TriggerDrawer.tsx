@@ -20,6 +20,7 @@ import { M365LibraryField } from "./M365LibraryField";
 import { SchemaForm, type Widgets } from "./SchemaForm";
 import { setTrigger, triggersOf } from "./editorModel.ts";
 import "../../../styles/editor.css";
+import { useConfirm } from "../../../hooks/useConfirm";
 
 interface Props {
   doc: WfDoc;
@@ -83,6 +84,7 @@ export function TriggerDrawer({ doc, index, workflowId, triggerCatalog, all, web
     try { const re = globToRegExp(String(trig.path)); const hit = files.filter((f) => re.test(f)); return { total: hit.length, sample: hit.slice(0, 6) }; } catch { return null; }
   }, [type, trig?.path, files]);
 
+  const [confirm, confirmEl] = useConfirm();
   if (!trig || !def) return null;
   const set = (v: Record<string, unknown>) => onChange(setTrigger(doc, index, { type: trig.type, ...v }));
   const { type: _t, ...config } = trig;
@@ -145,6 +147,13 @@ export function TriggerDrawer({ doc, index, workflowId, triggerCatalog, all, web
     ),
   };
 
+  const rotate = async () => {
+    if (!(await confirm({ title: t("workflows.ed.trig.rotate"), message: t("workflows.ed.trig.rotateConfirm"), confirmLabel: t("workflows.ed.trig.rotate") }))) return;
+    await wfApi.rotateWebhook(workflowId)
+      .then((r) => { onRotated(r.webhook_path); toast(t("workflows.ed.trig.rotated"), "success"); })
+      .catch((e) => toast(String(e.message ?? e), "error"));
+  };
+
   const events = Object.entries(def.event_shape);
   let extra: ReactNode = null;
   if (type === "webhook") {
@@ -156,7 +165,7 @@ export function TriggerDrawer({ doc, index, workflowId, triggerCatalog, all, web
             <code className="wfx-code">{webhookPath}</code>
             <div className="trig-actions">
               <Button size="compact" onClick={() => void copy(webhookPath, t("workflows.ed.trig.copied"))}>{t("workflows.ed.trig.copy")}</Button>
-              <Button size="compact" onClick={() => void wfApi.rotateWebhook(workflowId).then((r) => { onRotated(r.webhook_path); toast(t("workflows.ed.trig.rotated"), "success"); }).catch((e) => toast(String(e.message ?? e), "error"))}>{t("workflows.ed.trig.rotate")}</Button>
+              <Button size="compact" onClick={() => void rotate()}>{t("workflows.ed.trig.rotate")}</Button>
             </div>
           </>
         ) : <p className="help">{t("workflows.ed.trig.webhookNeedsSave")}</p>}
@@ -183,6 +192,7 @@ export function TriggerDrawer({ doc, index, workflowId, triggerCatalog, all, web
   return (
     <Drawer open modeless title={def.label} onClose={onClose} width={400}
       footer={<Button variant="destructive" size="compact" onClick={() => onRemove(index)}>{t("workflows.ed.trig.remove")}</Button>}>
+      {confirmEl}
       <p className="help">{def.description}</p>
       <SchemaForm schema={formSchema} value={config} onChange={setForm} widgets={widgets} />
       {extra}

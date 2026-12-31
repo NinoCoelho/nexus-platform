@@ -903,5 +903,9 @@
   "org.sharepoint.wiz.hint.no_sites": "No site selected yet.",
   "org.sharepoint.wiz.hint.site_unreachable": "Sites the app cannot open:",
   "org.nav.backup": "Backup",
-  "org.nav.eventQueue": "Event queue"
+  "org.nav.eventQueue": "Event queue",
+  "org.identity.removeMap": "Remove mapping",
+  "org.identity.removeMapConfirm": "Remove the mapping of group \"{name}\"? To restore it you have to add it again.",
+  "org.identity.disableConfirm": "Disable {name}? Their sessions are ended and connected Microsoft 365 and Google accounts are removed. The account can be re-enabled, but those connections must be made again.",
+  "org.creds.removeGrantConfirm": "Revoke access to the credential \"{credential}\" from \"{name}\"? It applies immediately; you can grant it again later."
 }

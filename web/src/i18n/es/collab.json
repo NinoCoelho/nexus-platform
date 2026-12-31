@@ -194,5 +194,10 @@
   "collab.team.col.done": "Hechas (7 días)",
   "collab.runs.emptyTitle": "Sin ejecuciones automáticas",
   "collab.runs.emptyText": "Aquí aparece lo que tus bots ejecutan solos.",
-  "collab.runs.count": "{n} ejecuciones con este título"
+  "collab.runs.count": "{n} ejecuciones con este título",
+  "collab.folders.removeTitle": "Quitar acceso",
+  "collab.folders.removeConfirm": "¿Quitar el acceso de {name} a la carpeta \"{folder}\"? Se aplica de inmediato; puedes volver a agregarlo después.",
+  "collab.skills.revokeTitle": "Revocar acceso",
+  "collab.skills.revokeConfirm": "¿Revocar el acceso de {name} a la skill \"{skill}\"? Puedes compartirla de nuevo después.",
+  "collab.skills.unshareConfirm": "¿Dejar de compartir la skill \"{name}\"? Todos pierden el acceso. Tú conservas la skill, pero hay que rehacer la lista."
 }

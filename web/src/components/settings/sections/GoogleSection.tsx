@@ -12,6 +12,7 @@ import { api } from "../../../api";
 import { errorMessage, hasKey, useT, type I18nKey } from "../../../i18n";
 import { Button } from "../../Button";
 import { Badge, Skeleton, toast } from "../../ui";
+import { useConfirm } from "../../../hooks/useConfirm";
 
 type GoogleAccount = {
   id: string;
@@ -72,9 +73,16 @@ export function GoogleSection() {
     }
   }
 
+  const [confirm, confirmEl] = useConfirm();
+  const disconnect = async (id: string, email: string) => {
+    if (!(await confirm({ title: t("settings.google.disconnect"), message: t("settings.google.disconnectConfirm", { name: email }), confirmLabel: t("settings.google.disconnect") }))) return;
+    await run(() => api("DELETE", `/google/accounts/${encodeURIComponent(id)}`), "settings.google.disconnected");
+  };
+
   const usable = st?.allowed && st.enabled;
   return (
     <section className="settings-section">
+      {confirmEl}
       <h3>{t("settings.google.title")}</h3>
       <p className="muted settings-help">{t("settings.google.help")}</p>
       <p className="muted settings-help">{t("settings.google.privacy")}</p>
@@ -112,9 +120,7 @@ export function GoogleSection() {
             <Button
               variant="destructive"
               disabled={busy}
-              onClick={() =>
-                void run(() => api("DELETE", `/google/accounts/${encodeURIComponent(a.id)}`), "settings.google.disconnected")
-              }
+              onClick={() => void disconnect(a.id, a.email)}
             >
               {t("settings.google.disconnect")}
             </Button>

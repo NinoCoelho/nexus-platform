@@ -124,6 +124,10 @@ fails when a registered tool, flag or config section is missing from the KB.
 - Rules: a new store under the home is backed up automatically (denylist in `backup/inventory.py`, anchored paths); add only regenerable data to it. A new absolute path stored outside `platform.db`/`knowledge.db`/the listed configs needs an entry in `restore._TEXT_CONFIGS`. The age identity is never stored on the server; destination secrets are write-only; restore only runs with the gateway stopped or at boot.
 - Tests: `cd server && uv run pytest tests/test_backup*.py -q`.
 
+## Destructive actions
+
+Every delete, revoke, disconnect or discard asks for confirmation before it runs. Web: `useConfirm` (`web/src/hooks/useConfirm.tsx`) or `ConfirmDialog`; iOS: `confirmationDialog`; Chrome panel: two-step inline button. The message names the item and says truthfully whether it can be undone. Removing an item from a form that was not submitted yet does not need it.
+
 ## Satellite release (mandatory for every version)
 
 1. Bump `satellite/src-tauri/{Cargo.toml,Cargo.lock,tauri.conf.json}`, commit, tag `satellite-vX.Y.Z`, push (the `satellite-linux` CI publishes the release with the Linux binaries).

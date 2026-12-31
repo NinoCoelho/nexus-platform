@@ -356,5 +356,6 @@
   "admin.modelDialog.tools.untested": "Not tested.",
   "admin.modelDialog.tools.ok": "This model uses tools.",
   "admin.modelDialog.tools.ignored": "This model ignores tools: with it, the agent cannot run commands, create skills or act.",
-  "admin.models.badge.noTools": "no tools"
+  "admin.models.badge.noTools": "no tools",
+  "admin.routing.classifier.resetConfirm": "Reset the classifier? The settings made in this panel are erased and the configuration file applies again."
 }

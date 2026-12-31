@@ -326,5 +326,10 @@
   "workflows.queue.col.event": "Event",
   "workflows.queue.col.workflow": "Workflow",
   "workflows.queue.col.state": "State",
-  "workflows.queue.col.reason": "Reason"
+  "workflows.queue.col.reason": "Reason",
+  "workflows.queue.discardConfirm": "Discard the event \"{name}\"? It won't run unless you retry it later.",
+  "workflows.queue.discardManyConfirm": "Discard the selected events ({n})? They won't run unless you retry them later.",
+  "workflows.ed.removeTitle": "Remove from workflow",
+  "workflows.ed.removeConfirm": "Remove \"{name}\"? You can bring it back with Undo (Ctrl+Z); it is only written when you save.",
+  "workflows.ed.trig.rotateConfirm": "Generate a new webhook address? The current one stops working right away and can't be recovered."
 }

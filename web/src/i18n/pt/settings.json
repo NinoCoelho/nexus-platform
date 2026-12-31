@@ -412,5 +412,8 @@
   "settings.sat.os.linux.noScript": "O script de instalação não está disponível neste servidor. Fale com o administrador.",
   "settings.sat.os.linux.manual": "Instalação manual (binário):",
   "settings.sat.os.win.title": "Windows em breve",
-  "settings.sat.os.win.help": "Ainda não há instalador para Windows. Enquanto isso, conecte um Mac ou uma máquina Linux."
+  "settings.sat.os.win.help": "Ainda não há instalador para Windows. Enquanto isso, conecte um Mac ou uma máquina Linux.",
+  "settings.cred.removeConfirm": "Remover a credencial \"{name}\"? O valor é apagado e não pode ser recuperado.",
+  "settings.google.disconnectConfirm": "Desconectar {name}? O agente e os fluxos perdem o acesso a essa conta. Para voltar, será preciso conectar de novo.",
+  "settings.m365.disconnectConfirm": "Desconectar {name}? O agente e os fluxos perdem o acesso a essa conta. Para voltar, será preciso conectar de novo."
 }

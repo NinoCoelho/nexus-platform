@@ -10,6 +10,7 @@ import { useNotifications } from "./NotificationsProvider";
 import { SubagentDialog } from "./SubagentDialog";
 import { usePopover } from "./usePopover";
 import { t as tr, useT } from "../../i18n";
+import { useConfirm } from "../../hooks/useConfirm";
 
 function elapsed(startedAt: number, now: number): string {
   const s = Math.max(0, Math.floor(now / 1000 - startedAt));
@@ -45,9 +46,21 @@ export function JobsIndicator() {
     return () => window.clearInterval(id);
   }, [open]);
 
-  if (count === 0 && !watching) return null;
+  const [confirm, confirmEl] = useConfirm();
+  const stopOne = async (id: string, name: string) => {
+    if (!(await confirm({ title: t("notifications.jobs.stop"), message: t("notifications.jobs.stopConfirm", { name }), confirmLabel: t("notifications.jobs.stop") }))) return;
+    await jobs.killJob(id);
+  };
+  const stopAll = async () => {
+    const ids = jobs.jobs.map((j) => j.id);
+    if (!(await confirm({ title: t("notifications.jobs.stopAll"), message: t("notifications.jobs.stopAllConfirm", { n: ids.length }), confirmLabel: t("notifications.jobs.stopAll") }))) return;
+    ids.forEach((id) => void jobs.killJob(id));
+  };
+
+  if (count === 0 && !watching) return confirmEl;
   return (
     <div className="nt-bell" ref={ref}>
+      {confirmEl}
       {watching && <SubagentDialog job={watching} onClose={() => setWatching(null)} />}
       <button
         className="nt-btn nt-jobs"
@@ -68,7 +81,7 @@ export function JobsIndicator() {
           <div className="nt-panel-head">
             <span>{t("notifications.jobs.running")} <span className="nt-pill">{count}</span></span>
             {count > 1 && (
-              <button className="nt-stop nt-stop-all" onClick={() => jobs.jobs.forEach((j) => void jobs.killJob(j.id))}>
+              <button className="nt-stop nt-stop-all" onClick={() => void stopAll()}>
                 <Square size={12} /> {t("notifications.jobs.stopAll")}
               </button>
             )}
@@ -103,7 +116,7 @@ export function JobsIndicator() {
                       {j.extra?.model ? <span className="nt-chip">{j.extra.model}</span> : null}
                       <span>{j.type === "subagent" ? t("notifications.jobs.hintWatch") : j.session_id ? t("notifications.jobs.hintOpen") : ""}</span>
                     </span>
-                    <button className="nt-stop" onClick={() => void jobs.killJob(j.id)} title={t("notifications.jobs.stopTitle")}>
+                    <button className="nt-stop" onClick={() => void stopOne(j.id, d.title)} title={t("notifications.jobs.stopTitle")}>
                       <Square size={11} /> {t("notifications.jobs.stop")}
                     </button>
                   </div>

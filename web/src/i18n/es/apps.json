@@ -420,5 +420,8 @@
   "apps.rollupAgg.avg": "Promedio",
   "apps.rollupAgg.min": "Mínimo",
   "apps.rollupAgg.max": "Máximo",
-  "apps.form.computed": "(calculado)"
+  "apps.form.computed": "(calculado)",
+  "apps.csv.deleteRowConfirm": "¿Eliminar la fila {n}? No se puede deshacer desde aquí.",
+  "apps.csv.colRemoveConfirm": "¿Quitar la columna \"{name}\"? Sus datos se borran al guardar el esquema. Hasta entonces, Cancelar lo deshace.",
+  "apps.toolbar.deleteViewConfirm": "¿Eliminar la vista \"{name}\"? Los datos de la tabla se conservan, pero la vista no se puede recuperar."
 }

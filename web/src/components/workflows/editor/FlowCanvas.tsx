@@ -160,6 +160,8 @@ interface Props {
   problems: string[];
   onSelect: (s: Selection) => void;
   onChange: (doc: WfDoc) => void;
+  /** Asked before nodes are removed (Delete/Backspace); false keeps them. */
+  confirmRemove: (nodeIds: string[]) => Promise<boolean>;
   onAddAfter: (stageId: string | null) => void;
   onInsert: (from: string, to: string | null) => void;
   onAnswer: (ok: boolean) => void;
@@ -169,7 +171,7 @@ interface Props {
   onViewSession: (stageId: string) => void;
 }
 
-function Inner({ doc, catalog, triggerCatalog, selection, run, problems, onSelect, onChange, onAddAfter, onInsert, onAnswer, onExecute, canExecute, busy, onViewSession }: Props) {
+function Inner({ doc, catalog, triggerCatalog, selection, run, problems, onSelect, onChange, confirmRemove, onAddAfter, onInsert, onAnswer, onExecute, canExecute, busy, onViewSession }: Props) {
   const { t } = useT();
   const rf = useReactFlow();
   const stages = stagesOf(doc);
@@ -271,6 +273,7 @@ function Inner({ doc, catalog, triggerCatalog, selection, run, problems, onSelec
         onNodeClick={(_, n) => { if (n.id.startsWith("@trigger:")) onSelect({ kind: "trigger", index: Number(n.id.split(":")[1]) }); else if (!n.id.startsWith("@")) onSelect({ kind: "stage", id: n.id }); }}
         onPaneClick={() => onSelect(null)}
         onConnect={connect} onDelete={onDelete}
+        onBeforeDelete={async ({ nodes: ns }) => !ns.length || confirmRemove(ns.map((n) => n.id))}
         isValidConnection={(c) => !!c.source && !!c.target && c.source !== c.target && !c.target.startsWith("@")}
         connectionMode={ConnectionMode.Strict}
         deleteKeyCode={["Backspace", "Delete"]} minZoom={0.3} maxZoom={1.6} proOptions={{ hideAttribution: true }}

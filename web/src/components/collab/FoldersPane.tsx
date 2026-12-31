@@ -18,6 +18,7 @@ import {
 } from "./model";
 import { Avatar, Empty, PaneIntro, RoleBadge, RoleSelect, type Guard } from "./parts";
 import type { Req } from "./InboxPane";
+import { useConfirm } from "../../hooks/useConfirm";
 
 type Folder = { id: string; name: string; role: Role; owner_user_id: string; owner_email: string };
 type Detail = Folder & { grants?: (Grantee & { granted_by: string })[] };
@@ -102,6 +103,7 @@ function FolderDetail({ id, guard, me, onOpenInVault, onGone }: {
 
   const load = useCallback(() => guard(async () => setD(await api<Detail>("GET", `/api/shared-folders/${id}`))), [guard, id]);
   useEffect(() => { void load(); }, [load]);
+  const [confirm, confirmEl] = useConfirm();
   if (!d) return <p className="co-hint">{t("common.loading")}</p>;
 
   const manage = canManage(d.role);
@@ -111,10 +113,13 @@ function FolderDetail({ id, guard, me, onOpenInVault, onGone }: {
     await load();
   });
   const add = () => who && put(who.type, who.id, role).then(() => setWho(null));
-  const revoke = (g: Grantee) => guard(async () => {
-    await api("DELETE", `/api/shared-folders/${id}/grants/${g.subject_type}/${encodeURIComponent(g.subject_id)}`);
-    await load();
-  });
+  const revoke = async (g: Grantee) => {
+    if (!(await confirm({ title: t("collab.folders.removeTitle"), message: t("collab.folders.removeConfirm", { name: granteeName(g, everyone), folder: d.name }), confirmLabel: t("collab.folders.removeTitle") }))) return;
+    await guard(async () => {
+      await api("DELETE", `/api/shared-folders/${id}/grants/${g.subject_type}/${encodeURIComponent(g.subject_id)}`);
+      await load();
+    });
+  };
   const remove = () => guard(async () => {
     await api("DELETE", `/api/shared-folders/${id}?confirm=${encodeURIComponent(d.name)}`);
     onGone();
@@ -123,6 +128,7 @@ function FolderDetail({ id, guard, me, onOpenInVault, onGone }: {
 
   return (
     <div className="co-stack">
+      {confirmEl}
       <header className="co-detail-head">
         <div>
           <h3>{d.name}</h3>
@@ -155,7 +161,7 @@ function FolderDetail({ id, guard, me, onOpenInVault, onGone }: {
                 {manage ? (
                   <>
                     <RoleSelect value={g.role} label={t("collab.folders.changeRole", { name: label })} onChange={(r) => put(g.subject_type, g.subject_id, r)} />
-                    <button className="co-icon-btn" onClick={() => revoke(g)} aria-label={t("collab.folders.remove", { name: label })} title={t("collab.folders.remove", { name: label })}><X size={14} /></button>
+                    <button className="co-icon-btn" onClick={() => void revoke(g)} aria-label={t("collab.folders.remove", { name: label })} title={t("collab.folders.remove", { name: label })}><X size={14} /></button>
                   </>
                 ) : <RoleBadge role={g.role} />}
               </li>

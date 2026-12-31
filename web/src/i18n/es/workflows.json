@@ -326,5 +326,10 @@
   "workflows.queue.col.event": "Evento",
   "workflows.queue.col.workflow": "Workflow",
   "workflows.queue.col.state": "Estado",
-  "workflows.queue.col.reason": "Motivo"
+  "workflows.queue.col.reason": "Motivo",
+  "workflows.queue.discardConfirm": "¿Descartar el evento \"{name}\"? No se ejecutará a menos que lo reintentes después.",
+  "workflows.queue.discardManyConfirm": "¿Descartar los eventos seleccionados ({n})? No se ejecutarán a menos que los reintentes después.",
+  "workflows.ed.removeTitle": "Quitar del flujo",
+  "workflows.ed.removeConfirm": "¿Quitar \"{name}\"? Puedes recuperarlo con Deshacer (Ctrl+Z); solo se guarda cuando guardas.",
+  "workflows.ed.trig.rotateConfirm": "¿Generar una nueva dirección de webhook? La actual deja de funcionar de inmediato y no se puede recuperar."
 }

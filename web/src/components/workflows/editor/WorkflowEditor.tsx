@@ -170,6 +170,21 @@ export default function WorkflowEditor({ id, onBack, draft }: Props) {
     if (await confirm({ title: t("workflows.canvas.revert"), message: t("workflows.confirmRevert"), confirmLabel: t("workflows.canvas.revert") })) discard();
   };
 
+  // one question at a time: a second Delete press while it is open is ignored
+  const asking = useRef(false);
+  const askRemove = async (ids: string[]) => {
+    if (asking.current || !doc) return false;
+    asking.current = true;
+    const names = ids.map((n) => {
+      if (!n.startsWith("@trigger:")) return n;
+      const type = triggersOf(doc)[Number(n.split(":")[1])]?.type ?? "";
+      return trigCat[type]?.label ?? type;
+    });
+    try {
+      return await confirm({ title: t("workflows.ed.removeTitle"), message: t("workflows.ed.removeConfirm", { name: names.join(", ") }), confirmLabel: t("workflows.ed.removeTitle") });
+    } finally { asking.current = false; }
+  };
+
   const runTest = (sample: TestSample) => guard(async () => {
     setTesting(false);
     if (trigTest) { setTrigTest(false); await execTrigger(sample); return; }
@@ -311,7 +326,7 @@ export default function WorkflowEditor({ id, onBack, draft }: Props) {
         <div className="wfe-canvas">
           {doc && (
             <FlowCanvas doc={doc} catalog={catalog} triggerCatalog={trigCat} selection={sel} run={run} problems={problems}
-              onSelect={setSel} onChange={commit}
+              onSelect={setSel} onChange={commit} confirmRemove={askRemove}
               onViewSession={setViewStage} onAnswer={(ok) => void answer(ok)} onExecute={(nid) => void onExecute(nid)} canExecute={canExecute} busy={executing || runActive}
               onAddAfter={(sid) => setPicker({ from: sid, to: null })} onInsert={(from, to) => setPicker({ from, to })} />
           )}
@@ -320,12 +335,12 @@ export default function WorkflowEditor({ id, onBack, draft }: Props) {
           <StepDrawer key={sel.id} doc={doc} stageId={sel.id} catalog={catalog} triggerCatalog={trigCat} run={run} widgets={widgets} problems={problems}
             onChange={commit} onViewSession={setViewStage} onClose={() => setSel(null)} onTestStage={(sid) => setStageTest(sid)}
             onRename={(from, to) => { const n = renameStageClean(doc, from, to); if (n) { commit(n); setSel({ kind: "stage", id: to }); } }}
-            onDelete={(sid) => { commit(removeStageClean(doc, sid)); setSel(null); }} />
+            onDelete={async (sid) => { if (await askRemove([sid])) { commit(removeStageClean(doc, sid)); setSel(null); } }} />
         )}
         {doc && sel?.kind === "trigger" && triggersOf(doc)[sel.index] && (
           <TriggerDrawer key={`t${sel.index}`} doc={doc} index={sel.index} workflowId={id} triggerCatalog={trigCat} all={all}
             webhookPath={wf?.webhook_path ?? null} enabled={!!wf?.enabled} dirty={dirty} onChange={commit} onClose={() => setSel(null)}
-            onRemove={(i) => { commit(removeTrigger(doc, i)); setSel(null); }}
+            onRemove={async (i) => { if (await askRemove([`@trigger:${i}`])) { commit(removeTrigger(doc, i)); setSel(null); } }}
             onRotated={(p) => setWf((w) => (w ? { ...w, webhook_path: p } : w))} />
         )}
       </div>

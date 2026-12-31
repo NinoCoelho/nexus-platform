@@ -14,6 +14,7 @@ import {
   ACCESS_MODES, accessBody, dashboardPath, dashboardUrl, publishErrorKey, validateAccess,
   type Access, type AccessMode, type DashboardDoc,
 } from "./editorModel";
+import { useConfirm } from "../../hooks/useConfirm";
 
 export default function PublishDialog({ open, doc, status, onChanged, onClose }: {
   open: boolean;
@@ -50,9 +51,11 @@ export default function PublishDialog({ open, doc, status, onChanged, onClose }:
     try { await fn(); onChanged(); } catch (e) { setErr(explain(e)); } finally { setBusy(false); }
   };
 
-  const apply = () => {
+  const [confirm, confirmEl] = useConfirm();
+  const apply = async () => {
     const bad = validateAccess(access);
     if (bad.length) { setErr(t(bad[0] as never)); return; }
+    if (access.mode === "private" && doc.access.mode !== "private" && !(await confirm({ title: t("dashboards.publish.makePrivate"), message: t("dashboards.publish.makePrivateConfirm", { name: doc.title || doc.id }), confirmLabel: t("dashboards.publish.makePrivate") }))) return;
     void run(async () => {
       await dashboards.setAccess(doc.id, accessBody(access));
       if (access.mode === "private") await dashboards.unpublish(doc.id);
@@ -74,11 +77,12 @@ export default function PublishDialog({ open, doc, status, onChanged, onClose }:
       onClose={onClose}
       actions={<>
         <Button variant="secondary" onClick={onClose}>{t("common.close")}</Button>
-        <Button variant="primary" loading={busy} onClick={apply}>
+        <Button variant="primary" loading={busy} onClick={() => void apply()}>
           {t(access.mode === "private" ? (published ? "dashboards.publish.makePrivate" : "common.save") : "dashboards.publish.publish")}
         </Button>
       </>}
     >
+      {confirmEl}
       <div className="de-form">
         <fieldset className="de-fieldset">
           <legend>{t("dashboards.publish.mode")}</legend>

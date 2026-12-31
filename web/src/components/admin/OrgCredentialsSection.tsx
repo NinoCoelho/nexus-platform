@@ -15,6 +15,7 @@ import { Button } from "../Button";
 import { ConfirmDialog, Dialog, EmptyState, Skeleton, toast } from "../ui";
 import { fmtListDate } from "./UsersSection";
 import { GrantsEditor, grantSummary, type Grant } from "./GrantsEditor";
+import { useConfirm } from "../../hooks/useConfirm";
 
 type OrgCred = {
   id: string;
@@ -37,6 +38,7 @@ export default function OrgCredentialsSection({ users }: { users: UserRow[] }) {
   const [form, setForm] = useState(EMPTY_FORM);
   const [detail, setDetail] = useState<OrgCred | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<OrgCred | null>(null);
+  const [confirm, confirmEl] = useConfirm();
 
   const refresh = useMemo(
     () => async () => {
@@ -101,8 +103,16 @@ export default function OrgCredentialsSection({ users }: { users: UserRow[] }) {
     }
   }
 
+  // grants are saved at once: taking one away is asked first
+  async function changeGrants(cred: NonNullable<typeof detail>, next: Grant[]) {
+    const removed = cred.grants.find((g) => !next.includes(g));
+    if (removed && !(await confirm({ title: t("org.creds.removeGrantTitle"), message: t("org.creds.removeGrantConfirm", { name: subjectLabel(removed), credential: cred.name }), confirmLabel: t("org.creds.removeGrantTitle") }))) return;
+    await setGrants(cred.id, next);
+  }
+
   return (
     <section className="wide">
+      {confirmEl}
       <h2>{t("org.creds.title")}</h2>
 
       <div className="admin-toolbar">
@@ -269,7 +279,7 @@ export default function OrgCredentialsSection({ users }: { users: UserRow[] }) {
               <GrantsEditor
                 grants={detail.grants}
                 users={users}
-                onChange={(next) => void setGrants(detail.id, next)}
+                onChange={(next) => void changeGrants(detail, next)}
               />
             </section>
           </>
