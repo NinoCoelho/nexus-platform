@@ -291,6 +291,7 @@ The **legacy** engine (`agent/src/nexus/workflows/`, `heartbeat_drivers/workflow
 - **Subflow** runs the child inline (no `flow.*` events, no gate push), returns the child's leaf-stage outputs, `MAX_SUBFLOW_DEPTH=3`; `save`/`validate` reject a missing target, cycles, and targets containing a `gate` (`check_subflows`); runtime re-checks the same because definitions can change after saving.
 - **A validator must never accept a type/trigger that has no handler** (it happened with `subflow` and unsupported triggers): add the handler and a test together.
 - Tests: `core/tests/test_workflows_*.py`, run as `cd core && uv run pytest tests -q`.
+- **Load limits (keep them):** background runs are capped per worker (`[workflows] max_concurrent_runs`, default 3; subflows with `wait=True` and editor test runs bypass it so a parent cannot deadlock). GraphRAG indexing is coalesced per path (60 s quiet, 5 min max, latest content only) and data-table notes never enter the graph: do not add a write path that calls the indexer directly. Gateway-side CPU quota: `docs/worker-cpu-quota.md`.
 
 ### Publishable dashboards (`platform_core/dashboards/`, gateway `/d/{slug}`)
 

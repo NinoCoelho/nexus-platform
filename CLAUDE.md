@@ -142,4 +142,5 @@ Traps:
 - `chrome/dist` is never in a tag. After a deploy that touches `chrome/`, or if `/downloads/chrome` fails, run `chrome/build.sh` as the instance user (needs node + zip).
 - The old `/usr/local/bin/nexus-update` (origin/main flow) and dev's `start.sh` are legacy; do not use them (a second process on 8100 conflicts with the unit).
 - Check a deploy with `/healthz` **and** `/` (200), not `/healthz` alone.
+- The worker CPU quota (`[workers] cpus`) only works with the host drop-in `<unit>.service.d/cgroups.conf` (`docs/worker-cpu-quota.md`). The update does not install it: a new instance needs it added by hand.
 

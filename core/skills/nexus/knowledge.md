@@ -432,7 +432,7 @@ One worker process per user, spawned on demand by the gateway supervisor (`serve
 - Capability/feature/global-settings changes rewrite `capability-state.json` in the worker home; the worker re-reads it on mtime change (applies next turn).
 - Models: workers talk to the gateway LLM proxy at `NEXUS_PLATFORM_GATEWAY_URL` (default `http://127.0.0.1:18900`); provider keys never reach workers.
 
-Keywords: worker, supervisor, spawn, idle eviction, idle_secs, cap, LRU, keep_alive_published_dashboards, restart worker, worker_busy, reap_orphans, orphan process, health, spawn_timeout_secs, ciclo de vida do worker, reiniciar worker, processo órfão, evicção por inatividade, worker travado, lento, erro ao iniciar
+Keywords: worker, supervisor, spawn, idle eviction, idle_secs, cap, LRU, keep_alive_published_dashboards, restart worker, worker_busy, reap_orphans, orphan process, health, spawn_timeout_secs, ciclo de vida do worker, reiniciar worker, processo órfão, evicção por inatividade, worker travado, lento, erro ao iniciar, CPU quota, cota de CPU, limite de CPU por worker, cgroups
 
 ## operating the server: scripts/nexus.sh, secrets.env, serve.sh, self-update and rollback
 
@@ -1687,6 +1687,7 @@ Gateway `platform.toml` `[workers]` (defaults verified in `server/.../config.py`
 - `spawn_timeout_secs = 90`: time to wait for a worker to become ready.
 - `sweep_secs = 30`: eviction sweep period.
 - `keep_alive_published_dashboards = true`: spares from idle eviction the worker whose owner has a published dashboard (it rebuilds the TV snapshot).
+- `cpus = 4`: CPU quota of each worker in cores, 0 = none (Linux cgroup v2 with a delegated systemd unit; see the CPU quota note). No Admin screen: `platform.toml` only, gateway restart.
 - `bridge_tools = ""` (comma list, e.g. `terminal,filesystem,net_check,sys_check,desktop_observe,desktop_act`): catalog of satellite tools; empty means no satellite.
 - `seed_skills`, `[server] jwt_ttl_minutes = 5256000`, `[server] public_url` (or `NEXUS_PLATFORM_PUBLIC_URL`), `NEXUS_PLATFORM_GATEWAY_URL` (default `http://127.0.0.1:18900`, how workers reach the proxy), `NEXUS_PLATFORM_HOME` (default `~/.nexus-platform`).
 - Memory per worker: not measured in the code searched (unverified); size `cap` against free RAM minus browsers/local models.
