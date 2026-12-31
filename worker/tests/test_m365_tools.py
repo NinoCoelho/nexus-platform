@@ -78,6 +78,7 @@ def test_every_non_read_op_needs_approval() -> None:
         "mail_mark_read", "mail_flag", "mail_categorize", "mail_move", "mail_delete", "mailbox_auto_reply_set",
         "mail_importance", "mail_folder_create", "mail_rule_create", "mail_rule_delete",
         "cal_respond", "todo_create", "todo_update", "planner_create", "planner_complete",
+        "planner_update", "planner_details_update",
     }
     assert m365_tools.APPROVAL_OPS | m365_tools.READ_ONLY_OPS == ops
     assert not m365_tools.APPROVAL_OPS & m365_tools.READ_ONLY_OPS
@@ -428,3 +429,31 @@ async def test_shared_mailbox_is_on_the_card_and_in_the_lookups(monkeypatch) -> 
     prompts.clear()
     out = json.loads(await run({"action": "auto_reply", "status": "disabled", "mailbox": box}))
     assert out["ok"] is False and calls == [] and prompts == []  # refused before asking
+
+
+@pytest.mark.asyncio
+async def test_planner_cards_name_the_task_bucket_and_checklist(monkeypatch) -> None:
+    calls = _gateway(monkeypatch, {
+        "planner_details": {"ok": True, "task": {"title": "Revisar", "plan_id": "PL1"},
+                            "checklist": [{"item_id": "C1", "title": "conferir nota"}]},
+        "planner_buckets": {"ok": True, "buckets": [{"bucket_id": "B1", "name": "Em andamento"}]},
+    })
+    prompts = _approver(monkeypatch, None)
+    run = m365_tools.make_handler("http://gw", "t", "m365_tasks")
+    await run({"action": "plan_create", "plan_id": "PL1", "title": "Nova", "bucket_id": "B1",
+               "priority": "urgent", "assignees": ["bob@x.com"], "due": "2026-03-05"})
+    assert all(x in prompts[-1] for x in ("Nova", "'Em andamento'", "URGENTE", "bob@x.com", "2026-03-05"))
+    await run({"action": "plan_update", "task_id": "T", "bucket_id": "B1", "progress": "completed",
+               "unassign": ["bob@x.com"]})
+    assert all(x in prompts[-1] for x in ("'Revisar'", "'Em andamento'", "CONCLUÍDA", "Remover responsáveis: bob@x.com"))
+    await run({"action": "plan_details_update", "task_id": "T", "description": "novo texto",
+               "checklist_add": ["pagar"], "checklist_remove": ["C1"]})
+    assert all(x in prompts[-1] for x in ("SUBSTITUIR", "novo texto", "• pagar", "APAGAR do checklist", "conferir nota"))
+    n = len(prompts)
+    await run({"action": "plan_buckets", "plan_id": "PL1"})
+    await run({"action": "plan_task", "task_id": "T"})
+    assert len(prompts) == n
+    calls.clear()
+    _approver(monkeypatch, "not executed: the user declined")
+    out = json.loads(await run({"action": "plan_update", "task_id": "T", "title": "x"}))
+    assert out["executed"] is False and [c[0] for c in calls] == ["planner_details"]
