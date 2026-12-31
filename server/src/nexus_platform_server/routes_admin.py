@@ -8,6 +8,7 @@ devices, usage, quota reset and worker status."""
 
 from __future__ import annotations
 
+import asyncio
 import datetime as _dt
 import shlex
 import subprocess
@@ -333,10 +334,23 @@ def admin_quota_reset(user_id: str, request: Request) -> dict[str, Any]:
         ) from exc
 
 
+async def _worker_load(handle: Any) -> dict[str, Any] | None:
+    """Queued background work of a running worker. None when it cannot say."""
+    try:
+        resp = await handle.client.request("GET", "/internal/load", timeout=2.0)
+        return resp.json() if resp.status_code == 200 else None
+    except Exception:  # noqa: BLE001 — a busy or older worker still shows in the list
+        return None
+
+
 @router.get("/workers")
-def workers(request: Request) -> list[dict[str, Any]]:
+async def workers(request: Request) -> list[dict[str, Any]]:
     _master(request)
-    return request.app.state.platform.supervisor.status()  # type: ignore[return-value]
+    supervisor = request.app.state.platform.supervisor
+    live = supervisor.live()  # never starts a worker, nor counts as activity
+    loads = dict(zip((uid for uid, _ in live),
+                     await asyncio.gather(*(_worker_load(h) for _, h in live)), strict=True))
+    return [{**row, "load": loads.get(row["user_id"])} for row in supervisor.status()]
 
 
 @router.post("/workers/{user_id}/restart")

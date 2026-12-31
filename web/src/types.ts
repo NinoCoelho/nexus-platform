@@ -102,6 +102,10 @@ export type WorkerRow = {
   uds?: string;
   idle_secs: number;
   active_streams?: number;
+  load?: {
+    runs: { active: number; queued: number };
+    index: { pending: number; oldest_s: number };
+  } | null;
 };
 
 export type InviteRow = {

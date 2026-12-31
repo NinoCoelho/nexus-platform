@@ -419,6 +419,17 @@ async def _drain_path(path: str) -> None:
             del _path_tasks[path]
 
 
+def index_backlog() -> dict[str, float]:
+    """Files waiting to be indexed or being indexed, and the oldest wait in seconds."""
+    waiting = list(_pending.values())
+    try:
+        now = asyncio.get_running_loop().time()
+    except RuntimeError:
+        now = 0.0
+    oldest = max((now - first for _, first, _ in waiting), default=0.0)
+    return {"pending": len(waiting) + len(_indexing), "oldest_s": round(max(0.0, oldest), 1)}
+
+
 def schedule_index(path: str, content: str) -> None:
     """Fire-and-forget GraphRAG indexing of a single vault file.
 

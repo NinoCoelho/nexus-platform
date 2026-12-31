@@ -1567,6 +1567,11 @@
   ],
   [
    "GET",
+   "/internal/load",
+   "APIRoute"
+  ],
+  [
+   "GET",
    "/dashboards",
    "APIRoute"
   ],

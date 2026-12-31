@@ -372,6 +372,8 @@
   "org.workers.emptySearch": "ningún worker para la búsqueda",
   "org.workers.colUser": "Usuario",
   "org.workers.colState": "Estado",
+  "org.workers.colBacklog": "Trabajo en segundo plano",
+  "org.workers.backlogValue": "ejecuciones: {active} activas, {queued} en cola · indexación: {files} archivos, más antiguo {secs}s",
   "org.workers.detailAria": "Detalles del worker de {user}",
   "org.workers.alive": "vivo",
   "org.workers.dead": "muerto",

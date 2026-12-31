@@ -365,6 +365,10 @@ async def test_worker_idle_eviction_respects_open_streams(tmp_path: Path):
             sid = await _ensure_sid(user, sid)
             assert sid
             assert await workers_alive(), "worker did not come up on demand"
+            async with gw.client(master_token) as master:
+                row = next(w for w in (await master.get("/admin/workers")).json() if w["user_id"] == uid)
+            assert row["load"]["runs"] == {"active": 0, "queued": 0}, row
+            assert set(row["load"]["index"]) == {"pending", "oldest_s"}
 
             # open SSE ⇒ graceful drain: does not evict even after the idle window
             async with user.stream("GET", f"/api/chat/{sid}/events") as _stream:
