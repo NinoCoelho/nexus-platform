@@ -601,3 +601,20 @@ async def test_vault_changes_made_while_stopped_are_raised_at_start(env, tmp_pat
     os.utime(root / "notes" / "new.md", (2**31, 2**31))
     assert catch_up_vault(svc, root) == 1
     assert [e["payload"] for e in svc.store.pending_events()] == [{"path": "notes/new.md"}]
+
+
+def test_m365_shared_mailbox_never_crosses_the_personal_one():
+    from platform_core.workflows.model import connector_config_error
+
+    box = "operacao@corp.com"
+    assert connector_config_error({"event": "mail.received", "mailbox": box}) is None
+    for cfg, source in (({"event": "mail.received", "mailbox": "nope"}, "m365"),
+                        ({"event": "calendar.upcoming", "mailbox": box}, "m365"),
+                        ({"event": "mail.received", "mailbox": box}, "google")):
+        assert "mailbox" in connector_config_error(cfg, source)
+    shared = Trigger(type="m365", config={"event": "mail.received", "mailbox": "Operacao@corp.com"})
+    own = Trigger(type="m365", config={"event": "mail.received"})
+    from_shared = {"event": "mail.received", "mailbox": box, "from_address": "a@x.com"}
+    from_own = {"event": "mail.received", "from_address": "a@x.com"}
+    assert matches(shared, "m365.event", from_shared) and matches(own, "m365.event", from_own)
+    assert not matches(shared, "m365.event", from_own) and not matches(own, "m365.event", from_shared)

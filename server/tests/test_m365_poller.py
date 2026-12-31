@@ -8,6 +8,7 @@ cursors, delivery failures and eligibility. Fake IdP/Graph via MockTransport."""
 
 from __future__ import annotations
 
+import dataclasses
 import datetime as dt
 import json
 from pathlib import Path
@@ -30,8 +31,12 @@ def _z(t: dt.datetime) -> str:
     return t.strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
+BOX = "operacao@corp.com"
+
+
 class FakeGraph:
     def __init__(self) -> None:
+        self.urls: list[str] = []
         self.mail: list[dict[str, Any]] = []
         self.events: list[dict[str, Any]] = []
         self.seen: list[str] = []
@@ -48,6 +53,15 @@ class FakeGraph:
         self.children: dict[str, list[dict[str, Any]]] = {}  # "root" / folder id -> children (paged by 2)
 
     def handle(self, request: httpx.Request) -> httpx.Response | None:
+        url = unquote(str(request.url))
+        if url.startswith(GRAPH):
+            self.urls.append(url.removeprefix(GRAPH))
+            if f"/users/{BOX}/" in url:  # a shared mailbox answers like the user's own
+                request = httpx.Request(request.method, url.replace(f"/users/{BOX}/", "/me/"),
+                                        headers=request.headers, content=request.content)
+        return self._handle(request)
+
+    def _handle(self, request: httpx.Request) -> httpx.Response | None:
         url = str(request.url)
         if not url.startswith(GRAPH):
             return None
@@ -740,3 +754,31 @@ async def test_one_failing_feed_does_not_stop_the_others(tmp_path: Path) -> None
     graph.events = [_event("SOON", T0 + dt.timedelta(minutes=8))]
     await poller.poll_all()
     assert _ids(delivered) == ["SOON"]
+
+
+async def test_shared_mailbox_has_its_own_feed(tmp_path: Path) -> None:
+    app, graph, uid, poller, delivered, clock, _ = await _env(tmp_path)
+    estore = app.state.platform.enterprise.estore
+    async with client(app) as c:
+        r = await c.put("/internal/m365/triggers", headers=_w(), json={"wants": [
+            {"event": "mail.received", "mailbox": "x@y.com/.."}]})
+        assert r.status_code == 422
+        r = await c.put("/internal/m365/triggers", headers=_w(), json={"wants": [
+            {"event": "mail.received", "mailbox": "Operacao@corp.com"}]})
+        assert r.status_code == 200, r.text
+    assert estore.m365_list_wants() == [(uid, [{"event": "mail.received", "mailbox": BOX}])]
+    graph.urls.clear()
+    await poller.poll_all()  # pack off: the shared mailbox is never touched
+    assert not any(BOX in u for u in graph.urls) and estore.m365_get_cursor(uid, f"mail:{BOX}") is None
+    estore._exec("UPDATE m365_tokens SET scopes = scopes || ' Mail.Read.Shared'")
+    cfg = app.state.platform.enterprise.m365_config()
+    object.__setattr__(app.state.platform.enterprise, "m365_config", lambda: dataclasses.replace(cfg, packs=("shared_mail",)))
+    graph.mail = [_mail("OLD1", T0 - dt.timedelta(hours=3))]
+    await poller.poll_all()  # first pass records "now"
+    assert delivered == [] and estore.m365_get_cursor(uid, f"mail:{BOX}") is not None
+    assert estore.m365_get_cursor(uid, "mail") is None
+    clock.t = T0 + dt.timedelta(minutes=10)
+    graph.mail.append(_mail("NEW1", T0 + dt.timedelta(minutes=5)))
+    await poller.poll_all()
+    assert [d[1]["payload"]["mailbox"] for d in delivered] == [BOX]
+    assert any(u.startswith(f"/users/{BOX}/mailFolders/inbox/messages") for u in graph.urls)

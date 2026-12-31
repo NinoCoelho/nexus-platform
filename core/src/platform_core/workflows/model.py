@@ -186,12 +186,20 @@ def _ancestors(wf: Workflow, sid: str) -> set[str]:
     return seen
 
 
+_MAILBOX_RE = re.compile(r"^[A-Za-z0-9._+\-]{1,64}@[A-Za-z0-9\-]{1,63}(\.[A-Za-z0-9\-]{1,63})+$")
+
+
 def connector_config_error(cfg: dict[str, Any], source: str = "m365") -> str | None:
     """Shape check of an ``m365``/``google`` trigger's filters (matched in ``triggers.py``)."""
     for key in ("from", "subject", "importance", "to", "name", "chat_id", "team_id", "channel_id", "drive_id", "folder",
-                "account"):
+                "account", "mailbox"):
         if key in cfg and (not isinstance(cfg[key], str) or not cfg[key].strip() or len(cfg[key]) > 512):
             return f"{source} trigger '{key}' must be a non-empty string"
+    if "mailbox" in cfg:
+        if source != "m365" or cfg["event"] not in ("mail.received", "mail.sent"):
+            return f"{source} trigger 'mailbox' only applies to m365 mail.received and mail.sent"
+        if not _MAILBOX_RE.fullmatch(cfg["mailbox"].strip()):
+            return "m365 trigger 'mailbox' must be the e-mail address of a shared mailbox"
     for key in ("has_attachments", "mentions_me", "include_own"):
         if key in cfg and not isinstance(cfg[key], bool):
             return f"{source} trigger '{key}' must be true or false"

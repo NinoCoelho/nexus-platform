@@ -13,13 +13,18 @@ from typing import Any
 from urllib.parse import unquote, urlparse
 
 import httpx
+import pytest
 
 from enterprise_fakes import GRAPH, client, make_user
 from test_m365 import FakeM365Idp, _connect, _setup
 
 
+BOX = "operacao@corp.com"
+
+
 class FakeGraph:
     def __init__(self) -> None:
+        self.urls: list[str] = []
         self.seen: list[httpx.Request] = []
         self.throttle_once = False
         self.file_size = 20
@@ -47,6 +52,15 @@ class FakeGraph:
         return httpx.Response(200, json={"responses": out})
 
     def handle(self, request: httpx.Request) -> httpx.Response | None:
+        url = unquote(str(request.url))
+        if url.startswith(GRAPH):
+            self.urls.append(url.removeprefix(GRAPH))
+            if f"/users/{BOX}/" in url:  # a shared mailbox answers like the user's own
+                request = httpx.Request(request.method, url.replace(f"/users/{BOX}/", "/me/"),
+                                        headers=request.headers, content=request.content)
+        return self._handle(request)
+
+    def _handle(self, request: httpx.Request) -> httpx.Response | None:
         url = str(request.url)
         if url.startswith("https://upload.sp/"):  # pre-signed upload session: NO bearer token allowed
             assert "authorization" not in request.headers
@@ -1044,6 +1058,61 @@ async def test_inbox_rules_are_gated_and_cannot_leak_or_destroy_mail(tmp_path: P
         assert len(graph.writes) == n
         assert (await call("mail_rule_delete", {"rule_id": "R1"})).json()["deleted"] is True
         assert graph.writes[-1][:2] == ("DELETE", "/me/mailFolders/inbox/messageRules/R1")
+
+
+# --- shared mailbox (pack "shared_mail") ----------------------------------------
+
+
+async def test_shared_mailbox_reads_and_writes_use_that_mailbox(tmp_path: Path) -> None:
+    granted = ("Mail.Read Mail.ReadWrite Mail.Send Mail.Read.Shared Mail.ReadWrite.Shared Mail.Send.Shared")
+    app, graph, _, _ = await _env(tmp_path, allow_write=True, packs=["shared_mail"], grant=granted)
+    box = {"mailbox": "Operacao@corp.com"}
+    async with client(app) as c:
+        for op, args in (("mail_search", {"folder": "inbox"}), ("mail_search", {}), ("mail_read", {"id": "AAA="}),
+                         ("mail_folders", {}), ("mail_draft", {"to": ["a@x.com"], "body": "b"}),
+                         ("mail_send", {"to": ["a@x.com"], "body": "b"}),
+                         ("mail_send", {"reply_to_id": "AAA=", "body": "b"}),
+                         ("mail_forward", {"id": "AAA=", "to": ["a@x.com"]})):
+            graph.urls.clear()
+            r = await c.post(f"/internal/m365/{op}", headers=_w(), json={**args, **box})
+            assert r.status_code == 200, (op, r.text)
+            assert graph.urls and all(u.startswith(f"/users/{BOX}/") for u in graph.urls), (op, graph.urls)
+        for op, args in (("mail_mark_read", {}), ("mail_flag", {}), ("mail_importance", {"importance": "high"}),
+                         ("mail_move", {"folder": "archive"}), ("mail_delete", {})):
+            graph.batched.clear()
+            r = await c.post(f"/internal/m365/{op}", headers=_w(), json={"ids": ["AAA="], **args, **box})
+            assert r.status_code == 200, (op, r.text)
+            assert graph.batched and all(u.startswith(f"/users/{BOX}/") for _, u, _ in graph.batched), (op, graph.batched)
+        graph.urls.clear()
+        r = await c.post("/internal/m365/mail_search", headers=_w(), json={})
+        assert r.status_code == 200 and all(u.startswith("/me/") for u in graph.urls)  # own mailbox as before
+
+
+async def test_shared_mailbox_gates(tmp_path: Path) -> None:
+    app, graph, master, _ = await _env(tmp_path)
+    graph.urls.clear()  # the connect flow reads /me
+    async with client(app) as c:
+        async def post(op, **body):
+            return await c.post(f"/internal/m365/{op}", headers=_w(), json=body)
+
+        r = await post("mail_search", mailbox=BOX)
+        assert r.status_code == 403 and r.json()["code"] == "pack_disabled"
+        async with client(app, master) as m:
+            await m.put("/admin/m365", json={"packs": ["shared_mail"]})
+        r = await post("mail_search", mailbox=BOX)  # connected before the pack: must reconnect
+        assert r.status_code == 403 and r.json()["code"] == "shared_not_granted"
+        for op in ("mailbox_auto_reply_get", "mail_rules", "cal_list"):  # never falls back to /me
+            r = await post(op, mailbox=BOX)
+            assert r.status_code == 400 and r.json()["code"] == "mailbox_unsupported", (op, r.text)
+        assert graph.urls == []
+
+
+@pytest.mark.parametrize("bad", ["x@y.com/messages", "x@y.com?$top=1", "a b@y.com", "me", "x%2F@y.com", 7, "x@y.com/.."])
+def test_shared_mailbox_address_cannot_inject(bad) -> None:
+    from nexus_platform_server.m365_ops import OpError, mailbox_of
+
+    with pytest.raises(OpError):
+        mailbox_of({"mailbox": bad})
 
 
 async def test_planner_buckets_assignees_update_and_checklist(tmp_path: Path) -> None:

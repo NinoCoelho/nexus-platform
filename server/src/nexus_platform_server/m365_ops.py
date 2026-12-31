@@ -96,6 +96,25 @@ def _addr(entry: Any) -> dict[str, str]:
 
 # --- mail ----------------------------------------------------------------------
 
+# A shared mailbox address becomes a path segment: no / ? # % (nor spaces or quotes).
+_MAILBOX_RE = re.compile(r"^[A-Za-z0-9._+\-]{1,64}@[A-Za-z0-9\-]{1,63}(\.[A-Za-z0-9\-]{1,63})+$")
+
+
+def mailbox_of(a: dict[str, Any]) -> str:
+    """The shared mailbox a mail call targets, lower-cased; "" = the user's own."""
+    raw = a.get("mailbox")
+    if raw is None or raw == "":
+        return ""
+    box = str(raw).strip()
+    if not isinstance(raw, str) or not _MAILBOX_RE.fullmatch(box):
+        raise OpError("mailbox must be the e-mail address of a shared mailbox")
+    return box.lower()
+
+
+def _box(a: dict[str, Any]) -> str:
+    box = mailbox_of(a)
+    return f"/users/{quote(box, safe='@')}" if box else "/me"
+
 
 _WELL_KNOWN_FOLDERS = {
     "inbox": "inbox", "sent": "sentitems", "sentitems": "sentitems", "drafts": "drafts",
@@ -105,19 +124,19 @@ _WELL_KNOWN_FOLDERS = {
 }
 
 
-def _folder_messages_path(folder: Any) -> str:
+def _folder_messages_path(folder: Any, box: str = "/me") -> str:
     """`folder` = well-known name (inbox, sent, drafts, trash, archive, junk, outbox) or the id
     of any folder returned by `mail_folders`. Empty = every folder."""
     raw = str(folder or "").strip()
     if not raw:
-        return "/me/messages"
+        return f"{box}/messages"
     well_known = _WELL_KNOWN_FOLDERS.get(raw.lower())
-    return f"/me/mailFolders/{well_known or _id(raw, 'folder')}/messages"
+    return f"{box}/mailFolders/{well_known or _id(raw, 'folder')}/messages"
 
 
 async def mail_search(graph: GraphClient, a: dict[str, Any]) -> dict[str, Any]:
     top = _limit(a.get("limit"), 10, 25)
-    base = _folder_messages_path(a.get("folder"))
+    base = _folder_messages_path(a.get("folder"), _box(a))
     q = f"$select={_MAIL_SELECT}&$top={top}"
     query = str(a.get("query") or "").strip()
     headers = None
@@ -149,14 +168,14 @@ async def mail_read(graph: GraphClient, a: dict[str, Any]) -> dict[str, Any]:
     mid = _id(a.get("id"), "id")
     m = await _get(
         graph,
-        f"/me/messages/{mid}?$select=id,subject,from,toRecipients,ccRecipients,receivedDateTime,"
+        f"{_box(a)}/messages/{mid}?$select=id,subject,from,toRecipients,ccRecipients,receivedDateTime,"
         "body,hasAttachments,webLink,conversationId",
         {"Prefer": 'outlook.body-content-type="text"'},
     )
     body, truncated = _text((m.get("body") or {}).get("content"))
     atts: list[dict[str, Any]] = []
     if m.get("hasAttachments"):
-        att = await _get(graph, f"/me/messages/{mid}/attachments?$select=id,name,size,contentType&$top=50")
+        att = await _get(graph, f"{_box(a)}/messages/{mid}/attachments?$select=id,name,size,contentType&$top=50")
         atts = [{"id": x.get("id"), "name": x.get("name"), "size": x.get("size"),
                  "content_type": x.get("contentType")} for x in att.get("value", [])]
     return {
@@ -365,18 +384,18 @@ def _folder(f: dict[str, Any], parent: str | None = None) -> dict[str, Any]:
 async def mail_folders(graph: GraphClient, a: dict[str, Any]) -> dict[str, Any]:
     """The mailbox folder tree (top level + one level of children) with counts."""
     sel = "$select=id,displayName,totalItemCount,unreadItemCount,childFolderCount&$top=100"
-    top = (await _get(graph, f"/me/mailFolders?{sel}")).get("value", [])
+    top = (await _get(graph, f"{_box(a)}/mailFolders?{sel}")).get("value", [])
     out = [_folder(f) for f in top]
     for f in top[:25]:  # bounded fan-out
         if (f.get("childFolderCount") or 0) > 0:
-            kids = await _get(graph, f"/me/mailFolders/{_id(f.get('id'), 'id')}/childFolders?{sel}")
+            kids = await _get(graph, f"{_box(a)}/mailFolders/{_id(f.get('id'), 'id')}/childFolders?{sel}")
             out += [_folder(k, f.get("displayName")) for k in kids.get("value", [])]
     return {"folders": out}
 
 
 async def mail_attachment(graph: GraphClient, a: dict[str, Any], max_bytes: int) -> dict[str, Any]:
     mid, aid = _id(a.get("id"), "id"), _id(a.get("attachment_id"), "attachment_id")
-    meta = await _get(graph, f"/me/messages/{mid}/attachments/{aid}?$select=id,name,size,contentType")
+    meta = await _get(graph, f"{_box(a)}/messages/{mid}/attachments/{aid}?$select=id,name,size,contentType")
     name = str(meta.get("name") or "")
     if "fileAttachment" not in str(meta.get("@odata.type") or "fileAttachment"):
         raise OpError("only file attachments can be read")
@@ -385,7 +404,7 @@ async def mail_attachment(graph: GraphClient, a: dict[str, Any], max_bytes: int)
     if int(meta.get("size") or 0) > max_bytes:
         raise OpError("attachment above the size limit", 413)
     try:
-        data = await graph.download(f"/me/messages/{mid}/attachments/{aid}/$value", max_bytes)
+        data = await graph.download(f"{_box(a)}/messages/{mid}/attachments/{aid}/$value", max_bytes)
         text = extract_markdown(name, data)
     except GraphError as exc:
         _check(exc.status or 502)
@@ -498,6 +517,17 @@ OP_PACKS = {op: "teams" for op in (
     "teams_chats", "teams_chat_get", "teams_chat_messages", "teams_list", "teams_channels",
     "teams_channel_get", "teams_channel_messages", "teams_chat_send", "teams_channel_send",
     "teams_direct_send")}
+# the ops that accept `mailbox` (pack "shared_mail") -> delegated scopes, any of which will do.
+# Anything else given a mailbox is refused: it must never fall back to the user's own.
+_SHARED_READ = ("Mail.Read.Shared", "Mail.ReadWrite.Shared")
+_SHARED_WRITE = ("Mail.ReadWrite.Shared",)
+_SHARED_SEND = ("Mail.Send.Shared",)
+SHARED_MAIL_SCOPES = {
+    **dict.fromkeys(("mail_search", "mail_read", "mail_folders", "mail_attachment", "mail_brief"), _SHARED_READ),
+    **dict.fromkeys(("mail_draft", "mail_mark_read", "mail_flag", "mail_categorize", "mail_move",
+                     "mail_delete", "mail_importance", "mail_folder_create"), _SHARED_WRITE),
+    **dict.fromkeys(("mail_send", "mail_forward"), _SHARED_SEND),
+}
 MAX_TEAMS_CHARS = 28_000
 _IMPORTANCE = ("low", "normal", "high")
 MAX_RECIPIENTS = 50
@@ -553,7 +583,7 @@ async def _send(graph: GraphClient, method: str, url: str, body: Any = None, **k
 
 async def mail_draft(graph: GraphClient, a: dict[str, Any]) -> dict[str, Any]:
     msg, _ = _message(a)
-    d = await _send(graph, "POST", "/me/messages", msg)
+    d = await _send(graph, "POST", f"{_box(a)}/messages", msg)
     return {"draft_id": d.get("id"), "link": d.get("webLink"), "saved_in": "Drafts (not sent)"}
 
 
@@ -563,13 +593,13 @@ async def mail_send(graph: GraphClient, a: dict[str, Any]) -> dict[str, Any]:
         if a.get("importance") is not None:
             raise OpError("importance cannot be set on a reply")
         action = "replyAll" if a.get("reply_all") else "reply"
-        await _send(graph, "POST", f"/me/messages/{_id(reply_to, 'reply_to_id')}/{action}",
+        await _send(graph, "POST", f"{_box(a)}/messages/{_id(reply_to, 'reply_to_id')}/{action}",
                     {"comment": str(a.get("body") or "")[:200_000]})
         return {"sent": True, "reply": action}
     msg, to = _message(a)
     if not to:
         raise OpError("to is required")
-    await _send(graph, "POST", "/me/sendMail", {"message": msg, "saveToSentItems": True})
+    await _send(graph, "POST", f"{_box(a)}/sendMail", {"message": msg, "saveToSentItems": True})
     return {"sent": True}
 
 
@@ -581,7 +611,7 @@ async def mail_forward(graph: GraphClient, a: dict[str, Any]) -> dict[str, Any]:
         raise OpError("to is required")
     if len(to) > MAX_RECIPIENTS:
         raise OpError(f"at most {MAX_RECIPIENTS} recipients")
-    await _send(graph, "POST", f"/me/messages/{_id(a.get('id'), 'id')}/forward",
+    await _send(graph, "POST", f"{_box(a)}/messages/{_id(a.get('id'), 'id')}/forward",
                 {"toRecipients": _recips(to), "comment": str(a.get("body") or "")[:200_000]})
     return {"sent": True, "forwarded_to": to}
 

@@ -413,6 +413,25 @@ async def test_follow_up_importance_folder_and_rule_cards(monkeypatch) -> None:
 
 
 @pytest.mark.asyncio
+async def test_shared_mailbox_is_on_the_card_and_in_the_lookups(monkeypatch) -> None:
+    calls = _gateway(monkeypatch, {"mail_brief": {"ok": True, "messages": [{"subject": "S", "from": {}}]}})
+    prompts = _approver(monkeypatch, None)
+    run = m365_tools.make_handler("http://gw", "t", "m365_mail")
+    box = "operacao@corp.com"
+    for args in ({"action": "send", "to": ["a@x.com"], "body": "b"}, {"action": "forward", "id": "1", "to": ["a@x.com"]},
+                 {"action": "delete", "id": "1"}, {"action": "create_folder", "name": "n", "parent": "inbox"}):
+        calls.clear()
+        prompts.clear()
+        assert json.loads(await run({**args, "mailbox": box}))["ok"] is True, args
+        assert prompts[0].startswith(f"Caixa compartilhada: {box}\n"), prompts
+        assert calls and all(body["mailbox"] == box for _, body in calls), calls
+    calls.clear()
+    prompts.clear()
+    out = json.loads(await run({"action": "auto_reply", "status": "disabled", "mailbox": box}))
+    assert out["ok"] is False and calls == [] and prompts == []  # refused before asking
+
+
+@pytest.mark.asyncio
 async def test_planner_cards_name_the_task_bucket_and_checklist(monkeypatch) -> None:
     calls = _gateway(monkeypatch, {
         "planner_details": {"ok": True, "task": {"title": "Revisar", "plan_id": "PL1"},

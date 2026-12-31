@@ -24,7 +24,7 @@ from urllib.parse import quote
 
 from .graph import GraphClient, GraphError
 from .m365_ops import (
-    _IMPORTANCE, _WELL_KNOWN_FOLDERS, OpError, _addr, _check, _emails, _get, _id, _limit, _send, _text,
+    _IMPORTANCE, _WELL_KNOWN_FOLDERS, OpError, _addr, _box, _check, _emails, _get, _id, _limit, _send, _text,
 )
 
 MAX_BATCH = 50
@@ -75,7 +75,7 @@ def _result(ids: list[str], res: list[tuple[int, dict[str, Any]]]) -> dict[str, 
 async def mail_brief(graph: GraphClient, a: dict[str, Any]) -> dict[str, Any]:
     """Subject/sender of several messages (so the approval card can list what will change)."""
     ids = _ids(a)
-    res = await _batch(graph, [{"method": "GET", "url": f"/me/messages/{i}?$select=id,subject,from,receivedDateTime"}
+    res = await _batch(graph, [{"method": "GET", "url": f"{_box(a)}/messages/{i}?$select=id,subject,from,receivedDateTime"}
                                for i in ids])
     msgs = [{"id": b.get("id") or i, "subject": b.get("subject"), "from": _addr(b.get("from")),
              "received": b.get("receivedDateTime"), "found": 200 <= st < 300} for i, (st, b) in zip(ids, res, strict=True)]
@@ -86,7 +86,7 @@ async def mail_brief(graph: GraphClient, a: dict[str, Any]) -> dict[str, Any]:
 
 async def _patch_each(graph: GraphClient, a: dict[str, Any], body: dict[str, Any]) -> dict[str, Any]:
     ids = _ids(a)
-    res = await _batch(graph, [{"method": "PATCH", "url": f"/me/messages/{i}", "body": body,
+    res = await _batch(graph, [{"method": "PATCH", "url": f"{_box(a)}/messages/{i}", "body": body,
                                 "headers": {"Content-Type": "application/json"}} for i in ids])
     return _result(ids, res)
 
@@ -144,8 +144,8 @@ async def mail_categorize(graph: GraphClient, a: dict[str, Any]) -> dict[str, An
     return await _patch_each(graph, a, {"categories": [c.strip() for c in cats]})
 
 
-async def _move_each(graph: GraphClient, ids: list[str], dest: str) -> dict[str, Any]:
-    res = await _batch(graph, [{"method": "POST", "url": f"/me/messages/{i}/move", "body": {"destinationId": dest},
+async def _move_each(graph: GraphClient, box: str, ids: list[str], dest: str) -> dict[str, Any]:
+    res = await _batch(graph, [{"method": "POST", "url": f"{box}/messages/{i}/move", "body": {"destinationId": dest},
                                 "headers": {"Content-Type": "application/json"}} for i in ids])
     return _result(ids, res)
 
@@ -159,11 +159,11 @@ async def mail_move(graph: GraphClient, a: dict[str, Any]) -> dict[str, Any]:
         # a folder id travels in the JSON body (not a path): validate its charset only
         _id(raw, "folder")
         dest = raw
-    return await _move_each(graph, _ids(a), dest)
+    return await _move_each(graph, _box(a), _ids(a), dest)
 
 
 async def mail_delete(graph: GraphClient, a: dict[str, Any]) -> dict[str, Any]:
-    out = await _move_each(graph, _ids(a), "deleteditems")
+    out = await _move_each(graph, _box(a), _ids(a), "deleteditems")
     return {**out, "note": "moved to Deleted Items (restorable by the user)"}
 
 
@@ -175,7 +175,7 @@ async def mail_folder_create(graph: GraphClient, a: dict[str, Any]) -> dict[str,
     if not name or len(name) > 128 or any(ord(c) < 32 for c in name):
         raise OpError("name is required (up to 128 characters)")
     parent = str(a.get("parent") or "").strip()
-    url = "/me/mailFolders"
+    url = f"{_box(a)}/mailFolders"
     if parent:
         url += f"/{_WELL_KNOWN_FOLDERS.get(parent.lower()) or _id(parent, 'parent')}/childFolders"
     f = await _send(graph, "POST", url, {"displayName": name})  # Graph answers 409 to a duplicate

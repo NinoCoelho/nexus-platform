@@ -74,6 +74,9 @@ def matches(trigger: Trigger, kind: str, payload: dict[str, Any]) -> bool:
             return False
         if trigger.type == "google" and cfg.get("account") and str(payload.get("account", "")).casefold() != str(cfg["account"]).strip().casefold():
             return False
+        # personal and shared mail never cross: both sides empty, or the same mailbox
+        if str(payload.get("mailbox") or "").casefold() != str(cfg.get("mailbox") or "").strip().casefold():
+            return False
         if payload["event"] == "calendar.upcoming":
             return int(payload.get("minutes_before", -1)) == int(cfg.get("minutes_before", 10))
         if payload["event"] == "teams.message":

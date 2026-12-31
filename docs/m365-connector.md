@@ -45,7 +45,7 @@ You can reuse the login app or create a dedicated one (**single tenant**).
 3. *API permissions* → Microsoft Graph → **Delegated**:
    - Read: `offline_access`, `User.Read`, `Mail.Read`, `Calendars.Read`, `Files.Read.All`, `Sites.Read.All`.
    - Write (only if you enable writing): `Mail.ReadWrite`, `Mail.Send`, `Calendars.ReadWrite`, `Files.ReadWrite.All`.
-   - **Pack `tasks`**: `Tasks.Read`, `User.ReadBasic.All` (assignees by e-mail; users connected before this scope was added must reconnect), `Tasks.ReadWrite` (writing). **Pack `people`**: `People.Read`, `User.ReadBasic.All`, `Calendars.Read.Shared`. **Pack `meetings`**: `OnlineMeetings.Read`, `OnlineMeetingTranscript.Read.All` (**tenant-admin consent**). **Pack `mailbox`**: `MailboxSettings.Read`, `MailboxSettings.ReadWrite` (writing); covers auto-reply and inbox rules.
+   - **Pack `tasks`**: `Tasks.Read`, `User.ReadBasic.All` (assignees by e-mail; users connected before this scope was added must reconnect), `Tasks.ReadWrite` (writing). **Pack `people`**: `People.Read`, `User.ReadBasic.All`, `Calendars.Read.Shared`. **Pack `meetings`**: `OnlineMeetings.Read`, `OnlineMeetingTranscript.Read.All` (**tenant-admin consent**). **Pack `mailbox`**: `MailboxSettings.Read`, `MailboxSettings.ReadWrite` (writing); covers auto-reply and inbox rules. **Pack `shared_mail`**: `Mail.Read.Shared`, and with writing `Mail.ReadWrite.Shared`, `Mail.Send.Shared`; see [Shared mailboxes](#shared-mailboxes).
    - **Pack `lists`** (optional): write scope `Sites.ReadWrite.All` (SharePoint Lists create/update; reading lists needs nothing new).
    - **Pack `teams`** (optional, Admin → Microsoft 365 → Features): `Chat.Read`, `ChannelMessage.Read.All`,
      `Team.ReadBasic.All`, `Channel.ReadBasic.All`; with writing also `ChatMessage.Send`, `ChannelMessage.Send`,
@@ -66,7 +66,7 @@ You can reuse the login app or create a dedicated one (**single tenant**).
    If writing is enabled **after** a user connected, they must press *Reconnect* to grant the extra scopes.
 
 `platform.toml` equivalent: `[m365] enabled, tenant, client_id, client_secret_credential = "m365-client-secret",
-redirect_uri, allow_write, max_attachment_mb, packs = ["teams", "lists", "tasks", "people", "meetings", "mailbox"]`.
+redirect_uri, allow_write, max_attachment_mb, packs = ["teams", "lists", "tasks", "people", "meetings", "mailbox", "shared_mail"]`.
 
 ## 4. What the agent can do
 
@@ -87,6 +87,15 @@ run), "No" or a timeout means **not executed**. The gateway additionally require
 `allow_write` and that the user consented to the matching scope (`write_disabled` /
 `write_not_granted`, HTTP 403) and, for pack ops, that the admin enabled the pack (`pack_disabled`). Honest limit: the approval itself is enforced in the worker's tool
 code; the gateway cannot prove a human clicked.
+
+### Shared mailboxes
+
+Pack `shared_mail`. `m365_mail` takes an optional `mailbox` (the shared address): search, folders, read, attachment, draft, send/reply, forward, mark_read, flag, importance, categorize, move, delete and create_folder act on that mailbox; without it, on the user's own. Auto-reply and inbox rules are refused with `mailbox_unsupported`, never applied to the user's own mailbox instead.
+
+- Access is Exchange's: **Full Access** to read and organise; **Send As** or **Send on Behalf** as well to send.
+- After enabling the pack, each user connects again (else `shared_not_granted`).
+- Approval cards start with `Caixa compartilhada: <address>`.
+- `mail.received` and `mail.sent` triggers accept `mailbox`. Each mailbox has its own cursor (first pass records "now"), and a trigger only matches events of its own mailbox.
 
 ### Workflow triggers
 

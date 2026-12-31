@@ -48,7 +48,7 @@ from .backup.boot import schedulers_paused
 from .events.turns import Turn, always
 from .capabilities import flag_allowed
 from .m365 import M365Error
-from .m365_ops import OpError, _addr, _drive_path, _get, _id, _odata_str
+from .m365_ops import SHARED_MAIL_SCOPES, OpError, _addr, _box, _drive_path, _get, _id, _odata_str
 
 log = logging.getLogger(__name__)
 
@@ -174,7 +174,6 @@ class M365Poller:
         if not self._eligible(user_id) or self._ent.estore.m365_get_token(user_id) is None:
             return
         graph = self._ent.m365.graph_for(http, user_id)
-        events = {str(w.get("event")) for w in wants}
         jobs: list[Callable[[], Awaitable[None]]] = []
         me = ""
 
@@ -183,10 +182,13 @@ class M365Poller:
             me = me or await self._me(graph)  # asked once per pass, inside the job that needs it
             await poll(graph, user_id, want, me)
 
-        if "mail.received" in events:
-            jobs.append(lambda: self._poll_mail(graph, user_id))
-        if "mail.sent" in events:
-            jobs.append(lambda: self._poll_sent(graph, user_id))
+        shared_on = "shared_mail" in self._ent.m365_config().active_packs and any(
+            self._ent.m365.has_scope(user_id, s) for s in SHARED_MAIL_SCOPES["mail_search"])
+        for w in wants:  # one feed per mailbox ("" = the user's own)
+            poll = {"mail.received": self._poll_mail, "mail.sent": self._poll_sent}.get(str(w.get("event")))
+            box = str(w.get("mailbox") or "")
+            if poll and (not box or shared_on):
+                jobs.append(lambda poll=poll, box=box: poll(graph, user_id, box))
         teams = [w for w in wants if w.get("event") == "teams.message"]
         if teams and "teams" in self._ent.m365_config().active_packs:
             for w in teams:
@@ -263,10 +265,10 @@ class M365Poller:
         seen = {k: v for k, v in seen.items() if (_utc(v) or now) >= horizon}
         store.m365_put_cursor(user_id, resource, {"t": _iso(newest), "since": since, "seen": seen})
 
-    async def _poll_mail(self, graph: Any, user_id: str) -> None:
+    async def _poll_mail(self, graph: Any, user_id: str, box: str = "") -> None:
         def url(since: str) -> str:
             return (
-                f"/me/mailFolders/inbox/messages?$select={MAIL_SELECT}&$top=200"
+                f"{_box({'mailbox': box})}/mailFolders/inbox/messages?$select={MAIL_SELECT}&$top=200"
                 f"&$orderby=receivedDateTime asc&$filter="
                 + quote(f"receivedDateTime ge {_odata_str(since)}", safe="")
             ).replace(" ", "%20")
@@ -279,16 +281,18 @@ class M365Poller:
                 "has_attachments": bool(m.get("hasAttachments")), "is_read": bool(m.get("isRead")),
                 "importance": str(m.get("importance") or "normal").lower(),
                 "conversation_id": str(m.get("conversationId") or ""),
+                **({"mailbox": box} if box else {}),
             }
 
         await self._poll_stream(
-            graph, user_id, resource="mail", url=url, event="mail.received", key_kind="mail",
+            graph, user_id, resource=f"mail:{box}" if box else "mail", url=url, event="mail.received",
+            key_kind=f"mail:{box}" if box else "mail",
             lookback=MAIL_LOOKBACK, time_field=lambda m: m.get("receivedDateTime"), build=build)
 
-    async def _poll_sent(self, graph: Any, user_id: str) -> None:
+    async def _poll_sent(self, graph: Any, user_id: str, box: str = "") -> None:
         def url(since: str) -> str:
             return (
-                f"/me/mailFolders/sentitems/messages?$select={SENT_SELECT}&$top=200"
+                f"{_box({'mailbox': box})}/mailFolders/sentitems/messages?$select={SENT_SELECT}&$top=200"
                 f"&$orderby=sentDateTime asc&$filter="
                 + quote(f"sentDateTime ge {_odata_str(since)}", safe="")
             ).replace(" ", "%20")
@@ -299,10 +303,12 @@ class M365Poller:
                 "id": str(m.get("id")), "subject": str(m.get("subject") or ""), "to": to[:10],
                 "to_count": len(to), "sent_at": _iso(at), "has_attachments": bool(m.get("hasAttachments")),
                 "conversation_id": str(m.get("conversationId") or ""),
+                **({"mailbox": box} if box else {}),
             }
 
         await self._poll_stream(
-            graph, user_id, resource="mail_sent", url=url, event="mail.sent", key_kind="sent",
+            graph, user_id, resource=f"mail_sent:{box}" if box else "mail_sent", url=url, event="mail.sent",
+            key_kind=f"sent:{box}" if box else "sent",
             lookback=MAIL_LOOKBACK, time_field=lambda m: m.get("sentDateTime"), build=build)
 
     # Teams -------------------------------------------------------------------------------

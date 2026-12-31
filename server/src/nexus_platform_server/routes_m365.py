@@ -30,8 +30,10 @@ from .m365 import M365Error
 from .m365_ops import (
     OP_PACKS,
     READ_OPS,
+    SHARED_MAIL_SCOPES,
     WRITE_OPS,
     WRITE_SCOPES,
+    mailbox_of,
     OpError,
     mail_attachment,
     sp_browse,
@@ -324,6 +326,13 @@ async def internal_m365_triggers(request: Request) -> JSONResponse:
         if ev not in _WANT_EVENTS:
             return JSONResponse({"ok": False, "error": "unknown event"}, status_code=422)
         item: dict[str, Any] = {"event": ev}
+        if ev in ("mail.received", "mail.sent"):
+            try:
+                box = mailbox_of(w)
+            except OpError:
+                return JSONResponse({"ok": False, "error": "mailbox must be an e-mail address"}, status_code=422)
+            if box:
+                item["mailbox"] = box
         if ev == "calendar.upcoming":
             mb = w.get("minutes_before", 10)
             if isinstance(mb, bool) or not isinstance(mb, int) or not 1 <= mb <= 1440:
@@ -365,6 +374,21 @@ async def internal_m365(op: str, request: Request) -> JSONResponse:
     cfg = ent.m365_config()
     if not cfg.ready:
         return JSONResponse({"ok": False, "error": "Microsoft 365 connector is off"}, status_code=404)
+    try:
+        args = await request.json()
+    except ValueError:
+        args = {}
+    if not isinstance(args, dict):
+        args = {}
+    shared = args.get("mailbox") not in (None, "")
+    if shared and op not in SHARED_MAIL_SCOPES:
+        return JSONResponse(
+            {"ok": False, "error": "this operation does not work on a shared mailbox", "code": "mailbox_unsupported"},
+            status_code=400)
+    if shared and "shared_mail" not in cfg.active_packs:
+        return JSONResponse(
+            {"ok": False, "error": "the 'shared_mail' feature is not enabled by the admin",
+             "code": "pack_disabled"}, status_code=403)
     if OP_PACKS.get(op) and OP_PACKS[op] not in cfg.active_packs:
         return JSONResponse(
             {"ok": False, "error": f"the '{OP_PACKS[op]}' feature is not enabled by the admin",
@@ -380,12 +404,10 @@ async def internal_m365(op: str, request: Request) -> JSONResponse:
             return JSONResponse(
                 {"ok": False, "error": "write permission not granted; the user must reconnect Microsoft 365",
                  "code": "write_not_granted"}, status_code=403)
-    try:
-        args = await request.json()
-    except ValueError:
-        args = {}
-    if not isinstance(args, dict):
-        args = {}
+    if shared and not any(ent.m365.has_scope(handle.user_id, s) for s in SHARED_MAIL_SCOPES[op]):
+        return JSONResponse(
+            {"ok": False, "error": "shared mailbox permission not granted; the user must reconnect Microsoft 365",
+             "code": "shared_not_granted"}, status_code=403)
     try:
         async with ent.http_factory() as http:
             graph = ent.m365.graph_for(http, handle.user_id)
@@ -395,7 +417,8 @@ async def internal_m365(op: str, request: Request) -> JSONResponse:
                 result = await mail_attachment(graph, args, cfg.max_attachment_mb * 1_048_576)
             elif op in WRITE_OPS:
                 result = await WRITE_OPS[op](graph, args)
-                log.info("m365: write %s by user %s", op, handle.user_id)  # audit trail, no content
+                log.info("m365: write %s by user %s%s", op, handle.user_id,
+                         " (shared mailbox)" if shared else "")  # audit trail, no content
             else:
                 result = await READ_OPS[op](graph, args)
     except M365Error as exc:
@@ -404,7 +427,11 @@ async def internal_m365(op: str, request: Request) -> JSONResponse:
         if exc.graph_code or exc.request_id:
             log.info("m365: %s failed: status=%s code=%s request-id=%s", op, exc.status,
                      exc.graph_code or "-", exc.request_id or "-")  # never the body
-        return JSONResponse({"ok": False, "error": str(exc)}, status_code=exc.status)
+        error = str(exc)
+        if shared and exc.status in (403, 404):
+            error += (" — check that this account has Full Access to the shared mailbox"
+                      " (sending also needs Send As or Send on Behalf)")
+        return JSONResponse({"ok": False, "error": error}, status_code=exc.status)
     except GraphError as exc:
         log.info("m365: graph failure on %s (%s)", op, exc.status)  # never the body
         return JSONResponse({"ok": False, "error": "Microsoft 365 unreachable"}, status_code=502)
