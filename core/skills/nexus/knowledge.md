@@ -1561,6 +1561,9 @@ Visual canvas editor (`web/src/components/workflows/editor/`: FlowCanvas, StepDr
 - Webhook: public `POST /webhook/<token>` on the platform address, no login, body <= 256 KiB, 60/min, answers 202 (404 = unknown or disabled); send `Idempotency-Key` to make resends safe.
 - Event producer service (optional, `python -m nexus_platform_server.events`, unit template `scripts/nexus-events.service`): keeps collecting while the gateway is down or updating; `NEXUS_EVENTS_HTTP=host:port` lets it receive webhooks too (reverse proxy `/webhook/`). To have updates restart it, add its unit to `NEXUS_UNITS` of the updater and allow it in sudoers. Before a command line restore, stop it too.
 
+### Run limit and backlog
+`[workflows] max_concurrent_runs` (default 3, 0 = no limit) caps the background runs executing at once in one worker; the others wait and show as PENDING until a slot frees. Test runs from the editor and subflows never queue, and a run paused at a gate holds no slot. A run still waiting for a slot when the worker stopped is started again. Admin > Workers shows active and queued runs and the files waiting to be indexed.
+
 Keywords: workflow model, workflow reasoning, modelo do workflow, nível de reasoning, tool loop, workflow, workflow_manage, workflow-builder, can_workflows, YAML, trigger, cron, webhook, satellite sensor, hook, subflow, gate, mcp_tool, run_if, pin, canvas editor, fluxo de trabalho, automação, gatilho, etapa, editor visual, truncated, interrupted, agent_reported_failure, fail_prefix, tool_budget_tokens_unattended, invalid placeholder, execução truncada, interrompida, falhou, placeholder inválido, event_queue, retry failed, reprocess events, fila de eventos, reprocessar, tentar de novo
 
 ## published dashboards: dashboard_publish_manage, widgets, access, approval, refresh

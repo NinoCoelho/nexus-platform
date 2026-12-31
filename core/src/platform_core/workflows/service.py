@@ -32,7 +32,7 @@ from .blocks import connector_failure, llm_block, mark
 from .executor import TRIGGER_ONLY, Executor, GatePending, Handler, StageError, definition_hash
 from .expr import render
 from .model import ManifestError, Stage, Workflow, load_yaml
-from .store import COMPLETED, FAILED, PAUSED, RUNNING, WorkflowStore
+from .store import COMPLETED, FAILED, PAUSED, PENDING, RUNNING, WorkflowStore
 from .triggers import matches
 from ..secrets_substitute import resolve as resolve_secrets
 
@@ -225,6 +225,7 @@ class WorkflowService:
         on_gate_closed: Callable[[str], None] | None = None,
         on_failed: Callable[[dict[str, Any]], None] | None = None,
         queued: bool = False,
+        max_concurrent_runs: int = 0,
     ) -> None:
         self.store = store
         # True under a gateway with an event queue: it collects the outbox and runs cron
@@ -237,6 +238,9 @@ class WorkflowService:
             store, build_handlers(tool_call, agent_turn, mcp_call, self._run_subflow), sleep=sleep
         )
         self._tasks: dict[str, asyncio.Task[Any]] = {}
+        self._slots = asyncio.Semaphore(max_concurrent_runs) if max_concurrent_runs > 0 else None
+        self._waiting: set[str] = set()  # launched, no slot yet
+        self._requeue: list[str] = []  # never got a slot before a restart
         self._on_gate = on_gate
         self._on_gate_closed = on_gate_closed
         self._on_failed = on_failed
@@ -477,13 +481,31 @@ class WorkflowService:
         return await self._launch(wf, run_id, wait)
 
     async def _launch(self, wf: Workflow, run_id: str, wait: bool) -> dict[str, Any]:
-        coro = self._execute(wf, run_id)
-        if wait:
-            return {"run_id": run_id, "status": await coro}
-        task = asyncio.ensure_future(self._guard(coro, run_id))
+        if wait:  # a subflow runs inside its parent's slot; queuing it could deadlock
+            return {"run_id": run_id, "status": await self._execute(wf, run_id)}
+        task = asyncio.ensure_future(self._guard(self._execute_in_slot(wf, run_id), run_id))
         self._tasks[run_id] = task
         task.add_done_callback(lambda _t, r=run_id: self._tasks.pop(r, None))
         return {"run_id": run_id, "status": "RUNNING"}
+
+    async def _execute_in_slot(self, wf: Workflow, run_id: str) -> str:
+        trigger = (self.store.get_run(run_id) or {}).get("trigger") or {}
+        # a test run has someone watching it in the editor: it does not queue
+        if self._slots is None or trigger.get("test"):
+            return await self._execute(wf, run_id)
+        self._waiting.add(run_id)
+        try:
+            await self._slots.acquire()
+        finally:
+            self._waiting.discard(run_id)
+        try:
+            return await self._execute(wf, run_id)
+        finally:
+            self._slots.release()
+
+    def load_stats(self) -> dict[str, int]:
+        queued = len(self._waiting)
+        return {"active": len(self._tasks) - queued, "queued": queued}
 
     async def _execute(self, wf: Workflow, run_id: str) -> str:
         """Run to the next stopping point, then announce the outcome.
@@ -901,6 +923,11 @@ class WorkflowService:
         lost its executor in a restart. Marked FAILED, never re-run by itself (the stage may
         already have acted); ``resume`` or the event queue's retry continues it."""
         error = "interrupted: the worker stopped while this run was executing"
+        # still PENDING = waiting for a slot when the worker stopped: nothing to redo
+        self._requeue = [
+            run_id for run_id in self.store.run_ids_with_status(PENDING)
+            if not ((self.store.get_run(run_id) or {}).get("trigger") or {}).get("test")
+        ]
         run_ids = self.store.run_ids_with_status(RUNNING)
         for run_id in run_ids:
             for sid, ev in self.store.stage_states(run_id).items():
@@ -912,11 +939,24 @@ class WorkflowService:
             log.warning("%d workflow run(s) were interrupted by a restart", len(run_ids))
         return len(run_ids)
 
+    async def _launch_requeued(self) -> None:
+        run_ids, self._requeue = self._requeue, []
+        for run_id in run_ids:
+            try:
+                run = self.store.get_run(run_id) or {}
+                wf, _ = self.load(run["workflow_id"])
+                self._require_allowed()
+                await self._launch(wf, run_id, False)
+            except Exception:  # noqa: BLE001 — one broken definition never stops the rest
+                log.warning("could not requeue workflow run %s", run_id, exc_info=True)
+                self.store.set_run_status(run_id, FAILED)
+
     def start_dispatcher(self) -> None:
         """Run the outbox dispatcher on the current loop (idempotent)."""
         if self._dispatcher is not None and not self._dispatcher.done():
             return
         self._loop = asyncio.get_running_loop()
+        self._loop.create_task(self._launch_requeued())
         self._wake = asyncio.Event()
 
         async def loop() -> None:

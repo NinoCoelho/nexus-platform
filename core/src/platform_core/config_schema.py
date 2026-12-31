@@ -751,6 +751,8 @@ class WorkflowsConfig(BaseModel):
 
     default_model: str = ""
     reasoning: str = ""
+    # Background runs executing at once in one worker; the rest wait their turn. 0 = no limit.
+    max_concurrent_runs: int = 3
 
 
 class NexusConfig(BaseModel):

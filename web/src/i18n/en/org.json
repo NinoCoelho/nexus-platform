@@ -372,6 +372,8 @@
   "org.workers.emptySearch": "no workers match the search",
   "org.workers.colUser": "User",
   "org.workers.colState": "State",
+  "org.workers.colBacklog": "Background work",
+  "org.workers.backlogValue": "runs: {active} active, {queued} queued · indexing: {files} files, oldest {secs}s",
   "org.workers.detailAria": "Details for {user}'s worker",
   "org.workers.alive": "alive",
   "org.workers.dead": "dead",

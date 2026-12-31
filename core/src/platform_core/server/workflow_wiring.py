@@ -134,11 +134,14 @@ def start_workflows(app: Any, agent: Any, sessions: Any) -> WorkflowService | No
         async def on_gate(info: dict[str, Any]) -> None:
             await _notify_gate(sessions, info)
 
+        from ..config_file import load_cached
+
         svc = WorkflowService(
             store, vault_root, tool_call=tool_call, agent_turn=agent_turn, mcp_call=mcp_call,
             allowed=lambda: host_policy.feature_allowed("can_workflows"),
             on_gate=on_gate, on_gate_closed=_notice_gate_closed, on_failed=_notice_failed,
             queued=os.environ.get("NEXUS_PLATFORM_EVENT_QUEUE") == "1",
+            max_concurrent_runs=load_cached().workflows.max_concurrent_runs,
         )
         set_service(svc)
         app.state.workflow_service = svc

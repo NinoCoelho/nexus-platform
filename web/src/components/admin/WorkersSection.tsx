@@ -59,6 +59,16 @@ export default function WorkersSection({ users }: { users: UserRow[] }) {
     void refresh();
   }, [refresh]);
 
+  const backlog = (w: WorkerRow) =>
+    w.load
+      ? t("org.workers.backlogValue", {
+          active: w.load.runs.active,
+          queued: w.load.runs.queued,
+          files: w.load.index.pending,
+          secs: Math.round(w.load.index.oldest_s),
+        })
+      : "—";
+
   const emails = useMemo(() => new Map(users.map((u) => [u.id, u.email])), [users]);
   const term = search.trim().toLowerCase();
   const filtered = useMemo(
@@ -102,6 +112,7 @@ export default function WorkersSection({ users }: { users: UserRow[] }) {
               <th>{t("org.workers.colState")}</th>
               <th>PID</th>
               <th>Idle</th>
+              <th>{t("org.workers.colBacklog")}</th>
               <th></th>
             </tr>
           </thead>
@@ -119,6 +130,7 @@ export default function WorkersSection({ users }: { users: UserRow[] }) {
                 <td>{w.alive ? t("org.workers.alive") : t("org.workers.dead")}</td>
                 <td className="num">{w.pid}</td>
                 <td className="num">{w.idle_secs}s</td>
+                <td>{backlog(w)}</td>
                 <td>
                   <Button
                     disabled={restarting}
@@ -161,6 +173,10 @@ export default function WorkersSection({ users }: { users: UserRow[] }) {
             <label className="settings-field">
               <span>{t("org.workers.activeStreams")}</span>
               <input readOnly className="num" value={detail.active_streams ?? 0} />
+            </label>
+            <label className="settings-field">
+              <span>{t("org.workers.colBacklog")}</span>
+              <input readOnly value={backlog(detail)} />
             </label>
             <p className="settings-help">
               {t("org.workers.restartHelp")}
