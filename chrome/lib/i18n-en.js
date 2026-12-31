@@ -35,7 +35,9 @@ export default {
   "acct.openWeb": "Open Nexus in the browser",
   "acct.revoke": "Revoke trusted sites",
   "acct.revoked": "Sites revoked",
+  "acct.revoke.confirm": "Revoke all? Click again",
   "acct.logout": "Sign out",
+  "acct.logout.confirm": "Sign out? Click again",
 
   "composer.placeholder": "Ask about this page… (@ to call a bot)",
   "composer.model.title": "Model for this conversation",
@@ -129,6 +131,7 @@ export default {
   "act.autoReplies_other": "{n} automatic replies (yolo)",
   "act.trustedChip": "allowed on {host}",
   "act.trustedChip.title": "Click to revoke permission for this site",
+  "act.trustedChip.confirm": "Revoke on {host}? Click again",
   "act.read": "Reading {selector}",
   "act.readPage": "Reading the page",
   "act.readPageFull": "Reading the page (full)",
