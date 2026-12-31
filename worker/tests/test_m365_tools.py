@@ -76,6 +76,7 @@ def test_every_non_read_op_needs_approval() -> None:
         "sp_mkdir", "sp_rename", "sp_move", "sp_copy", "sp_delete", "sp_share_link",
         "list_item_create", "list_item_update", "xl_range_write", "xl_table_add",
         "mail_mark_read", "mail_flag", "mail_categorize", "mail_move", "mail_delete", "mailbox_auto_reply_set",
+        "mail_importance", "mail_folder_create", "mail_rule_create", "mail_rule_delete",
         "cal_respond", "todo_create", "todo_update", "planner_create", "planner_complete",
     }
     assert m365_tools.APPROVAL_OPS | m365_tools.READ_ONLY_OPS == ops
@@ -375,3 +376,36 @@ def test_new_tools_have_descriptions_and_props() -> None:
     for tool in ("m365_tasks", "m365_people", "m365_meetings"):
         assert tool in m365_tools.DESCRIPTIONS and tool in m365_tools.PROPS
     assert "ids" in m365_tools.PROPS["m365_mail"] and "online_meeting" in m365_tools.PROPS["m365_calendar"]
+
+
+@pytest.mark.asyncio
+async def test_follow_up_importance_folder_and_rule_cards(monkeypatch) -> None:
+    calls = _gateway(monkeypatch, {
+        "mail_brief": {"ok": True, "messages": [{"id": "a", "subject": "Fatura", "found": True}]},
+        "mail_folders": {"ok": True, "folders": [{"id": "F1", "name": "Clientes"}]},
+        "mail_rules": {"ok": True, "rules": [{"rule_id": "R1", "name": "Velha", "actions": {"markAsRead": True}}]},
+    })
+    prompts = _approver(monkeypatch, None)
+    run = m365_tools.make_handler("http://gw", "t", "m365_mail")
+    await run({"action": "flag", "ids": ["a"], "due": "2020-01-05"})
+    assert "início 2020-01-05, prazo 2020-01-05" in prompts[-1] and calls[-1][1]["start"] == "2020-01-05"
+    await run({"action": "importance", "ids": ["a"], "importance": "high"})
+    assert "ALTA" in prompts[-1] and "Fatura" in prompts[-1]
+    await run({"action": "send", "to": ["b@x.com"], "subject": "s", "body": "b", "importance": "high"})
+    assert "Importância: ALTA" in prompts[-1]
+    await run({"action": "create_folder", "name": "2027", "parent": "F1"})
+    assert "'2027' dentro de 'Clientes'" in prompts[-1]
+    await run({"action": "create_rule", "name": "N", "conditions": {"from": ["n@x.com"]},
+               "actions": {"move_to": "F1", "mark_read": True}})
+    assert all(x in prompts[-1] for x in ("n@x.com", "mover para: 'Clientes'", "marcar como lido: sim", "PRÓXIMOS"))
+    await run({"action": "delete_rule", "rule_id": "R1"})
+    assert "Velha" in prompts[-1] and "markAsRead" in prompts[-1]
+    n = len(prompts)
+    assert json.loads(await run({"action": "delete_rule", "rule_id": "nope"}))["executed"] is False
+    assert json.loads(await run({"action": "rules"}))["ok"] and len(prompts) == n
+    calls.clear()
+    _approver(monkeypatch, "not executed: the user declined")
+    for args in ({"action": "create_folder", "name": "x"}, {"action": "delete_rule", "rule_id": "R1"},
+                 {"action": "create_rule", "name": "N", "conditions": {}, "actions": {}}):
+        assert json.loads(await run(args))["executed"] is False
+    assert {c[0] for c in calls} <= {"mail_folders", "mail_rules"}

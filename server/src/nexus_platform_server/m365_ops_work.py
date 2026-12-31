@@ -5,11 +5,12 @@
 
 """Microsoft 365 productivity operations: organise mail in batches, mailbox auto-reply,
 scheduling (find times, free/busy, respond), tasks (To Do + Planner), people/search and
-meeting transcripts. Registered into ``m365_ops`` (see the bottom of that module).
+meeting transcripts, folders and inbox rules. Registered into ``m365_ops`` (see the bottom of that module).
 
 Rules: batch ops take at most 50 ids and the human approves ONE card that lists them; deleting
 mail only moves it to Deleted Items; nothing here sends mail; free/busy never exposes meeting
-subjects; transcripts and message text are third-party DATA; ids are always ``quote``d.
+subjects; transcripts and message text are third-party DATA; ids are always ``quote``d. An inbox
+rule outlives the conversation, so rules can never forward, redirect, delete or bury mail.
 """
 
 from __future__ import annotations
@@ -22,7 +23,7 @@ from urllib.parse import quote
 
 from .graph import GraphClient, GraphError
 from .m365_ops import (
-    _WELL_KNOWN_FOLDERS, OpError, _addr, _check, _emails, _get, _id, _limit, _text,
+    _IMPORTANCE, _WELL_KNOWN_FOLDERS, OpError, _addr, _check, _emails, _get, _id, _limit, _send, _text,
 )
 
 MAX_BATCH = 50
@@ -97,7 +98,42 @@ async def mail_flag(graph: GraphClient, a: dict[str, Any]) -> dict[str, Any]:
     status = str(a.get("flag") or "flagged")
     if status not in _FLAGS:
         raise OpError(f"flag must be one of {', '.join(_FLAGS)}")
-    return await _patch_each(graph, a, {"flag": {"flagStatus": status}})
+    flag: dict[str, Any] = {"flagStatus": status}
+    if a.get("start") or a.get("due"):
+        if status != "flagged":
+            raise OpError("start and due are only allowed with flag=flagged")
+        flag |= _follow_up(a)
+    return await _patch_each(graph, a, {"flag": flag})
+
+
+def _follow_up(a: dict[str, Any]) -> dict[str, Any]:
+    """Graph refuses a due date without a start date, so one is filled in."""
+    tz = str(a.get("timezone") or "UTC")[:64]
+    when: dict[str, datetime] = {}
+    for key in ("start", "due"):
+        raw = str(a.get(key) or "").strip()
+        if not raw:
+            continue
+        try:
+            value = datetime.fromisoformat(raw)
+        except ValueError:
+            raise OpError(f"{key} must be an ISO 8601 date or date-time") from None
+        if value.tzinfo is not None:
+            raise OpError(f"{key} must have no UTC offset; send `timezone` instead")
+        when[key] = value
+    if "start" not in when:
+        today = datetime.combine(datetime.now(timezone.utc).date(), datetime.min.time())
+        when["start"] = min(today, when["due"])
+    if "due" in when and when["due"] < when["start"]:
+        raise OpError("due cannot be before start")
+    names = {"start": "startDateTime", "due": "dueDateTime"}
+    return {names[k]: {"dateTime": v.isoformat(), "timeZone": tz} for k, v in when.items()}
+
+
+async def mail_importance(graph: GraphClient, a: dict[str, Any]) -> dict[str, Any]:
+    if a.get("importance") not in _IMPORTANCE:
+        raise OpError("importance must be low|normal|high")
+    return await _patch_each(graph, a, {"importance": a["importance"]})
 
 
 async def mail_categorize(graph: GraphClient, a: dict[str, Any]) -> dict[str, Any]:
@@ -128,6 +164,131 @@ async def mail_move(graph: GraphClient, a: dict[str, Any]) -> dict[str, Any]:
 async def mail_delete(graph: GraphClient, a: dict[str, Any]) -> dict[str, Any]:
     out = await _move_each(graph, _ids(a), "deleteditems")
     return {**out, "note": "moved to Deleted Items (restorable by the user)"}
+
+
+# --- folders -----------------------------------------------------------------------
+
+
+async def mail_folder_create(graph: GraphClient, a: dict[str, Any]) -> dict[str, Any]:
+    name = str(a.get("name") or "").strip()
+    if not name or len(name) > 128 or any(ord(c) < 32 for c in name):
+        raise OpError("name is required (up to 128 characters)")
+    parent = str(a.get("parent") or "").strip()
+    url = "/me/mailFolders"
+    if parent:
+        url += f"/{_WELL_KNOWN_FOLDERS.get(parent.lower()) or _id(parent, 'parent')}/childFolders"
+    f = await _send(graph, "POST", url, {"displayName": name})  # Graph answers 409 to a duplicate
+    return {"folder_id": f.get("id"), "name": f.get("displayName") or name}
+
+
+# --- inbox rules (pack "mailbox") ----------------------------------------------------
+
+_RULES = "/me/mailFolders/inbox/messageRules"
+_CONDITIONS = {"from": "fromAddresses", "sender_contains": "senderContains",
+               "subject_contains": "subjectContains", "body_contains": "bodyContains"}
+_ACTIONS = ("move_to", "mark_read", "categories", "importance", "stop")
+# moving mail here is deleting or hiding it
+_NO_RULE_TARGETS = ("deleteditems", "junkemail", "recoverableitemsdeletions")
+
+
+def _strings(value: Any, field: str) -> list[str]:
+    items = value if isinstance(value, list) else [value]
+    if not 1 <= len(items) <= 10 or not all(isinstance(x, str) and 1 <= len(x.strip()) <= 100 for x in items):
+        raise OpError(f"{field} must be 1 to 10 texts of up to 100 characters")
+    return [x.strip() for x in items]
+
+
+def _rule_part(a: dict[str, Any], key: str, allowed: Any) -> dict[str, Any]:
+    part = a.get(key)
+    if not isinstance(part, dict) or not part:
+        raise OpError(f"{key} is required (an object with: {', '.join(allowed)})")
+    if set(part) - set(allowed):
+        # no forward / redirect / delete: an e-mail could talk the agent into creating one
+        raise OpError(f"{key} only accepts: {', '.join(allowed)}")
+    return part
+
+
+async def _rule_target(graph: GraphClient, raw: Any) -> str:
+    """The id of the folder a rule may move mail to (never trash or junk, nor inside them)."""
+    value = str(raw or "").strip()
+    if not value:
+        raise OpError("move_to must be a folder name or id")
+    blocked = set()
+    for name in _NO_RULE_TARGETS:
+        resp = await graph.request("GET", f"/me/mailFolders/{name}?$select=id", retry_429=True)
+        if resp.status_code == 404:
+            continue
+        _check(resp.status_code, resp)
+        blocked.add(resp.json().get("id"))
+    ref = _WELL_KNOWN_FOLDERS.get(value.lower()) or _id(value, "move_to")
+    first = ""
+    for _ in range(10):  # up the parents
+        f = await _get(graph, f"/me/mailFolders/{ref}?$select=id,parentFolderId")
+        if f.get("id") in blocked:
+            raise OpError("a rule cannot move mail to Deleted Items or Junk")
+        first = first or str(f.get("id") or "")
+        parent = f.get("parentFolderId")
+        if not parent:
+            return first
+        resp = await graph.request("GET", f"/me/mailFolders/{_id(parent, 'folder')}?$select=id", retry_429=True)
+        if resp.status_code == 404:  # reached the hidden mailbox root
+            return first
+        _check(resp.status_code, resp)
+        ref = _id(parent, "folder")
+    raise OpError("folder is nested too deep for a rule")
+
+
+async def _rules(graph: GraphClient) -> list[dict[str, Any]]:
+    return (await _get(graph, _RULES)).get("value", [])
+
+
+async def mail_rules(graph: GraphClient, a: dict[str, Any]) -> dict[str, Any]:
+    return {"rules": [{
+        "rule_id": r.get("id"), "name": r.get("displayName"), "enabled": r.get("isEnabled"),
+        "sequence": r.get("sequence"), "conditions": r.get("conditions") or {},
+        "actions": r.get("actions") or {}, "exceptions": r.get("exceptions") or {},
+    } for r in await _rules(graph)]}
+
+
+async def mail_rule_create(graph: GraphClient, a: dict[str, Any]) -> dict[str, Any]:
+    name = str(a.get("name") or "").strip()
+    if not name or len(name) > 128:
+        raise OpError("name is required (up to 128 characters)")
+    conditions: dict[str, Any] = {}
+    for key, value in _rule_part(a, "conditions", _CONDITIONS).items():
+        if key == "from":
+            who = _emails(value, "from")
+            if not 1 <= len(who) <= 10:
+                raise OpError("from must be 1 to 10 e-mail addresses")
+            conditions[_CONDITIONS[key]] = [{"emailAddress": {"address": x}} for x in who]
+        else:
+            conditions[_CONDITIONS[key]] = _strings(value, key)
+    part = _rule_part(a, "actions", _ACTIONS)
+    actions: dict[str, Any] = {}
+    for flag, graph_name in (("mark_read", "markAsRead"), ("stop", "stopProcessingRules")):
+        if part.get(flag) not in (None, True, False):
+            raise OpError(f"{flag} must be true or false")
+        if part.get(flag):
+            actions[graph_name] = True
+    if part.get("categories") is not None:
+        actions["assignCategories"] = _strings(part["categories"], "categories")
+    if part.get("importance") is not None:
+        if part["importance"] not in _IMPORTANCE:
+            raise OpError("importance must be low|normal|high")
+        actions["markImportance"] = part["importance"]
+    if part.get("move_to") is not None:
+        actions["moveToFolder"] = await _rule_target(graph, part["move_to"])
+    if not set(actions) - {"stopProcessingRules"}:
+        raise OpError("actions needs at least one of: move_to, mark_read, categories, importance")
+    order = max((int(r.get("sequence") or 0) for r in await _rules(graph)), default=0) + 1
+    r = await _send(graph, "POST", _RULES, {"displayName": name, "sequence": order, "isEnabled": True,
+                                            "conditions": conditions, "actions": actions})
+    return {"rule_id": r.get("id"), "name": name, "enabled": True}
+
+
+async def mail_rule_delete(graph: GraphClient, a: dict[str, Any]) -> dict[str, Any]:
+    await _send(graph, "DELETE", f"{_RULES}/{_id(a.get('rule_id'), 'rule_id')}")
+    return {"deleted": True}
 
 
 # --- mailbox auto-reply (pack "mailbox") ----------------------------------------------
@@ -475,7 +636,7 @@ async def meetings_transcript(graph: GraphClient, a: dict[str, Any]) -> dict[str
 
 
 READ_OPS = {
-    "mail_brief": mail_brief, "mailbox_auto_reply_get": mailbox_auto_reply_get,
+    "mail_brief": mail_brief, "mailbox_auto_reply_get": mailbox_auto_reply_get, "mail_rules": mail_rules,
     "cal_find_times": cal_find_times, "cal_free_busy": cal_free_busy,
     "people_find": people_find, "search_all": search_all,
     "todo_lists": todo_lists, "todo_tasks": todo_tasks, "todo_task_get": todo_task_get,
@@ -485,17 +646,22 @@ READ_OPS = {
 WRITE_OPS = {
     "mail_mark_read": mail_mark_read, "mail_flag": mail_flag, "mail_categorize": mail_categorize,
     "mail_move": mail_move, "mail_delete": mail_delete, "mailbox_auto_reply_set": mailbox_auto_reply_set,
+    "mail_importance": mail_importance, "mail_folder_create": mail_folder_create,
+    "mail_rule_create": mail_rule_create, "mail_rule_delete": mail_rule_delete,
     "cal_respond": cal_respond,
     "todo_create": todo_create, "todo_update": todo_update,
     "planner_create": planner_create, "planner_complete": planner_complete,
 }
 WRITE_SCOPES = {
-    **{op: "Mail.ReadWrite" for op in ("mail_mark_read", "mail_flag", "mail_categorize", "mail_move", "mail_delete")},
+    **{op: "Mail.ReadWrite" for op in ("mail_mark_read", "mail_flag", "mail_categorize", "mail_move", "mail_delete",
+                                  "mail_importance", "mail_folder_create")},
+    **{op: "MailboxSettings.ReadWrite" for op in ("mail_rule_create", "mail_rule_delete")},
     "mailbox_auto_reply_set": "MailboxSettings.ReadWrite", "cal_respond": "Calendars.ReadWrite",
     **{op: "Tasks.ReadWrite" for op in ("todo_create", "todo_update", "planner_create", "planner_complete")},
 }
 OP_PACKS = {
-    **{op: "mailbox" for op in ("mailbox_auto_reply_get", "mailbox_auto_reply_set")},
+    **{op: "mailbox" for op in ("mailbox_auto_reply_get", "mailbox_auto_reply_set",
+                                "mail_rules", "mail_rule_create", "mail_rule_delete")},
     **{op: "people" for op in ("cal_find_times", "cal_free_busy", "people_find")},
     **{op: "tasks" for op in ("todo_lists", "todo_tasks", "todo_task_get", "todo_create", "todo_update",
                               "planner_plans", "planner_tasks", "planner_task_get", "planner_create", "planner_complete")},

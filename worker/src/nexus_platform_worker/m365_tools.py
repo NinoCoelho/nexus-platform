@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import json
 import logging
+from datetime import datetime, timezone
 from typing import Any
 
 import httpx
@@ -37,6 +38,8 @@ ACTIONS: dict[str, dict[str, str]] = {
         "forward": "mail_forward", "mark_read": "mail_mark_read", "flag": "mail_flag",
         "categorize": "mail_categorize", "move": "mail_move", "delete": "mail_delete",
         "auto_reply_get": "mailbox_auto_reply_get", "auto_reply": "mailbox_auto_reply_set",
+        "importance": "mail_importance", "create_folder": "mail_folder_create",
+        "rules": "mail_rules", "create_rule": "mail_rule_create", "delete_rule": "mail_rule_delete",
     },
     "m365_tasks": {
         "todo_lists": "todo_lists", "todo_tasks": "todo_tasks", "todo_create": "todo_create",
@@ -74,7 +77,7 @@ READ_ONLY_OPS = frozenset({
     "mail_search", "mail_read", "mail_folders", "mail_attachment", "cal_list", "cal_get",
     "sp_search", "sp_list", "sp_read", "sp_item", "sp_permissions", "sp_versions",
     "lists_list", "list_items", "list_item_get", "xl_sheets", "xl_range_read",
-    "mailbox_auto_reply_get", "cal_find_times", "cal_free_busy", "people_find", "search_all",
+    "mailbox_auto_reply_get", "mail_rules", "cal_find_times", "cal_free_busy", "people_find", "search_all",
     "todo_lists", "todo_tasks", "planner_plans", "planner_tasks", "meetings_list", "meetings_transcript",
     "teams_chats", "teams_chat_messages", "teams_list",
     "teams_channels", "teams_channel_messages",
@@ -92,11 +95,15 @@ DESCRIPTIONS = {
         "rascunho (`to`, `cc`, `subject`, `body`) SEM enviar — prefira quando houver dúvida; action=send "
         "envia (`to`, `cc`, `bcc`, `subject`, `body`, ou `reply_to_id` [+ `reply_all`] para responder); "
         "action=forward encaminha o e-mail `id` (`to`, `body` = comentário). Organizar (aceitam `ids` até 50; "
-        "UM card lista todos): mark_read (`read` padrão true), flag (`flag` flagged|complete|notFlagged), "
+        "UM card lista todos): mark_read (`read` padrão true), flag (`flag` flagged|complete|notFlagged; com flagged aceita `start`/`due` ISO sem offset + `timezone`; "
+        "não há lembrete em e-mail), importance (`importance` low|normal|high, também em draft/send), "
         "categorize (`categories`, substitui as atuais), move (`folder` nome ou id), delete (vai para Itens "
         "Excluídos). Resposta automática (recurso `mailbox` do admin): auto_reply_get; auto_reply (`status` "
         "disabled|alwaysEnabled|scheduled, `message`, `external_message`, `audience` none|contactsOnly|all, "
-        "`start`/`end`/`timezone` se scheduled). " + _NOTE
+        "`start`/`end`/`timezone` se scheduled). action=create_folder (`name`, `parent` opcional). Regras da "
+        "caixa de entrada (recurso `mailbox`): rules; create_rule (`name`, `conditions` {from, sender_contains, "
+        "subject_contains, body_contains}, `actions` {move_to, mark_read, categories, importance, stop}; regras "
+        "NUNCA encaminham nem apagam); delete_rule (`rule_id`). " + _NOTE
     ),
     "m365_teams": (
         "Microsoft Teams DO USUÁRIO. Leitura: action=chats (chats 1:1/grupo recentes, com membros), "
@@ -170,6 +177,9 @@ PROPS: dict[str, dict[str, Any]] = {
         "status": {"type": "string"}, "message": {"type": "string"},
         "external_message": {"type": "string"}, "audience": {"type": "string"}, "end": {"type": "string"},
         "start": {"type": "string"}, "timezone": {"type": "string"},
+        "due": {"type": "string"}, "importance": {"type": "string"}, "name": {"type": "string"},
+        "parent": {"type": "string"}, "rule_id": {"type": "string"},
+        "conditions": {"type": "object"}, "actions": {"type": "object"},
     },
     "m365_tasks": {
         "list_id": {"type": "string"}, "task_id": {"type": "string"}, "plan_id": {"type": "string"},
@@ -276,13 +286,67 @@ def _file_prompt(op: str, a: dict[str, Any], current: dict[str, Any] | None) -> 
             f"Arquivo: {_clip(a.get('item_id'), 60)}\n{_fmt_rows(a.get('values'))}")
 
 
-_MAIL_BATCH = frozenset({"mail_mark_read", "mail_flag", "mail_categorize", "mail_move", "mail_delete"})
-_WORK_OPS = _MAIL_BATCH | {"mailbox_auto_reply_set", "cal_respond", "todo_create", "todo_update",
+_MAIL_BATCH = frozenset({"mail_mark_read", "mail_flag", "mail_categorize", "mail_move", "mail_delete",
+                         "mail_importance"})
+_WORK_OPS = _MAIL_BATCH | {"mail_folder_create", "mail_rule_create", "mail_rule_delete",
+                           "mailbox_auto_reply_set", "cal_respond", "todo_create", "todo_update",
                            "planner_create", "planner_complete"}
+
+
+_IMPORTANCE_LABEL = {"low": "BAIXA", "normal": "NORMAL", "high": "ALTA"}
+_RULE_LABELS = {
+    "from": "remetente é", "sender_contains": "remetente contém", "subject_contains": "assunto contém",
+    "body_contains": "corpo contém", "move_to": "mover para", "mark_read": "marcar como lido",
+    "categories": "categorias", "importance": "importância", "stop": "parar outras regras",
+}
+
+
+def _folder_label(ref: Any, current: dict[str, Any]) -> str:
+    for f in current.get("folders") or []:
+        if f.get("id") == ref:
+            return f"'{_clip(f.get('name'), 80)}'"
+    return f"'{_clip(ref, 80)}'"
+
+
+def _rule_lines(part: Any, current: dict[str, Any]) -> str:
+    """One line per key that will be sent (nothing is hidden, unknown keys included)."""
+    if not isinstance(part, dict):
+        return f"  {_clip(part, 300)}"
+    lines = []
+    for key, value in part.items():
+        if key == "move_to":
+            shown = _folder_label(value, current)
+        elif isinstance(value, list):
+            shown = " OU ".join(str(x) for x in value)
+        elif isinstance(value, bool):
+            shown = "sim" if value else "não"
+        else:
+            shown = str(value)
+        lines.append(f"  {_RULE_LABELS.get(key, key)}: {_clip(shown, 1100)}")
+    return "\n".join(lines) or "  —"
+
+
+def _folder_rule_prompt(op: str, a: dict[str, Any], current: dict[str, Any]) -> str:
+    if op == "mail_folder_create":
+        parent = f" dentro de {_folder_label(a['parent'], current)}" if a.get("parent") else ""
+        return f"CRIAR pasta de e-mail '{_clip(a.get('name'), 130)}'{parent}"
+    if op == "mail_rule_create":
+        return (
+            f"CRIAR regra da caixa de entrada '{_clip(a.get('name'), 130)}'\n"
+            "Ela continua agindo sobre os PRÓXIMOS e-mails até ser apagada.\n"
+            f"Quando (todas as condições):\n{_rule_lines(a.get('conditions'), current)}\n"
+            f"Fazer:\n{_rule_lines(a.get('actions'), current)}"
+        )
+    r = next((x for x in current.get("rules") or [] if x.get("rule_id") == a.get("rule_id")), {})
+    shown = {k: json.dumps(r.get(k) or {}, ensure_ascii=False) for k in ("conditions", "actions", "exceptions")}
+    return (f"APAGAR a regra '{_clip(r.get('name'), 130)}'\nCondições: {_clip(shown['conditions'], 500)}\n"
+            f"Ações: {_clip(shown['actions'], 500)}\nExceções: {_clip(shown['exceptions'], 300)}")
 
 
 def _work_prompt(op: str, a: dict[str, Any], current: dict[str, Any] | None) -> str:
     cur = current or {}
+    if op in ("mail_folder_create", "mail_rule_create", "mail_rule_delete"):
+        return _folder_rule_prompt(op, a, cur)
     if op in _MAIL_BATCH:
         msgs = cur.get("messages") or []
         lines = "\n".join(
@@ -290,7 +354,10 @@ def _work_prompt(op: str, a: dict[str, Any], current: dict[str, Any] | None) -> 
             if m.get("found") else "• (não encontrado)" for m in msgs[:50])
         what = {
             "mail_mark_read": "MARCAR COMO " + ("LIDO" if a.get("read") is not False else "NÃO LIDO"),
-            "mail_flag": f"MUDAR SINALIZAÇÃO para '{a.get('flag') or 'flagged'}' em",
+            "mail_flag": f"MUDAR SINALIZAÇÃO para '{a.get('flag') or 'flagged'}'"
+            + (f" (início {a.get('start')}" + (f", prazo {a['due']}" if a.get("due") else "")
+               + f", {a.get('timezone') or 'UTC'})" if a.get("start") else "") + " em",
+            "mail_importance": f"DEFINIR importância {_IMPORTANCE_LABEL.get(a.get('importance'), a.get('importance'))} em",
             "mail_categorize": f"DEFINIR categorias [{_list(a.get('categories'))}] (substitui as atuais) em",
             "mail_move": f"MOVER para a pasta '{_clip(a.get('folder'), 60)}'",
             "mail_delete": "APAGAR (vão para Itens Excluídos)",
@@ -328,6 +395,11 @@ def _work_prompt(op: str, a: dict[str, Any], current: dict[str, Any] | None) -> 
     return f"CONCLUIR tarefa do Planner: '{_clip(t.get('title') or a.get('task_id'), 150)}' ({t.get('percent_complete')}% hoje)"
 
 
+def _importance_line(a: dict[str, Any]) -> str:
+    value = a.get("importance")
+    return f"Importância: {_IMPORTANCE_LABEL.get(value, value)}\n" if value else ""
+
+
 def approval_prompt(op: str, a: dict[str, Any], current: dict[str, Any] | None = None) -> str:
     """The text of the approval card: derived ONLY from the arguments that will be sent
     (plus, for context, what the gateway says the target currently is)."""
@@ -335,7 +407,7 @@ def approval_prompt(op: str, a: dict[str, Any], current: dict[str, Any] | None =
         return (
             "SALVAR RASCUNHO no Outlook (não será enviado)\n"
             f"Para: {_list(a.get('to'))}\nCc: {_list(a.get('cc'))}\nCco: {_list(a.get('bcc'))}\n"
-            f"Assunto: {_clip(a.get('subject'), 200)}\n\n{_clip(a.get('body'), 800)}"
+            f"Assunto: {_clip(a.get('subject'), 200)}\n" + _importance_line(a) + f"\n{_clip(a.get('body'), 800)}"
         )
     if op == "mail_forward":
         orig = current or {}
@@ -379,7 +451,7 @@ def approval_prompt(op: str, a: dict[str, Any], current: dict[str, Any] | None =
         return (
             "ENVIAR e-mail pelo Microsoft 365\n"
             f"Para: {_list(a.get('to'))}\nCc: {_list(a.get('cc'))}\nCco: {_list(a.get('bcc'))}\n"
-            f"Assunto: {_clip(a.get('subject'), 200)}\n\n{_clip(a.get('body'), 800)}"
+            f"Assunto: {_clip(a.get('subject'), 200)}\n" + _importance_line(a) + f"\n{_clip(a.get('body'), 800)}"
         )
     if op == "cal_create":
         att = a.get("attendees")
@@ -444,6 +516,9 @@ def make_handler(gateway_url: str, instance_token: str, tool: str):
         body = {k: v for k, v in args.items() if k != "action" and v is not None}
         if op in _MAIL_BATCH and "ids" not in body and body.get("id"):
             body["ids"] = [body.pop("id")]  # one message = a batch of one (the card and the call agree)
+        if op == "mail_flag" and body.get("due") and not body.get("start"):
+            # filled here so the card shows the start date that will be sent
+            body["start"] = min(datetime.now(timezone.utc).date().isoformat(), str(body["due"]))
         if op in APPROVAL_OPS:
             current = None
             # show the human WHAT is being changed/addressed, not just an opaque id
@@ -452,6 +527,10 @@ def make_handler(gateway_url: str, instance_token: str, tool: str):
                 "cal_delete": ("cal_get", {"id": body.get("id")}),
                 "mail_forward": ("mail_read", {"id": body.get("id")}),
                 **{o: ("mail_brief", {"ids": body.get("ids")}) for o in _MAIL_BATCH},
+                # folder ids are opaque: show their names on the card
+                **({"mail_folder_create": ("mail_folders", {})} if body.get("parent") else {}),
+                "mail_rule_create": ("mail_folders", {}),
+                "mail_rule_delete": ("mail_rules", {}),
                 "cal_respond": ("cal_get", {"id": body.get("id")}),
                 "todo_update": ("todo_task_get", {"list_id": body.get("list_id"), "task_id": body.get("task_id")}),
                 "planner_complete": ("planner_task_get", {"task_id": body.get("task_id")}),
@@ -471,6 +550,9 @@ def make_handler(gateway_url: str, instance_token: str, tool: str):
                 if not current.get("ok"):
                     return json.dumps({"ok": False, "executed": False, "error": current.get("error") or "target not found"},
                                       ensure_ascii=False)
+            if op == "mail_rule_delete" and not any(
+                    r.get("rule_id") == body.get("rule_id") for r in current.get("rules") or []):
+                return json.dumps({"ok": False, "executed": False, "error": "rule not found"})
             from platform_core.connections.openapi_adapter import request_approval
 
             refusal = await request_approval(approval_prompt(op, body, current))
