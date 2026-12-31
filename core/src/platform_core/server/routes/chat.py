@@ -45,6 +45,7 @@ from ._streaming import TurnAccumulator
 from ...skills.types import Skill as _SkillModel
 from ...agent.chat_mode import CURRENT_MODE
 from ...agent.context import CURRENT_SESSION_ID
+from ...connections import approval_grants
 from ...agent.llm import LLMTransportError, MalformedOutputError
 from ...agent.loop import Agent
 from ...skills.manager import SkillManager
@@ -879,6 +880,17 @@ async def turn_stream(
             "X-Accel-Buffering": "no",
         },
     )
+
+
+@router.get("/chat/{session_id}/approval-grant")
+async def approval_grant_status(session_id: str) -> dict[str, int]:
+    """Seconds left on the conversation's "yes to all" (0 = none)."""
+    return {"remaining_s": approval_grants.remaining(session_id)}
+
+
+@router.delete("/chat/{session_id}/approval-grant", status_code=status.HTTP_204_NO_CONTENT)
+async def approval_grant_revoke(session_id: str) -> None:
+    approval_grants.revoke(session_id)
 
 
 @router.post(

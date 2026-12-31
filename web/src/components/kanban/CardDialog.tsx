@@ -15,6 +15,7 @@ import { useNotifications } from "../notifications/NotificationsProvider";
 import { AssigneePicker, assigneeLabel, isBotEntry } from "../common/AssigneePicker";
 import { kanban, type Card, type Lane, type Priority } from "./api";
 import { eventAuthor, eventText, writtenComments } from "./historyModel";
+import { useConfirm } from "../../hooks/useConfirm";
 
 export const PRIORITIES: Priority[] = ["low", "med", "high", "urgent"];
 export const priorityLabel = (p: Priority): string => t(`kanban.priority.${p}`);
@@ -98,6 +99,16 @@ export function CardDialog({ boardPath, lanes, card, laneId, onClose, onChanged,
       }
     }, true);
 
+  const [confirm, confirmEl] = useConfirm();
+  const stopRun = async (c: Card) => {
+    if (!(await confirm({ title: t("kanban.card.stop"), message: t("kanban.card.stopConfirm", { name: c.title }), confirmLabel: t("kanban.card.stop") }))) return;
+    await run(() => kanban.cancelCard(boardPath, c.id));
+  };
+  const removeComment = async (cardId: string, commentId: string, author: string) => {
+    if (!(await confirm({ title: t("kanban.comments.delete"), message: t("kanban.comments.deleteConfirm", { name: author }), confirmLabel: t("kanban.comments.delete") }))) return;
+    await run(() => kanban.deleteComment(boardPath, cardId, commentId));
+  };
+
   const st = card?.status;
   const laneTitle = lanes.find((l) => l.id === laneId)?.title;
   // o idioma decide onde o nome da coluna entra na frase ("em X" / "in X")
@@ -119,7 +130,7 @@ export function CardDialog({ boardPath, lanes, card, laneId, onClose, onChanged,
         <Button variant="ghost" onClick={() => { onClose(); openSession(card.session_id!); }}>{t("kanban.card.openChat")}</Button>
       )}
       {card && st === "running" && (
-        <Button variant="secondary" disabled={busy} onClick={() => void run(() => kanban.cancelCard(boardPath, card.id))}>{t("kanban.card.stop")}</Button>
+        <Button variant="secondary" disabled={busy} onClick={() => void stopRun(card)}>{t("kanban.card.stop")}</Button>
       )}
       {card && st === "failed" && card.session_id && (
         <Button variant="secondary" disabled={busy} onClick={() => void run(() => kanban.retryCard(boardPath, card.id, "continue"))}>{t("kanban.retry.continue")}</Button>
@@ -143,6 +154,7 @@ export function CardDialog({ boardPath, lanes, card, laneId, onClose, onChanged,
   return (
     <Dialog open wide title={create ? t("kanban.card.new") : edit ? t("kanban.card.edit") : (card?.title ?? "")} onClose={onClose} actions={actions} dismissible={!previewPath}>
       {err && <p className="banner kbx-err" role="alert">{err}</p>}
+      {confirmEl}
       {edit ? (
         <form className="kbx-form" onSubmit={(e) => { e.preventDefault(); if (title.trim() || !create) void save(); }}>
           <label className="kbx-field">
@@ -213,7 +225,7 @@ export function CardDialog({ boardPath, lanes, card, laneId, onClose, onChanged,
                     <strong>{assigneeLabel(c.author)}</strong>
                     <span className="mono">{fmtAt(c.at)}</span>
                     <button type="button" className="kbx-comment-del" aria-label={t("kanban.comments.delete")} title={t("kanban.comments.delete")} disabled={busy}
-                      onClick={() => void run(() => kanban.deleteComment(boardPath, card.id, c.id))}>×</button>
+                      onClick={() => void removeComment(card.id, c.id, assigneeLabel(c.author))}>×</button>
                   </div>
                   <div className="kbx-comment-text"><RichMarkdown text={c.text} onVaultLink={setPreviewPath} /></div>
                 </li>

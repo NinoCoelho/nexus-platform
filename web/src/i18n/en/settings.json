@@ -252,9 +252,9 @@
   "settings.agent.cardMaxRetries": "Automatic retries (cards)",
   "settings.agent.cardMaxRetries.help": "How many times a failed card is resumed on its own with “continue” in the same session before it stays failed. 0 disables.",
   "settings.agent.yolo": "YOLO in chat",
-  "settings.agent.yolo.help": "Auto-approves the agent's confirmations in conversations without asking. Recorded in the history.",
+  "settings.agent.yolo.help": "Automatically approves the agent's confirmations in conversations without asking, including sending, deleting and sharing in Microsoft 365, Google and APIs. Recorded in the history.",
   "settings.agent.yoloScheduled": "YOLO for scheduled agents",
-  "settings.agent.yoloScheduled.help": "Auto-approves confirmations in runs with no user present (kanban, calendar, dashboards). Sensitive actions will run on their own; independent of chat YOLO.",
+  "settings.agent.yoloScheduled.help": "Automatically approves confirmations in runs with no user (kanban, calendar, dashboards, workflows), including sending, deleting and sharing. Sensitive actions will run on their own; independent of chat YOLO.",
   "settings.ext.stepsTitle": "Step by step",
   "settings.ext.s1": "Download the extension and unzip it into a folder you won't delete.",
   "settings.ext.s2": "In Chrome, open chrome://extensions and turn on \"Developer mode\" (top right).",
@@ -412,5 +412,8 @@
   "settings.sat.os.linux.noScript": "The install script is not available on this server. Ask your admin.",
   "settings.sat.os.linux.manual": "Manual install (binary):",
   "settings.sat.os.win.title": "Windows is coming soon",
-  "settings.sat.os.win.help": "There is no Windows installer yet. Meanwhile connect a Mac or a Linux machine."
+  "settings.sat.os.win.help": "There is no Windows installer yet. Meanwhile connect a Mac or a Linux machine.",
+  "settings.cred.removeConfirm": "Remove the credential \"{name}\"? Its value is erased and can't be recovered.",
+  "settings.google.disconnectConfirm": "Disconnect {name}? The agent and workflows lose access to this account. To get it back you have to connect again.",
+  "settings.m365.disconnectConfirm": "Disconnect {name}? The agent and workflows lose access to this account. To get it back you have to connect again."
 }

@@ -91,6 +91,16 @@
    "APIRoute"
   ],
   [
+   "GET",
+   "/chat/{session_id}/approval-grant",
+   "APIRoute"
+  ],
+  [
+   "DELETE",
+   "/chat/{session_id}/approval-grant",
+   "APIRoute"
+  ],
+  [
    "POST",
    "/chat/{session_id}/respond",
    "APIRoute"
@@ -1483,6 +1493,11 @@
   [
    "GET",
    "/workflows/{wid}",
+   "APIRoute"
+  ],
+  [
+   "PUT",
+   "/workflows/{wid}/auto-approve",
    "APIRoute"
   ],
   [

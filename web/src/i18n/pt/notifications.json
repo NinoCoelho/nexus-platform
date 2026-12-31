@@ -65,5 +65,7 @@
   "notifications.peek.hideConversation": "Ocultar conversa",
   "notifications.peek.openInChat": "Abrir no chat",
   "notifications.peek.noPending": "Nada aguardando resposta nesta sessão.",
-  "notifications.peek.close": "Fechar"
+  "notifications.peek.close": "Fechar",
+  "notifications.jobs.stopConfirm": "Parar a tarefa \"{name}\"? O trabalho em andamento é interrompido e não continua de onde parou.",
+  "notifications.jobs.stopAllConfirm": "Parar todas as tarefas em execução ({n})? O trabalho em andamento é interrompido e não continua de onde parou."
 }

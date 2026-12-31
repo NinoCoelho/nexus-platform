@@ -31,6 +31,7 @@ import { APP_KINDS, detectVaultKind } from "../components/vault/kind";
 import { useImportFlow } from "../components/apps/import/launcher";
 import "../styles/vault.css";
 import { errorMessage, fmtDate as fmtLocalDate, getLang, LOCALES, useT } from "../i18n";
+import { useConfirm } from "../hooks/useConfirm";
 
 type TreeEntry = { path: string; type: "file" | "dir"; size: number; mtime: number };
 type SearchResult = { path: string; snippet?: string };
@@ -156,6 +157,7 @@ export default function Vault({
   const [dragTarget, setDragTarget] = useState<string | null>(null);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [dispatchOpen, setDispatchOpen] = useState(false);
+  const [confirm, confirmEl] = useConfirm();
   const [publishOpen, setPublishOpen] = useState(false);
   const [dashPubOpen, setDashPubOpen] = useState(false);
   const dashboardsAllowed = useDashboardsAllowed();
@@ -273,6 +275,7 @@ export default function Vault({
 
   async function remove() {
     if (!selected) return;
+    if (!(await confirm({ title: t("vault.toolbar.delete"), message: t("vault.delete.confirm", { name: selected.split("/").pop() ?? selected }), confirmLabel: t("vault.toolbar.delete") }))) return;
     setError("");
     try {
       await api("DELETE", `/api/vault/file?path=${encodeURIComponent(selected)}`);
@@ -754,6 +757,7 @@ export default function Vault({
         onClose={() => setFolderDlg(null)}
         onSubmit={(p) => void renameFolder(p)}
       />
+      {confirmEl}
       <ConfirmDialog
         open={folderDel}
         title={t("vault.folderDelete.title")}

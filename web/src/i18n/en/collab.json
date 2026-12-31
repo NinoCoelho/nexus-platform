@@ -194,5 +194,10 @@
   "collab.team.col.done": "Done (7 days)",
   "collab.runs.emptyTitle": "No automatic runs",
   "collab.runs.emptyText": "Runs your bots start on their own show up here.",
-  "collab.runs.count": "{n} runs with this title"
+  "collab.runs.count": "{n} runs with this title",
+  "collab.folders.removeTitle": "Remove access",
+  "collab.folders.removeConfirm": "Remove {name}'s access to the folder \"{folder}\"? It applies immediately; you can add them again later.",
+  "collab.skills.revokeTitle": "Revoke access",
+  "collab.skills.revokeConfirm": "Revoke {name}'s access to the skill \"{skill}\"? You can share it again later.",
+  "collab.skills.unshareConfirm": "Stop sharing the skill \"{name}\"? Everyone loses access. You keep the skill, but the sharing list has to be rebuilt."
 }

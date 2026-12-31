@@ -254,15 +254,25 @@ export function useDataTableActions({
     });
   }
 
-  async function deleteView(name: string) {
-    const next = views.filter((v) => v.name !== name);
-    try {
-      await setVaultDataTableViews(path, next);
-      if (activeView === name) setActiveView("");
-      reload();
-    } catch (e) {
-      setError(errorMessage(e));
-    }
+  function deleteView(name: string) {
+    setConfirmModal({
+      kind: "confirm",
+      title: t("apps.toolbar.deleteView"),
+      message: t("apps.toolbar.deleteViewConfirm", { name }),
+      confirmLabel: t("common.delete"),
+      danger: true,
+      onCancel: () => setConfirmModal(null),
+      onSubmit: async () => {
+        setConfirmModal(null);
+        try {
+          await setVaultDataTableViews(path, views.filter((v) => v.name !== name));
+          if (activeView === name) setActiveView("");
+          reload();
+        } catch (e) {
+          setError(errorMessage(e));
+        }
+      },
+    });
   }
 
   return {

@@ -15,6 +15,7 @@ import {
   granteeName, pendingAccess, sharedPath, shareableSkills, type FolderAccess, type Grantee, type Role, type Subject,
 } from "./model";
 import { Avatar, Empty, PaneIntro, RoleBadge, type Guard } from "./parts";
+import { useConfirm } from "../../hooks/useConfirm";
 
 type MySkill = {
   id: string; name: string; grants: Grantee[]; folders: { name: string; role: Role }[];
@@ -108,16 +109,24 @@ function SkillCard({ s, description, expanded, onToggle, guard, reload }: {
     });
     setReport(r.folder_access ?? []); setWho(null); await reload();
   });
-  const revoke = (g: Grantee) => guard(async () => {
-    await api("DELETE", `/api/shared-skills/${s.id}/grants/${g.subject_type}/${encodeURIComponent(g.subject_id)}`);
-    await reload();
-  });
-  const unshare = () => guard(async () => { await api("DELETE", `/api/shared-skills/${s.id}`); await reload(); });
+  const [confirm, confirmEl] = useConfirm();
+  const revoke = async (g: Grantee) => {
+    if (!(await confirm({ title: t("collab.skills.revokeTitle"), message: t("collab.skills.revokeConfirm", { name: granteeName(g, everyone), skill: s.name }), confirmLabel: t("collab.skills.revokeTitle") }))) return;
+    await guard(async () => {
+      await api("DELETE", `/api/shared-skills/${s.id}/grants/${g.subject_type}/${encodeURIComponent(g.subject_id)}`);
+      await reload();
+    });
+  };
+  const unshare = async () => {
+    if (!(await confirm({ title: t("collab.skills.unshare"), message: t("collab.skills.unshareConfirm", { name: s.name }), confirmLabel: t("collab.skills.unshare") }))) return;
+    await guard(async () => { await api("DELETE", `/api/shared-skills/${s.id}`); await reload(); });
+  };
   const taken = s.grants.map((g) => `${g.subject_type}:${g.subject_id}`);
   const todo = pendingAccess(report);
 
   return (
     <li className="co-card">
+      {confirmEl}
       <div className="co-card-head">
         <span className="co-skill-ico" aria-hidden><Sparkles size={16} /></span>
         <div className="co-grow">
@@ -139,7 +148,7 @@ function SkillCard({ s, description, expanded, onToggle, guard, reload }: {
             return (
               <li key={`${g.subject_type}:${g.subject_id}`} className="co-chip">
                 <Avatar label={label} />{label}
-                <button type="button" onClick={() => revoke(g)} aria-label={t("collab.skills.revoke", { name: label })}><X size={12} /></button>
+                <button type="button" onClick={() => void revoke(g)} aria-label={t("collab.skills.revoke", { name: label })}><X size={12} /></button>
               </li>
             );
           })}
@@ -164,7 +173,7 @@ function SkillCard({ s, description, expanded, onToggle, guard, reload }: {
           )}
           <div className="co-row-actions">
             <Button variant="primary" size="compact" disabled={!who} onClick={grant}>{t("collab.skills.shareBtn")}</Button>
-            <Button variant="ghost" size="compact" onClick={unshare}>{t("collab.skills.unshare")}</Button>
+            <Button variant="ghost" size="compact" onClick={() => void unshare()}>{t("collab.skills.unshare")}</Button>
           </div>
           {todo.map((r) => (
             <p key={r.folder} className="co-warn">

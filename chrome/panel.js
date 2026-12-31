@@ -1194,14 +1194,30 @@ function openErrorDetail(title, detail) {
   document.body.appendChild(overlay);
 }
 
+// Two-step like the undo button: the first click arms for 3s, the second
+// revokes. The armed state lives on the entry: the bar is re-rendered often.
 function activityTrustChip(entry, compact) {
-  const chip = el("span", "activity-trust" + (compact ? " compact" : ""), t("act.trustedChip", { host: entry.trustedHost }));
+  const armed = Boolean(entry.revokeTimer);
+  const chip = el(
+    "span",
+    "activity-trust" + (compact ? " compact" : "") + (armed ? " confirming" : ""),
+    t(armed ? "act.trustedChip.confirm" : "act.trustedChip", { host: entry.trustedHost }),
+  );
   chip.title = t("act.trustedChip.title");
   chip.onclick = (e) => {
     e.stopPropagation();
-    if (entry.revokeOrigin) revokeOrigin(entry.revokeOrigin);
-    entry.trustedHost = null;
-    entry.revokeOrigin = null;
+    if (!entry.revokeTimer) {
+      entry.revokeTimer = setTimeout(() => {
+        entry.revokeTimer = null;
+        renderActivityBar();
+      }, 3000);
+    } else {
+      clearTimeout(entry.revokeTimer);
+      entry.revokeTimer = null;
+      if (entry.revokeOrigin) revokeOrigin(entry.revokeOrigin);
+      entry.trustedHost = null;
+      entry.revokeOrigin = null;
+    }
     renderActivityBar();
   };
   return chip;
@@ -3245,6 +3261,28 @@ function onAuthLost() {
   showConnect({ expired: true });
 }
 
+// Two-step account menu action (same rhythm as the undo button): the first
+// click arms for 3s, the second runs it.
+function twoStepClick(btn, label, confirmLabel, action) {
+  let timer = null;
+  const disarm = () => {
+    clearTimeout(timer);
+    timer = null;
+    btn.classList.remove("confirming");
+    btn.textContent = t(label);
+  };
+  btn.addEventListener("click", () => {
+    if (timer) {
+      disarm();
+      void action();
+      return;
+    }
+    btn.classList.add("confirming");
+    btn.textContent = t(confirmLabel);
+    timer = setTimeout(disarm, 3000);
+  });
+}
+
 async function logout() {
   closeAccount();
   try {
@@ -3388,12 +3426,12 @@ function bindUi() {
   document.addEventListener("click", (e) => {
     if (!els.account.hidden && !e.target.closest("#account")) closeAccount();
   });
-  els.btnLogout.addEventListener("click", logout);
+  twoStepClick(els.btnLogout, "acct.logout", "acct.logout.confirm", logout);
   els.btnOpenWeb.addEventListener("click", () => {
     if (conn.origin) chrome.tabs.create({ url: conn.origin });
     closeAccount();
   });
-  els.btnRevoke.addEventListener("click", async () => {
+  twoStepClick(els.btnRevoke, "acct.revoke", "acct.revoke.confirm", async () => {
     autoAllowCache = {};
     await chrome.storage.local.set({ pageAutoAllow: {} });
     els.btnRevoke.textContent = t("acct.revoked");

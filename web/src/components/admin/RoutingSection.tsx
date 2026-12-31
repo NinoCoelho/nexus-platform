@@ -19,6 +19,7 @@ import {
 } from "../../apiRouting";
 import { EmptyState, Skeleton } from "../ui";
 import "../../styles/models.css";
+import { useConfirm } from "../../hooks/useConfirm";
 
 const SOURCES = ["affinity", "classified", "pinned", "explicit"];
 // Translated text with a part in <strong>: the key carries the marker in place of that part.
@@ -108,6 +109,12 @@ function ClassifierPicker({ status, onChanged }: { status: RoutingStatus; onChan
     }
   };
 
+  const [confirm, confirmEl] = useConfirm();
+  const reset = async () => {
+    if (!(await confirm({ title: t("admin.routing.classifier.reset"), message: t("admin.routing.classifier.resetConfirm"), confirmLabel: t("admin.routing.classifier.reset") }))) return;
+    await run(resetRoutingClassifier, t("admin.routing.classifier.saved"));
+  };
+
   const save = () => {
     const body: ClassifierOverride = { implementation: impl };
     if (impl === "spawn_router") body.auto_download = autoDownload;
@@ -122,6 +129,7 @@ function ClassifierPicker({ status, onChanged }: { status: RoutingStatus; onChan
 
   return (
     <div className="routing-classifier">
+      {confirmEl}
       <h3>{t("admin.routing.classifier.title")}</h3>
       <p className="muted">{t("admin.routing.classifier.hint")}</p>
       <div className="admin-toolbar">
@@ -174,7 +182,7 @@ function ClassifierPicker({ status, onChanged }: { status: RoutingStatus; onChan
             type="button"
             className="ghost"
             disabled={busy}
-            onClick={() => void run(resetRoutingClassifier, t("admin.routing.classifier.saved"))}
+            onClick={() => void reset()}
           >
             {t("admin.routing.classifier.reset")}
           </button>

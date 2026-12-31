@@ -64,3 +64,11 @@ failed_title = "Failed: {what}"
 failed_body = "The run did not finish. Reason: {reason}"
 needs_you = "{bot} needs you"
 gate_title = "Workflow waiting for approval: {name}"
+
+[approvals]
+yes = '''Yes'''
+yes_all = '''Yes to all (30 min)'''
+no = '''No'''
+workflow_blocked = '''not executed: turn on 'Automatic execution' for this workflow, or YOLO for scheduled agents in Settings'''
+workflow_auto = '''Workflow "{id}" changes data. Turn on automatic execution, so it runs these steps without asking?'''
+maybe = '''may change data ({what})'''

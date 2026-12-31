@@ -88,6 +88,10 @@ run), "No" or a timeout means **not executed**. The gateway additionally require
 `write_not_granted`, HTTP 403) and, for pack ops, that the admin enabled the pack (`pack_disabled`). Honest limit: the approval itself is enforced in the worker's tool
 code; the gateway cannot prove a human clicked.
 
+**Skipping the card.** YOLO (chat or scheduled agents, per the group's `can_yolo_*`) and the chat's
+"yes to all (30 min)" button approve without a card. A workflow run never shows one: its writes run when YOLO
+for scheduled agents is on or the workflow has "Automatic execution", else the step fails at once.
+
 ### Shared mailboxes
 
 Pack `shared_mail`. `m365_mail` takes an optional `mailbox` (the shared address): search, folders, read, attachment, draft, send/reply, forward, mark_read, flag, importance, categorize, move, delete and create_folder act on that mailbox; without it, on the user's own. Auto-reply and inbox rules are refused with `mailbox_unsupported`, never applied to the user's own mailbox instead.
@@ -119,7 +123,7 @@ disconnect/disable so a reconnect also restarts from "now"); mail uses a timesta
 (never early, up to one interval late); at most 25 mails per user per pass (the rest next pass). Needs the connector
 on, the user connected, an active account and BOTH `can_m365` and `can_workflows`. Events carry metadata only
 (never bodies or previews); subject/sender/title are third-party text, so workflows must treat them as data and
-fetch the body with `m365_mail read`. Unattended runs cannot send, draft, forward, post to Teams or change events (approval fails closed). A user's worker is woken only when there is an event to deliver.
+fetch the body with `m365_mail read`. Unattended runs write only with scheduled YOLO or the workflow's "Automatic execution" (see Approval above). A user's worker is woken only when there is an event to deliver.
 
 ## 5. Errors
 

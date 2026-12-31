@@ -252,9 +252,9 @@
   "settings.agent.cardMaxRetries": "Reintentos automáticos (tarjetas)",
   "settings.agent.cardMaxRetries.help": "Cuántas veces una tarjeta fallida se reanuda sola con “continuar” en la misma sesión antes de quedar como fallida. 0 desactiva.",
   "settings.agent.yolo": "YOLO en el chat",
-  "settings.agent.yolo.help": "Aprueba automáticamente las confirmaciones del agente en las conversaciones sin preguntar. Queda registrado en el historial.",
+  "settings.agent.yolo.help": "Aprueba automáticamente las confirmaciones del agente en las conversaciones sin preguntar, incluso enviar, borrar y compartir en Microsoft 365, Google y APIs. Queda registrado en el historial.",
   "settings.agent.yoloScheduled": "YOLO en agentes programados",
-  "settings.agent.yoloScheduled.help": "Aprueba automáticamente las confirmaciones en ejecuciones sin usuario (kanban, calendario, paneles). Las acciones sensibles se ejecutarán solas; independiente del YOLO del chat.",
+  "settings.agent.yoloScheduled.help": "Aprueba automáticamente las confirmaciones en ejecuciones sin usuario (kanban, calendario, paneles, flujos), incluso enviar, borrar y compartir. Las acciones sensibles se ejecutarán solas; independiente del YOLO del chat.",
   "settings.ext.stepsTitle": "Paso a paso",
   "settings.ext.s1": "Descarga la extensión y descomprímela en una carpeta que no vayas a borrar.",
   "settings.ext.s2": "En Chrome, abre chrome://extensions y activa el \"Modo de desarrollador\" (arriba a la derecha).",
@@ -412,5 +412,8 @@
   "settings.sat.os.linux.noScript": "El script de instalación no está disponible en este servidor. Consulta al administrador.",
   "settings.sat.os.linux.manual": "Instalación manual (binario):",
   "settings.sat.os.win.title": "Windows próximamente",
-  "settings.sat.os.win.help": "Aún no hay instalador para Windows. Mientras tanto, conecta un Mac o una máquina Linux."
+  "settings.sat.os.win.help": "Aún no hay instalador para Windows. Mientras tanto, conecta un Mac o una máquina Linux.",
+  "settings.cred.removeConfirm": "¿Quitar la credencial \"{name}\"? Su valor se borra y no se puede recuperar.",
+  "settings.google.disconnectConfirm": "¿Desconectar {name}? El agente y los flujos pierden el acceso a esta cuenta. Para recuperarlo hay que conectarla de nuevo.",
+  "settings.m365.disconnectConfirm": "¿Desconectar {name}? El agente y los flujos pierden el acceso a esta cuenta. Para recuperarlo hay que conectarla de nuevo."
 }

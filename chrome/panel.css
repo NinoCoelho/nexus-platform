@@ -1589,3 +1589,7 @@ details.think[open] summary::before { transform: rotate(90deg); }
 .att-meta { color: var(--fg-faint); font-size: 10px; }
 .att-chip .att-remove { border: 0; background: none; box-shadow: none; min-width: 0; height: auto; padding: 0 3px; color: inherit; cursor: pointer; font-size: 13px; line-height: 1; }
 .msg-atts { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 4px; }
+
+/* Armed state of the two-step revoke (trusted-site chip and account menu). */
+.activity-trust.confirming,
+#account .acct-link.confirming { color: var(--bad); border-color: var(--bad); }

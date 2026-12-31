@@ -32,6 +32,8 @@
   "workflows.status.SKIPPED": "Ignorado",
   "workflows.status.ROLLED_BACK": "Revertido",
   "workflows.confirmDelete": "Excluir este workflow? O histórico de execuções é mantido.",
+  "workflows.confirmDiscardDraft": "Este workflow ainda não foi salvo. Descartar o rascunho? Não dá para desfazer.",
+  "workflows.confirmRevert": "Descartar as alterações não salvas? Não dá para desfazer.",
   "workflows.stages": "{n} etapas",
   "workflows.canvas.title": "Canvas",
   "workflows.canvas.add": "Adicionar etapa",
@@ -324,5 +326,16 @@
   "workflows.queue.col.event": "Evento",
   "workflows.queue.col.workflow": "Workflow",
   "workflows.queue.col.state": "Estado",
-  "workflows.queue.col.reason": "Motivo"
+  "workflows.queue.col.reason": "Motivo",
+  "workflows.queue.discardConfirm": "Descartar o evento \"{name}\"? Ele não será executado, a menos que você o tente de novo depois.",
+  "workflows.queue.discardManyConfirm": "Descartar os eventos selecionados ({n})? Eles não serão executados, a menos que você os tente de novo depois.",
+  "workflows.ed.removeTitle": "Remover do fluxo",
+  "workflows.ed.removeConfirm": "Remover \"{name}\"? Você pode reverter com Desfazer (Ctrl+Z); só é gravado quando você salvar.",
+  "workflows.ed.trig.rotateConfirm": "Gerar um novo endereço de webhook? O endereço atual para de funcionar na hora e não pode ser recuperado.",
+  "workflows.auto.title": "Execução automática (YOLO)",
+  "workflows.auto.enable": "Ligar",
+  "workflows.auto.ask": "Este workflow altera dados. Com a execução automática, ele faz estas etapas sem perguntar. Sem ela, elas falham.",
+  "workflows.auto.maybe": "pode alterar dados ({what})",
+  "workflows.auto.help": "Roda as etapas que alteram dados sem pedir confirmação",
+  "workflows.auto.byYolo": "Já ligada pelo YOLO em agentes agendados (Configurações)"
 }

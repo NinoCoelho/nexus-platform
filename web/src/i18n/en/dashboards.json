@@ -228,5 +228,6 @@
   "dashboards.slides.grouping.perHeading": "One slide per heading",
   "dashboards.slides.groupingHelp": "Automatic packs consecutive short sections into one slide (the other headings become subtitles). Tables, charts and diagrams always get their own slide.",
   "dashboards.slides.targetWords": "Words per slide",
-  "dashboards.slides.targetWordsHelp": "Target amount of text per slide (40 to 400). Much longer sections are split into parts."
+  "dashboards.slides.targetWordsHelp": "Target amount of text per slide (40 to 400). Much longer sections are split into parts.",
+  "dashboards.publish.makePrivateConfirm": "Make \"{name}\" private? It is unpublished and the link stops opening for other people. You can publish it again later."
 }

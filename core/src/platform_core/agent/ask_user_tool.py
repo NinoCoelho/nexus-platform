@@ -121,6 +121,18 @@ class AskUserHandler:
         # so /pending can reconstruct the full form schema on page reload.
         self._form_extras: dict[str, dict[str, Any]] = {}
 
+    def record_auto(self, prompt: str, reason: str) -> None:
+        """Trace an action approved without a card, like a YOLO'd confirm."""
+        session_id = CURRENT_SESSION_ID.get()
+        if self._sessions is None or session_id is None:
+            return
+        from ..server.events import SessionEvent
+
+        self._sessions.publish(session_id, SessionEvent(
+            kind="user_request_auto",
+            data={"prompt": prompt, "kind": "choice", "answer": "yes", "reason": reason},
+        ))
+
     async def invoke(self, args: dict[str, Any]) -> AskUserResult:
         prompt = args.get("prompt")
         if not isinstance(prompt, str) or not prompt.strip():

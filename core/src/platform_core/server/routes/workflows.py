@@ -18,6 +18,7 @@ import yaml
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel
 
+from ...connections import approval_grants
 from ...workflows.connectors import build_catalog
 from ...workflows.model import ManifestError, load_yaml
 from ...workflows.service import WorkflowService
@@ -51,6 +52,10 @@ class StageTestBody(BaseModel):
     event: dict[str, Any] | None = None
     body: dict[str, Any] | None = None
     from_run: str | None = None  # reuse that run's trigger data and finished-stage outputs
+
+
+class AutoApproveBody(BaseModel):
+    on: bool
 
 
 class ResumeBody(BaseModel):
@@ -166,7 +171,18 @@ async def get_workflow(wid: str, svc: WorkflowService = Depends(_svc)) -> dict[s
     return {
         "id": wid, "yaml": text, "enabled": st["enabled"], "webhook_path": webhook,
         "graph": _graph(text), "runs": svc.store.list_runs(wid, limit=20),
+        "auto_approve": st["auto_approve"], "writes": svc.write_summary(wid),
+        "scheduled_yolo": approval_grants.yolo(unattended=True),
     }
+
+
+@router.put("/{wid}/auto-approve")
+async def auto_approve(wid: str, body: AutoApproveBody, svc: WorkflowService = Depends(_svc)) -> dict[str, Any]:
+    try:
+        svc.set_auto_approve(wid, body.on)
+    except FileNotFoundError:
+        raise HTTPException(status_code=404, detail="workflow not found") from None
+    return {"auto_approve": body.on}
 
 
 @router.put("/{wid}")

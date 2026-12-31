@@ -189,5 +189,8 @@
   "kanban.card.reopen": "Reabrir",
   "kanban.card.completedBy": "Concluído por {who}",
   "kanban.board.changedRemote": "Este board foi alterado por outra pessoa.",
-  "kanban.board.refresh": "Atualizar"
+  "kanban.board.refresh": "Atualizar",
+  "kanban.card.stopConfirm": "Parar a execução de \"{name}\"? O trabalho em andamento é interrompido.",
+  "kanban.comments.deleteConfirm": "Excluir o comentário de {name}? Não é possível desfazer.",
+  "kanban.dialog.revokeConfirm": "Revogar a URL de webhook da coluna \"{name}\"? Quem usa essa URL deixa de funcionar e ela não pode ser recuperada."
 }

@@ -336,5 +336,11 @@
   "chat.plan.openVault": "Abrir en el vault",
   "chat.plan.executeMsg": "Ejecuta el plan.",
   "chat.switcher.otherUnread": "Otro bot tiene un mensaje sin leer",
-  "chat.switcher.unread": "{n} sin leer"
+  "chat.switcher.unread": "{n} sin leer",
+  "chat.msg.undoConfirm": "¿Deshacer el último turno? Tu último mensaje y la respuesta se borran de la conversación sin vuelta atrás. Las acciones que el agente ya ejecutó no se revierten.",
+  "chat.thread.rewindConfirm": "¿Volver a este mensaje? Este y todo lo posterior se borran de la conversación sin vuelta atrás; su texto vuelve al cuadro de escritura. Las acciones ya ejecutadas no se revierten.",
+  "chat.queue.removeConfirm": "¿Quitar de la cola el mensaje \"{name}\"? No se enviará y su texto se pierde.",
+  "chat.plan.cancelConfirm": "¿Cancelar este plan? Se abandona y no se puede retomar.",
+  "chat.hitl.grant": "Aprobación automática activa en esta conversación · {n} min",
+  "chat.hitl.revoke": "Revocar"
 }

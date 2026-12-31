@@ -277,8 +277,8 @@ Keywords: bootstrap, master, first account, invite, accept, login, rate limit, t
 | can_yolo_jobs | false | allows YOLO for background jobs |
 | can_workflows | false | workflows engine and tool |
 | can_dashboards | false | publishable dashboards |
-| can_m365 | false | Microsoft 365 as the user: m365_mail, m365_calendar, m365_sharepoint, m365_teams, m365_excel, m365_tasks, m365_people, m365_meetings (writes need `[m365] allow_write` and a per-action approval) |
-| can_google | false | Google as the user: Gmail, Calendar, Drive and Sheets, with one or more accounts (writes need `[google] allow_write` and a per-action approval) |
+| can_m365 | false | Microsoft 365 as the user: m365_mail, m365_calendar, m365_sharepoint, m365_teams, m365_excel, m365_tasks, m365_people, m365_meetings (writes need `[m365] allow_write` and approval: card, YOLO, "yes to all" or workflow automatic execution) |
+| can_google | false | Google as the user: Gmail, Calendar, Drive and Sheets, with one or more accounts (writes need `[google] allow_write` and approval: card, YOLO, "yes to all" or workflow automatic execution) |
 | can_personal_mcp | false | users may add their own MCP servers in Settings > MCP (stdio runs commands on the host); otherwise only Admin > Connections |
 | can_desktop | false | desktop_observe/desktop_act on the satellite (needs can_satellite too) |
 | can_satellite | allowed (only literal false blocks) | satellite tools (filesystem, terminal_job, net_check, sys_check...); NOT in the Group dialog, set via `PATCH /admin/groups/{id}` flags |
@@ -391,7 +391,7 @@ Each user connects one or more Google accounts (consumer `@gmail.com` or Google 
   - `gtasks` (pack `tasks`, Google Tasks) — read: `lists`, `list` (`list_id`, empty = default list; `show_completed`, `due_before`). Write: `create` (`title`, `notes`, `due` = date only, Google keeps no time), `update`, `complete` (`id`).
   - `gpeople` (pack `people`) — `find` (`query` = name or e-mail) in saved contacts, people the user e-mailed and, on Workspace accounts, the company directory. Read only.
   - `gchat` (pack `chat`, Google Chat, Workspace accounts only; `@gmail.com` gets `workspace_required`) — read: `spaces`, `messages` (`space`, `since`, `limit` 1-50, newest first). Write: `send` (`space`, `text`), as the user; sending needs a Chat app configured in the Google Cloud project. People outside the space may appear as `users/<id>` instead of a name.
-- Approval: every action that changes data or sends anything (drafts included) shows a Yes/No card that names the Google account; "No", a timeout or no approval channel = not executed. So unattended workflow runs cannot write.
+- Approval: every action that changes data or sends anything (drafts included) asks first with a card that names the Google account (Yes / Yes to all (30 min) / No); "No", a timeout or no approval channel = not executed. YOLO, "yes to all" and workflow automatic execution skip the card (see the HITL and YOLO section). So unattended runs can write only with YOLO for scheduled agents or, in a workflow, its automatic execution switch.
 - Which account: `account` = the account's e-mail. Reads without it use the default account. With two or more accounts connected, a write without it fails with `account_required` and lists the accounts: ask the user which one.
 - Writes also need `[google] allow_write` (Admin > Google) and an account connected after it was turned on.
 - Accounts: up to `[google] max_accounts_per_user` (default 5). One is the default (Settings > Google > Make default). Each can be disconnected or reconnected alone. "This connection expired or was revoked" = Google ended that grant (password changed, access removed at Google, six months unused, or the Google app is still in "Testing", where every connection ends after 7 days): press Reconnect; the other accounts keep working.
@@ -1297,7 +1297,9 @@ Keywords: slash commands, /compact, /clear, /title, /usage, /help, composer, mes
 - `ask_user` (core, always allowed even in Plan) has kinds `confirm`, `choice`, `text`, `form`. Prompts stream as SSE events on the session and render as dialogs (`HitlDialog.tsx`). Default timeout 300 s.
 - Parking: `form`, and `text`/`choice` with `parkable: true`, wait 30 s then PARK: the turn ends, a `parked` event is emitted and the answer resumes the work later. `confirm` never parks (stale approvals on destructive actions are dangerous; it times out).
 - `terminal` (worker `TerminalTool`) asks for approval through the same broker (`yolo_getter`) and always shows the command first.
-- YOLO (Settings > Agent; `server/settings.py`): `yolo_mode` auto-approves ONLY `ask_user(kind="confirm")` (and terminal approvals); `choice`/`text`/`form` always need a human. The audit event `user_request_auto` is kept. `yolo_scheduled` is a separate flag for unattended runs (kanban, calendar, dashboard operations): chat YOLO never leaks into them.
+- YOLO (Settings > Agent; `server/settings.py`): `yolo_mode` (chat) and `yolo_scheduled` (turns with no user) auto-approve `ask_user(kind="confirm")`, terminal approvals and the data-changing cards of Microsoft 365, Google and REST connections (send, delete and share included). Other `choice`/`text`/`form` questions always need a human. Auto-approvals are recorded as `user_request_auto`.
+- "Yes to all (30 min)": third button of a data-changing card. It approves every later data-changing call in THAT conversation for 30 minutes, without needing `can_yolo_*`. The chat shows a notice with "Revoke"; it is kept in memory only (gone when the worker restarts); sub-agents do not inherit it.
+- Workflows never wait on a card: a data-changing step runs when YOLO for scheduled agents is on or the workflow has "Automatic execution" (switch on the workflow screen, also offered when saving or enabling; stored in the workflow database, not in the YAML, so editing the file cannot turn it on; it stays on after edits). Otherwise the step fails at once with "turn on 'Automatic execution'". Chat YOLO and chat grants never apply to workflows. Subflows use the calling workflow's switch.
 - Unattended turns (`UNATTENDED` ctx): non-parkable non-confirm asks fail fast with "no user is available"; the agent must decide safely or stop.
 - Group gating: `can_yolo_session` (chat YOLO) and `can_yolo_jobs` (scheduled YOLO), both default False (`FEATURE_DEFAULTS`). If the group denies them, `routes/settings.py` pops the change and reports false; the effective getter is `yolo_mode and host_policy.feature_allowed("can_yolo_session")`.
 - Delegation: `agent_delegate` calls with `[delegate].dangerous_flags` (e.g. `--dangerously-skip-permissions`, `--yolo`, `--full-auto`, `--auto-accept`) go through a confirm first.
@@ -1306,7 +1308,7 @@ Keywords: slash commands, /compact, /clear, /title, /usage, /help, composer, mes
 - Web Push (VAPID) / APNs deliver approval prompts when the tab is closed (Settings > Notifications).
 - A connected satellite also shows questions and approvals as cards on screen (see the notices section).
 
-Keywords: HITL, ask_user, YOLO, yolo_mode, yolo_scheduled, can_yolo_session, can_yolo_jobs, confirm, parked, needs_confirmation, satellite confirmation, aprovação, confirmação, modo automático, aprovação local
+Keywords: HITL, ask_user, YOLO, yolo_mode, yolo_scheduled, yes to all, sim para tudo, automatic execution, execução automática, aprovar todas, can_yolo_session, can_yolo_jobs, confirm, parked, needs_confirmation, satellite confirmation, aprovação, confirmação, modo automático, aprovação local
 
 ## bots, teams, mentions, delegation, ACP, coordinator and sub-agents
 

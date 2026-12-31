@@ -228,5 +228,6 @@
   "dashboards.slides.grouping.perHeading": "Una diapositiva por título",
   "dashboards.slides.groupingHelp": "Automática junta secciones cortas seguidas en una diapositiva (los demás títulos pasan a subtítulos). Las tablas, gráficos y diagramas siempre tienen su propia diapositiva.",
   "dashboards.slides.targetWords": "Palabras por diapositiva",
-  "dashboards.slides.targetWordsHelp": "Cantidad objetivo de texto por diapositiva (40 a 400). Las secciones mucho más largas se dividen en partes."
+  "dashboards.slides.targetWordsHelp": "Cantidad objetivo de texto por diapositiva (40 a 400). Las secciones mucho más largas se dividen en partes.",
+  "dashboards.publish.makePrivateConfirm": "¿Hacer privado \"{name}\"? Se despublica y el enlace deja de abrirse para los demás. Puedes publicarlo de nuevo después."
 }

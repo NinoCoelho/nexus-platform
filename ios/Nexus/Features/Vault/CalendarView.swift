@@ -220,6 +220,7 @@ private struct EventSheet: View {
     @State private var remind = 0
     @State private var error: String?
     @State private var existing: CalendarEvent?
+    @State private var confirmDelete = false
 
     var body: some View {
         NavigationStack {
@@ -249,7 +250,7 @@ private struct EventSheet: View {
                 if let e = existing {
                     Section {
                         Button(e.status == "done" ? "Reabrir" : "Marcar como concluído") { Task { await toggleDone(e) } }
-                        Button("Excluir evento", role: .destructive) { Task { await remove(e) } }
+                        Button("Excluir evento", role: .destructive) { confirmDelete = true }
                     }
                 }
             }
@@ -259,6 +260,16 @@ private struct EventSheet: View {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancelar") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Salvar") { Task { await save() } }.disabled(title.trimmingCharacters(in: .whitespaces).isEmpty)
+                }
+            }
+            .confirmationDialog("Excluir este evento?", isPresented: $confirmDelete, titleVisibility: .visible, presenting: existing) { e in
+                Button("Excluir", role: .destructive) { Task { await remove(e) } }
+            } message: { e in
+                let name = e.title.isEmpty ? L10n.tr("Sem título") : e.title
+                if e.rrule?.isEmpty == false {
+                    Text("Todas as repetições de “\(name)” serão excluídas. Não é possível desfazer.")
+                } else {
+                    Text("“\(name)” será excluído. Não é possível desfazer.")
                 }
             }
             .onAppear(perform: setup)

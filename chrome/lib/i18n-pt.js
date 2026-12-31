@@ -39,7 +39,9 @@ export default {
   "acct.openWeb": "Abrir o Nexus no navegador",
   "acct.revoke": "Revogar sites confiáveis",
   "acct.revoked": "Sites revogados",
+  "acct.revoke.confirm": "Revogar todos? Clique de novo",
   "acct.logout": "Sair",
+  "acct.logout.confirm": "Sair mesmo? Clique de novo",
 
   // ── compositor ──
   "composer.placeholder": "Pergunte sobre esta página… (@ para chamar um bot)",
@@ -140,6 +142,7 @@ export default {
   "act.autoReplies_other": "{n} respostas automáticas (yolo)",
   "act.trustedChip": "permitido em {host}",
   "act.trustedChip.title": "Clique para revogar a permissão deste site",
+  "act.trustedChip.confirm": "Revogar em {host}? Clique de novo",
   "act.read": "Lendo {selector}",
   "act.readPage": "Lendo a página",
   "act.readPageFull": "Lendo a página (completa)",

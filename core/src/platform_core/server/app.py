@@ -70,7 +70,7 @@ def _effective_yolo_getter(settings_store: SettingsStore) -> Callable[[], bool]:
     """Read ``yolo_mode`` on every call (a callable, not a snapshot) so toggling the
     setting takes effect on the next ``ask_user`` without a restart."""
 
-    def _effective_yolo() -> bool:
+    def _effective_yolo(unattended: bool | None = None) -> bool:
         # Unattended runs (kanban/calendar/dashboard) use their own flag so
         # the chat YOLO never leaks into work nobody is watching.
         from ..agent.context import UNATTENDED
@@ -78,7 +78,7 @@ def _effective_yolo_getter(settings_store: SettingsStore) -> Callable[[], bool]:
         from .. import host_policy
 
         s = settings_store.get()
-        if UNATTENDED.get():
+        if UNATTENDED.get() if unattended is None else unattended:
             return s.yolo_scheduled and host_policy.feature_allowed("can_yolo_jobs")
         return s.yolo_mode and host_policy.feature_allowed("can_yolo_session")
 
@@ -237,6 +237,9 @@ def _wire_agent_handlers(
     from ..connections import openapi_adapter as _api_adapter
 
     _api_adapter.set_approver(ask_user_handler)  # data-changing REST calls ask the human first
+    from ..connections import approval_grants
+
+    approval_grants.set_yolo(yolo_getter)
     page_handler = PageHandler(session_store=sessions)
     agent._page_handler = page_handler
     browser_manager = _wire_browser(agent, sessions, ask_user_handler, nexus_cfg)

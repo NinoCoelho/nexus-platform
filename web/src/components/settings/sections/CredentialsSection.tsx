@@ -14,6 +14,7 @@ import { KeyRound, Trash2 } from "lucide-react";
 import { api } from "../../../api";
 import { errorMessage, useT } from "../../../i18n";
 import { Button } from "../../Button";
+import { useConfirm } from "../../../hooks/useConfirm";
 
 type Cred = { id: string; name: string; kind: string; origin: string };
 
@@ -44,7 +45,10 @@ export function CredentialsSection() {
     }
   }
 
-  async function delCred(id: string) {
+  const [confirm, confirmEl] = useConfirm();
+
+  async function delCred(id: string, name: string) {
+    if (!(await confirm({ title: t("settings.cred.remove"), message: t("settings.cred.removeConfirm", { name }), confirmLabel: t("settings.cred.remove") }))) return;
     try {
       await api("DELETE", `/api/credentials/${id}`);
       setCreds((prev) => prev.filter((cr) => cr.id !== id));
@@ -56,6 +60,7 @@ export function CredentialsSection() {
   return (
     <>
       {error && <div className="banner">{error}</div>}
+      {confirmEl}
 
       <section className="settings-section">
         <h3>{t("settings.cred.title")}</h3>
@@ -70,7 +75,7 @@ export function CredentialsSection() {
               <span className={`cred-origin ${cr.origin}`}>{cr.origin}</span>
               <span className="cred-kind">{cr.kind}</span>
               {cr.origin === "user" && (
-                <button className="icon-btn" title={t("settings.cred.remove")} aria-label={t("settings.cred.removeNamed", { name: cr.name })} onClick={() => void delCred(cr.id)}>
+                <button className="icon-btn" title={t("settings.cred.remove")} aria-label={t("settings.cred.removeNamed", { name: cr.name })} onClick={() => void delCred(cr.id, cr.name)}>
                   <Trash2 size={13} />
                 </button>
               )}

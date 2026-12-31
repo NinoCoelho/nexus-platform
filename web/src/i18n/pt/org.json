@@ -903,5 +903,9 @@
   "org.sharepoint.wiz.hint.no_sites": "Nenhum site selecionado ainda.",
   "org.sharepoint.wiz.hint.site_unreachable": "Sites que o app não consegue abrir:",
   "org.nav.backup": "Backup",
-  "org.nav.eventQueue": "Fila de eventos"
+  "org.nav.eventQueue": "Fila de eventos",
+  "org.identity.removeMap": "Remover mapeamento",
+  "org.identity.removeMapConfirm": "Remover o mapeamento do grupo \"{name}\"? Para voltar, é preciso cadastrá-lo de novo.",
+  "org.identity.disableConfirm": "Desativar {name}? As sessões são encerradas e as contas Microsoft 365 e Google conectadas são removidas. A conta pode ser reativada, mas essas conexões precisam ser refeitas.",
+  "org.creds.removeGrantConfirm": "Revogar o acesso de \"{name}\" à credencial \"{credential}\"? Vale imediatamente; você pode conceder de novo depois."
 }

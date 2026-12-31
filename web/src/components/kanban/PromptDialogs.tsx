@@ -13,6 +13,7 @@ import { errorMessage, useT } from "../../i18n";
 import { kanban, type Board, type Lane } from "./api";
 import { LANE_COLORS, colorLabel, type LaneMeta } from "./meta";
 import { IconByName, type BotItem } from "../chat/bots";
+import { useConfirm } from "../../hooks/useConfirm";
 
 /** Board prompt: context common to all card agent runs, plus renaming the board. */
 /** Safe file name derived from the title (same folder); null if it can't be derived. */
@@ -150,10 +151,14 @@ export function LaneDialog({ boardPath, lane, meta, onClose, onSaved }: {
   const toggleHook = () => guard(async () => {
     setHook(await kanban.setWebhook(boardPath, lane.id, !hook?.enabled));
   });
-  const removeHook = () => guard(async () => {
-    await kanban.deleteWebhook(boardPath, lane.id);
-    setHook({ enabled: false, url: null });
-  });
+  const [confirm, confirmEl] = useConfirm();
+  const removeHook = async () => {
+    if (!(await confirm({ title: t("kanban.dialog.revoke"), message: t("kanban.dialog.revokeConfirm", { name: lane.title }), confirmLabel: t("kanban.dialog.revoke") }))) return;
+    await guard(async () => {
+      await kanban.deleteWebhook(boardPath, lane.id);
+      setHook({ enabled: false, url: null });
+    });
+  };
   const copy = () => {
     if (!hook?.url) return;
     void navigator.clipboard.writeText(hook.url).then(() => { setCopied(true); window.setTimeout(() => setCopied(false), 1800); }).catch(() => {});
@@ -264,6 +269,7 @@ export function LaneDialog({ boardPath, lane, meta, onClose, onSaved }: {
         {!canPickBot && <p className="kbx-help">{t("kanban.dialog.botNeedsPrompt")}</p>}
         <p className="kbx-help">{t("kanban.dialog.automationHelp")}</p>
 
+        {confirmEl}
         <div className="kbx-hook">
           <div className="kbx-hook-head">
             <strong>{t("kanban.dialog.webhook")}</strong>

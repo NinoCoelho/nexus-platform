@@ -319,3 +319,14 @@ test("google trigger: defaults, summary and event variables", () => {
   const [v] = vars.triggerVariables([{ type: "google" }], { google: { event_shape: { account: "string" } } });
   assert.equal(v.token, "${trigger.event.account}");
 });
+
+test("delete: a draft calls nothing, not found is success, other errors surface", async () => {
+  const { deleteWorkflow } = await import("./editorModel.ts");
+  const gone = (e) => e.message === "404";
+  let calls = 0;
+  await deleteWorkflow(false, async () => { calls++; }, gone);
+  assert.equal(calls, 0);
+  await deleteWorkflow(true, async () => { calls++; throw new Error("404"); }, gone);
+  assert.equal(calls, 1);
+  await assert.rejects(deleteWorkflow(true, async () => { throw new Error("500"); }, gone), /500/);
+});

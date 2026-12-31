@@ -209,5 +209,6 @@
   "handover.goneText": "Este traspaso terminó: se revocó el acceso o se eliminó la cuenta. Las copias que ya importaste siguen en tu vault.",
   "handover.goneVault": "Ir a mi Vault",
   "handover.none": "No tienes acceso de traspaso ahora mismo.",
-  "handover.loading": "Cargando…"
+  "handover.loading": "Cargando…",
+  "vault.delete.confirm": "¿Eliminar el archivo \"{name}\"? No se puede deshacer desde aquí."
 }

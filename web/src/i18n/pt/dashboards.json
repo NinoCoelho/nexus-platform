@@ -228,5 +228,6 @@
   "dashboards.slides.grouping.perHeading": "Um slide por título",
   "dashboards.slides.groupingHelp": "Automático junta títulos curtos seguidos no mesmo slide (os demais títulos viram subtítulos). Tabelas, gráficos e diagramas sempre têm slide próprio.",
   "dashboards.slides.targetWords": "Palavras por slide",
-  "dashboards.slides.targetWordsHelp": "Meta de texto por slide (40 a 400). Seções bem maiores são divididas em partes."
+  "dashboards.slides.targetWordsHelp": "Meta de texto por slide (40 a 400). Seções bem maiores são divididas em partes.",
+  "dashboards.publish.makePrivateConfirm": "Tornar \"{name}\" privado? Ele é despublicado e o link deixa de abrir para as outras pessoas. Você pode publicar de novo depois."
 }

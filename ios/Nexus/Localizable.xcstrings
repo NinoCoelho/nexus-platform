@@ -336,6 +336,29 @@
         }
       }
     },
+    "Arquivar esta conversa?" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Archive this conversation?"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "¿Archivar esta conversación?"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Arquivar esta conversa?"
+          }
+        }
+      }
+    },
     "Arquivos" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -1689,6 +1712,29 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Este aparelho não consegue ler QR pela câmera."
+          }
+        }
+      }
+    },
+    "Excluir este evento?" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Delete this event?"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "¿Eliminar este evento?"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Excluir este evento?"
           }
         }
       }
@@ -3460,6 +3506,29 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Todas as conversas"
+          }
+        }
+      }
+    },
+    "Todas as repetições de “%@” serão excluídas. Não é possível desfazer." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "All occurrences of “%@” will be deleted. This can't be undone."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Se eliminarán todas las repeticiones de “%@”. No se puede deshacer."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Todas as repetições de “%@” serão excluídas. Não é possível desfazer."
           }
         }
       }
@@ -8854,6 +8923,52 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "OK"
+          }
+        }
+      }
+    },
+    "“%@” sai da lista. Você pode restaurá-la na web, em Sessões." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@” leaves the list. You can restore it on the web, under Sessions."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@” sale de la lista. Puedes restaurarla en la web, en Sesiones."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@” sai da lista. Você pode restaurá-la na web, em Sessões."
+          }
+        }
+      }
+    },
+    "“%@” será excluído. Não é possível desfazer." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@” will be deleted. This can't be undone."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@” se eliminará. No se puede deshacer."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@” será excluído. Não é possível desfazer."
           }
         }
       }

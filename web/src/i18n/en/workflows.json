@@ -32,6 +32,8 @@
   "workflows.status.SKIPPED": "Skipped",
   "workflows.status.ROLLED_BACK": "Rolled back",
   "workflows.confirmDelete": "Delete this workflow? Its run history is kept.",
+  "workflows.confirmDiscardDraft": "This workflow has not been saved yet. Discard the draft? This cannot be undone.",
+  "workflows.confirmRevert": "Discard the unsaved changes? This cannot be undone.",
   "workflows.stages": "{n} stages",
   "workflows.canvas.title": "Canvas",
   "workflows.canvas.add": "Add stage",
@@ -324,5 +326,16 @@
   "workflows.queue.col.event": "Event",
   "workflows.queue.col.workflow": "Workflow",
   "workflows.queue.col.state": "State",
-  "workflows.queue.col.reason": "Reason"
+  "workflows.queue.col.reason": "Reason",
+  "workflows.queue.discardConfirm": "Discard the event \"{name}\"? It won't run unless you retry it later.",
+  "workflows.queue.discardManyConfirm": "Discard the selected events ({n})? They won't run unless you retry them later.",
+  "workflows.ed.removeTitle": "Remove from workflow",
+  "workflows.ed.removeConfirm": "Remove \"{name}\"? You can bring it back with Undo (Ctrl+Z); it is only written when you save.",
+  "workflows.ed.trig.rotateConfirm": "Generate a new webhook address? The current one stops working right away and can't be recovered.",
+  "workflows.auto.title": "Automatic execution (YOLO)",
+  "workflows.auto.enable": "Turn on",
+  "workflows.auto.ask": "This workflow changes data. With automatic execution it runs these steps without asking. Without it, they fail.",
+  "workflows.auto.maybe": "may change data ({what})",
+  "workflows.auto.help": "Runs the data-changing steps without asking for confirmation",
+  "workflows.auto.byYolo": "Already on through YOLO for scheduled agents (Settings)"
 }

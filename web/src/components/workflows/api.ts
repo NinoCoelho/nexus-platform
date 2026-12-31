@@ -34,6 +34,12 @@ export interface WorkflowDetail {
   webhook_path: string | null;
   graph: Graph;
   runs: RunSummary[];
+  /** "Automatic execution": data-changing steps run without asking. */
+  auto_approve?: boolean;
+  /** Steps that change data (`write`) or may (`maybe`: agent/MCP decide at run time). */
+  writes?: { stage: string; kind: "write" | "maybe"; what: string }[];
+  /** YOLO for scheduled agents is on: every workflow already runs without asking. */
+  scheduled_yolo?: boolean;
 }
 export interface RunStatus extends RunSummary {
   /** What the run started with (`event` / `input` / `body`): real values to map `${trigger...}` from. */
@@ -82,6 +88,8 @@ export interface TriggerDef {
 
 /** 403 with `feature_disabled:can_workflows` = the group lacks the permission. */
 export class FeatureDisabledError extends Error {}
+/** 404: the workflow (or run) no longer exists. */
+export class NotFoundError extends Error {}
 /** 422 validation: the server returns all the manifest's problems. */
 export class ValidationFailed extends Error {
   constructor(public errors: string[]) { super(errors.join("; ")); }
@@ -101,6 +109,7 @@ async function call<T>(method: string, url: string, body?: unknown): Promise<T> 
     const body = (await res.clone().json().catch(() => null)) as { detail?: { errors?: string[] } } | null;
     if (body?.detail?.errors) throw new ValidationFailed(body.detail.errors);
   }
+  if (res.status === 404) throw new NotFoundError((await httpError(res)).message);
   if (!res.ok) throw await httpError(res);
   return (await res.json().catch(() => undefined)) as T;
 }
@@ -111,6 +120,8 @@ export const workflows = {
   list: () => call<{ workflows: WorkflowSummary[] }>("GET", "/workflows").then((r) => r.workflows),
   get: (id: string) => call<WorkflowDetail>("GET", `/workflows/${e(id)}`),
   save: (id: string, yaml: string) => call<{ ok: boolean; graph: Graph }>("PUT", `/workflows/${e(id)}`, { yaml }),
+  setAutoApprove: (id: string, on: boolean) =>
+    call<{ auto_approve: boolean }>("PUT", `/workflows/${e(id)}/auto-approve`, { on }),
   validate: (yaml: string) => call<{ ok: boolean; errors: string[] }>("POST", "/workflows/validate", { yaml }),
   /** YAML -> visual editor JSON (opens even a manifest the validator rejects). */
   parse: (yaml: string) =>

@@ -99,3 +99,11 @@ A Google account can hold at most 100 connections per client; the oldest stops s
 ## Status
 
 Tested against a simulated Google. Not yet verified with real accounts.
+
+## Approval
+
+Every write shows a card naming the account.
+
+**Skipping the card.** YOLO (chat or scheduled agents, per the group's `can_yolo_*`) and the chat's
+"yes to all (30 min)" button approve without a card. A workflow run never shows one: its writes run when YOLO
+for scheduled agents is on or the workflow has "Automatic execution", else the step fails at once.

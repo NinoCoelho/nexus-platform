@@ -24,6 +24,9 @@ export function useHitl(sid: string | null, onAnswered: () => void) {
   const answeredRef = useRef(onAnswered);
   answeredRef.current = onAnswered;
 
+  // "Yes to all": when the automatic approval ends (ms epoch; 0 = off).
+  const [grantUntil, setGrantUntil] = useState(0);
+
   // Requests already seen / already resolved in this session: `recover()` runs on every
   // open/reconnect and must not reopen a minimized dialog nor resurrect
   // an answered request (that was the popup "flicker").
@@ -65,6 +68,25 @@ export function useHitl(sid: string | null, onAnswered: () => void) {
     } catch { /* idem */ }
   }, [add]);
 
+  const refreshGrant = useCallback(async () => {
+    const s = sidRef.current;
+    if (!s) return;
+    try {
+      const g = await api<{ remaining_s: number }>("GET", `/api/chat/${s}/approval-grant`);
+      if (sidRef.current === s) setGrantUntil(g.remaining_s > 0 ? Date.now() + g.remaining_s * 1000 : 0);
+    } catch { /* the notice is optional */ }
+  }, []);
+
+  const revokeGrant = useCallback(async () => {
+    if (!sidRef.current) return;
+    try {
+      await api("DELETE", `/api/chat/${sidRef.current}/approval-grant`);
+      setGrantUntil(0);
+    } catch {
+      toast(t("chat.hitl.sendFailed"), "error");
+    }
+  }, []);
+
   // `load()` resets the sid (null) and sets it again — even when reloading the SAME session. Clearing
   // the queue in that pass dropped the open dialog (the confirmation popup "flicker").
   // The queue is only discarded when switching to ANOTHER session.
@@ -74,20 +96,23 @@ export function useHitl(sid: string | null, onAnswered: () => void) {
     if (lastSidRef.current !== sid) {
       setQueue([]);
       setMinimized(false);
+      setGrantUntil(0);
       seenRef.current = new Set();
       resolvedRef.current = new Set();
     }
     lastSidRef.current = sid;
     void recover();
-  }, [sid, recover]);
+    void refreshGrant();
+  }, [sid, recover, refreshGrant]);
 
   const onEvent = useCallback((kind: string, data: Record<string, unknown>) => {
     if (kind === "user_request") add(data as unknown as UserRequest);
     else if (kind === "user_request_cancelled" || kind === "user_request_answered") {
       // Answered on another surface (extension, iOS, push) or canceled: the card disappears.
       drop(String(data.request_id ?? ""));
+      void refreshGrant();
     }
-  }, [add, drop]);
+  }, [add, drop, refreshGrant]);
 
   const current = queue[0] ?? null;
 
@@ -101,6 +126,7 @@ export function useHitl(sid: string | null, onAnswered: () => void) {
       await api("POST", `/api/chat/${sid}/respond`, { request_id: current.request_id, answer: encoded });
       drop(current.request_id);
       answeredRef.current();
+      void refreshGrant();
     } catch (e) {
       if (e instanceof ApiError && (e.status === 404 || e.status === 409)) {
         toast(t("chat.hitl.expired"), "error");
@@ -112,7 +138,7 @@ export function useHitl(sid: string | null, onAnswered: () => void) {
       inflightRef.current = false;
       setAnswering(false);
     }
-  }, [sid, current, drop]);
+  }, [sid, current, drop, refreshGrant]);
 
   /** Cancels the whole operation (drops the request and the turn waiting on it). */
   const cancel = useCallback(async () => {
@@ -125,5 +151,5 @@ export function useHitl(sid: string | null, onAnswered: () => void) {
     setAnswering(false);
   }, [sid, current, drop]);
 
-  return { current, minimized, setMinimized, answering, answer, cancel, onEvent, recover };
+  return { current, minimized, setMinimized, answering, answer, cancel, onEvent, recover, grantUntil, revokeGrant };
 }

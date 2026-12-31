@@ -209,5 +209,6 @@
   "handover.goneText": "Esta herança terminou: o acesso foi revogado ou a conta foi excluída. As cópias que você já importou continuam no seu vault.",
   "handover.goneVault": "Ir para o meu Vault",
   "handover.none": "Você não tem acesso de herança no momento.",
-  "handover.loading": "Carregando…"
+  "handover.loading": "Carregando…",
+  "vault.delete.confirm": "Excluir o arquivo \"{name}\"? Não é possível desfazer por aqui."
 }

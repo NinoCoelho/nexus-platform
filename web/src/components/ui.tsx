@@ -65,6 +65,9 @@ interface DialogProps {
   dismissible?: boolean;
 }
 
+// Open dialogs, oldest first: only the last one reacts to Escape.
+const dialogStack: symbol[] = [];
+
 export function Dialog({ open, title, onClose, children, actions, wide = false, dismissible = true }: DialogProps) {
   const ref = useRef<HTMLDivElement>(null);
   const onCloseRef = useRef(onClose);
@@ -77,12 +80,18 @@ export function Dialog({ open, title, onClose, children, actions, wide = false, 
     const previous = document.activeElement as HTMLElement | null;
     const node = ref.current;
     node?.querySelector<HTMLElement>("button, input, [tabindex]")?.focus();
+    const self = Symbol("dialog");
+    dialogStack.push(self);
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && dismissibleRef.current) onCloseRef.current();
+      if (e.key !== "Escape" || dialogStack[dialogStack.length - 1] !== self) return;
+      // React may flush the close before the next listener runs: stop here.
+      e.stopImmediatePropagation();
+      if (dismissibleRef.current) onCloseRef.current();
     };
     document.addEventListener("keydown", onKey);
     return () => {
       document.removeEventListener("keydown", onKey);
+      dialogStack.splice(dialogStack.indexOf(self), 1);
       previous?.focus();
     };
     // deps [open] on purpose: onClose changes on every parent render — handler in
@@ -142,7 +151,7 @@ export function ConfirmDialog({
         </>
       }
     >
-      <p style={{ margin: 0 }}>{message}</p>
+      <p style={{ margin: 0, whiteSpace: "pre-line" }}>{message}</p>
     </Dialog>
   );
 }
