@@ -28,6 +28,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
+from ..connections import approval_grants
 from .blocks import connector_failure, llm_block, mark
 from .executor import TRIGGER_ONLY, Executor, GatePending, Handler, StageError, definition_hash
 from .expr import render
@@ -55,12 +56,22 @@ CURRENT_RUN: contextvars.ContextVar[tuple[str, int] | None] = contextvars.Contex
 )
 
 
+# The workflow whose "automatic execution" switch covers the current stage: a subflow
+# runs under the workflow that called it.
+APPROVAL_WORKFLOW: contextvars.ContextVar[str | None] = contextvars.ContextVar(
+    "workflow_approval_root", default=None
+)
+
+
 @contextmanager
 def _scoped(ctx: dict[str, Any]):
+    chain = (ctx.get("trigger") or {}).get("chain") or [ctx.get("workflow_id", "")]
+    root = APPROVAL_WORKFLOW.set(str(chain[0]))
     token = CURRENT_RUN.set((str(ctx.get("workflow_id", "")), int(ctx.get("depth", 0))))
     try:
         yield
     finally:
+        APPROVAL_WORKFLOW.reset(root)
         CURRENT_RUN.reset(token)
 
 WORKFLOW_DIR = "workflows"
@@ -354,6 +365,9 @@ class WorkflowService:
             raise ManifestError(errs)
         from .. import vault
 
+        if not self._path(wid).is_file():
+            # a new workflow never inherits the switch of a deleted one with the same id
+            self.store.set_auto_approve(wid, False)
         vault.write_file(f"{WORKFLOW_DIR}/{wid}.yaml", text)
         if self.store.get_state(wid)["enabled"]:
             self._sync_webhook_token(wf)
@@ -409,6 +423,49 @@ class WorkflowService:
         token = secrets.token_hex(16)
         self.store.set_webhook_token(wid, token)
         return token
+
+    # -- automatic execution -------------------------------------------------
+
+    def auto_approved(self, wid: str) -> bool:
+        return bool(self.store.get_state(wid)["auto_approve"])
+
+    def set_auto_approve(self, wid: str, on: bool) -> None:
+        """Only for an explicit human action: the agent never calls this on its own."""
+        self.get_text(wid)  # 404 for an unknown workflow
+        self.store.set_auto_approve(wid, on)
+
+    def write_summary(self, wid: str) -> list[dict[str, str]]:
+        """The stages that change data, or may: ``kind`` is ``write`` (declared connector
+        action) or ``maybe`` (agent and MCP stages decide at run time)."""
+        out: list[dict[str, str]] = []
+        seen: set[str] = set()
+
+        def visit(current: str, prefix: str) -> None:
+            if current in seen:
+                return
+            seen.add(current)
+            try:
+                wf = self.load(current)[0]
+            except (FileNotFoundError, ManifestError):
+                return
+            for s in wf.stages:
+                sid = prefix + s.id
+                if s.type == "tool":
+                    name = str(s.config.get("tool") or "")
+                    args = s.config.get("args")
+                    action = args.get("action") if isinstance(args, dict) else None
+                    if approval_grants.writes(name, action):
+                        out.append({"stage": sid, "kind": "write", "what": f"{name} {action or ''}".strip()})
+                elif s.type == "mcp_tool":
+                    what = f"{s.config.get('server')} {s.config.get('tool')}"
+                    out.append({"stage": sid, "kind": "maybe", "what": what})
+                elif s.type == "agent":
+                    out.append({"stage": sid, "kind": "maybe", "what": "agent"})
+                elif s.type == "subflow":
+                    visit(str(s.config.get("workflow") or ""), f"{sid}/")
+
+        visit(wid, "")
+        return out
 
     # -- runs ---------------------------------------------------------------
 

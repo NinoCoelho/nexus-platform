@@ -120,6 +120,7 @@ def start_workflows(app: Any, agent: Any, sessions: Any) -> WorkflowService | No
             return {"text": result.final_reply(), **meta}
 
         from .. import host_policy
+        from ..connections import approval_grants
 
         async def mcp_call(server: str, tool: str, args: dict[str, Any]) -> str:
             mgr = getattr(app.state, "mcp_manager", None)  # resolved per call: MCP starts after us
@@ -144,6 +145,7 @@ def start_workflows(app: Any, agent: Any, sessions: Any) -> WorkflowService | No
             max_concurrent_runs=load_cached().workflows.max_concurrent_runs,
         )
         set_service(svc)
+        approval_grants.set_workflow_auto(svc.auto_approved)
         app.state.workflow_service = svc
         agent._handlers.workflow_service_getter = get_service
 

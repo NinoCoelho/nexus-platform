@@ -137,6 +137,18 @@ export default function WorkflowEditor({ id, onBack, draft }: Props) {
   const commit = useCallback((next: WfDoc) => setHist((h) => hPush(h, next)), []);
   const guard = async (fn: () => Promise<void>) => { setError(""); try { await fn(); } catch (e) { setError(errorMessage(e)); } };
 
+  // Tell what the workflow changes and let the person decide, once per visit.
+  const offered = useRef(false);
+  const offerAuto = useCallback(async (d: WorkflowDetail) => {
+    if (offered.current || !d.writes?.length || d.auto_approve || d.scheduled_yolo) return;
+    offered.current = true;
+    const steps = d.writes.map((s) => `• ${s.stage}: ${s.kind === "write" ? s.what : t("workflows.auto.maybe", { what: s.what })}`).join("\n");
+    if (!(await confirm({ title: t("workflows.auto.title"), message: `${t("workflows.auto.ask")}\n\n${steps}`, confirmLabel: t("workflows.auto.enable"), destructive: false }))) return;
+    await workflows.setAutoApprove(id, true);
+    await reload();
+  }, [confirm, id, reload, t]);
+  const toggleAuto = (on: boolean) => guard(async () => { await workflows.setAutoApprove(id, on); await reload(); });
+
   const save = useCallback(async (): Promise<boolean> => {
     if (!doc) return false;
     setSaving(true); setError("");
@@ -144,14 +156,15 @@ export default function WorkflowEditor({ id, onBack, draft }: Props) {
       const r = await workflows.render(doc);
       await workflows.save(id, r.yaml);
       setYaml(r.yaml); setBaseline(JSON.stringify(doc)); setProblems([]);
-      await reload();
+      const saved = await reload();
       toast(t("workflows.ed.bar.saved"), "success");
+      void offerAuto(saved).catch((e) => setError(errorMessage(e)));
       return true;
     } catch (e) {
       if (e instanceof ValidationFailed) setProblems(e.errors); else setError(errorMessage(e));
       return false;
     } finally { setSaving(false); }
-  }, [doc, id, reload, t]);
+  }, [doc, id, reload, offerAuto, t]);
 
   /** Never saved: the workflow exists only in this screen, there is nothing to delete or reload. */
   const unsavedDraft = !!draft && !baseline;
@@ -226,7 +239,12 @@ export default function WorkflowEditor({ id, onBack, draft }: Props) {
   const canExecute = (nid: string) => (nid.startsWith("@trigger:") || !doc
     ? { ok: true, reason: null, missing: [] as string[] }
     : executableState(stagesOf(doc), nid, run));
-  const toggle = () => guard(async () => { if (wf) { await workflows.setEnabled(id, !wf.enabled); await reload(); } });
+  const toggle = () => guard(async () => {
+    if (!wf) return;
+    await workflows.setEnabled(id, !wf.enabled);
+    const d = await reload();
+    if (d.enabled) await offerAuto(d);
+  });
   const answer = (ok: boolean) => guard(async () => { if (runId) { await workflows.resume(runId, { ok }); setRun(await workflows.runStatus(runId)); } });
 
   // ---- adding steps ----
@@ -313,6 +331,13 @@ export default function WorkflowEditor({ id, onBack, draft }: Props) {
         <Button size="compact" onClick={() => void askRevert()} disabled={!dirty || unsavedDraft}>{t("workflows.canvas.revert")}</Button>
         <Button size="compact" variant="primary" onClick={() => void save()} disabled={!dirty || saving}>{t("workflows.save")}</Button>
         {wf && <Button size="compact" onClick={() => void toggle()} disabled={dirty}>{wf.enabled ? t("workflows.disable") : t("workflows.enable")}</Button>}
+        {wf && (!!wf.writes?.length || wf.auto_approve) && (
+          <label className="wfe-auto" title={t(wf.scheduled_yolo ? "workflows.auto.byYolo" : "workflows.auto.help")}>
+            <input type="checkbox" checked={!!(wf.auto_approve || wf.scheduled_yolo)} disabled={!!wf.scheduled_yolo}
+              onChange={(e) => void toggleAuto(e.target.checked)} />
+            {t("workflows.auto.title")}
+          </label>
+        )}
         <Button size="compact" variant="primary" onClick={() => setTesting(true)} disabled={!doc || problems.length > 0}>{t("workflows.ed.test.button")}</Button>
         <Button size="compact" variant="destructive" onClick={() => setDel(true)}>{t("workflows.delete")}</Button>
       </header>

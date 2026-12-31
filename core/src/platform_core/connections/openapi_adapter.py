@@ -32,6 +32,10 @@ from urllib.parse import quote
 
 import httpx
 
+from .. import i18n
+from ..agent.context import CURRENT_SESSION_ID
+from . import approval_grants
+
 log = logging.getLogger(__name__)
 
 READ_METHODS = {"GET", "HEAD"}
@@ -315,23 +319,70 @@ def set_approver(handler: Any) -> None:
 
 
 async def request_approval(prompt: str) -> str | None:
-    """Ask the human (Yes/No card) before a data-changing action.
+    """Approval for a data-changing action. Shared by REST connections and the connector tools.
 
-    Returns an error text when the action must NOT run (no channel, declined, timed out),
-    or ``None`` when approved. Fails closed. Shared by REST connections and the M365 tools.
+    Returns an error text when the action must NOT run, or ``None`` when approved.
+    Inside a workflow nobody can answer: it runs if YOLO for scheduled agents or the
+    workflow's "automatic execution" is on, else it fails at once. In a turn, YOLO or a
+    live "yes to all" grant approve; otherwise the human gets a card. Fails closed.
     """
+    from ..workflows.service import APPROVAL_WORKFLOW
+
+    workflow_id = APPROVAL_WORKFLOW.get()
+    if workflow_id is not None:
+        if approval_grants.yolo(unattended=True) or approval_grants.workflow_auto(workflow_id):
+            # first line only: it names the operation, never the content
+            log.info("workflow %s: auto-approved: %s", workflow_id, prompt.split("\n", 1)[0][:80])
+            return None
+        return i18n.t("approvals.workflow_blocked", i18n.current_language())
     if _APPROVER is None:
         return "this call changes data and needs approval, but there is no approval channel here"
-    try:
-        res = await _APPROVER.invoke({"kind": "choice", "choices": ["Yes", "No"], "prompt": prompt})
-    except Exception as e:  # noqa: BLE001
-        return f"could not ask for approval: {type(e).__name__}"
-    answer = str(getattr(res, "answer", "") or "").strip().lower()
-    if answer in _APPROVE:
+    if approval_grants.yolo():
+        _record_auto(prompt, "yolo")
         return None
+    session_id = CURRENT_SESSION_ID.get()
+    async with approval_grants.lock(session_id or ""):
+        if session_id and approval_grants.remaining(session_id):
+            _record_auto(prompt, "grant")
+            return None
+        lang = i18n.current_language()
+        yes, yes_all, no = (i18n.t(f"approvals.{k}", lang) for k in ("yes", "yes_all", "no"))
+        try:
+            res = await _APPROVER.invoke({"kind": "choice", "choices": [yes, yes_all, no], "prompt": prompt})
+        except Exception as e:  # noqa: BLE001
+            return f"could not ask for approval: {type(e).__name__}"
+        answer = str(getattr(res, "answer", "") or "").strip().lower()
+        if answer == yes_all.lower() and session_id:
+            approval_grants.grant(session_id)
+            return None
+        if answer in _APPROVE or answer == yes.lower():
+            return None
     if getattr(res, "timed_out", False):
         return "not executed: the approval card got no answer in time"
     return "not executed: the user declined"
+
+
+def _record_auto(prompt: str, reason: str) -> None:
+    """Leave the auto-approval in the session trace (best-effort)."""
+    record = getattr(_APPROVER, "record_auto", None)
+    if record is not None:
+        try:
+            record(prompt, reason)
+        except Exception:  # noqa: BLE001
+            log.warning("could not record an auto-approval", exc_info=True)
+
+
+async def ask_yes_no(prompt: str) -> bool:
+    """A question only the human answers: YOLO and "yes to all" do not apply."""
+    if _APPROVER is None:
+        return False
+    lang = i18n.current_language()
+    yes, no = i18n.t("approvals.yes", lang), i18n.t("approvals.no", lang)
+    try:
+        res = await _APPROVER.invoke({"kind": "choice", "choices": [yes, no], "prompt": prompt})
+    except Exception:  # noqa: BLE001
+        return False
+    return str(getattr(res, "answer", "") or "").strip().lower() == yes.lower()
 
 
 async def _confirm(name: str, op: Operation, url: str, args: dict[str, Any]) -> str | None:

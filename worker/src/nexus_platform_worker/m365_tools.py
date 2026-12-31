@@ -666,6 +666,7 @@ def register_m365_tools(registry: Any, *, gateway_url: str, instance_token: str)
     """Registers the m365 tools. Best-effort: failure leaves them absent."""
     from platform_core.agent._loom_bridge.registry import _SimpleToolHandler
     from platform_core.agent.llm import ToolSpec
+    from platform_core.connections.approval_grants import register_read_actions
 
     if not gateway_url or registry.has("m365_mail"):
         return False
@@ -681,6 +682,7 @@ def register_m365_tools(registry: Any, *, gateway_url: str, instance_token: str)
                 },
             )
             registry.register(_SimpleToolHandler(spec, make_handler(gateway_url, instance_token, tool)))
+            register_read_actions(tool, (a for a, op in actions.items() if op in READ_ONLY_OPS))
     except Exception:
         log.exception("m365: failed to register the tools")
         return False

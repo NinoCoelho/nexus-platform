@@ -379,6 +379,7 @@ def register_google_tools(registry: Any, *, gateway_url: str, instance_token: st
     """Registers the Google tools. Best-effort: failure leaves them absent."""
     from platform_core.agent._loom_bridge.registry import _SimpleToolHandler
     from platform_core.agent.llm import ToolSpec
+    from platform_core.connections.approval_grants import register_read_actions
 
     if not gateway_url or registry.has("gmail"):
         return False
@@ -395,6 +396,7 @@ def register_google_tools(registry: Any, *, gateway_url: str, instance_token: st
                 },
             )
             registry.register(_SimpleToolHandler(spec, make_handler(gateway_url, instance_token, tool)))
+            register_read_actions(tool, (a for a, op in actions.items() if op in READ_ONLY_OPS))
     except Exception:
         log.exception("google: failed to register the tools")
         return False

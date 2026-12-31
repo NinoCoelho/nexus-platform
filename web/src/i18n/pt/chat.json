@@ -340,5 +340,7 @@
   "chat.msg.undoConfirm": "Desfazer o último turno? Sua última mensagem e a resposta são apagadas da conversa, sem volta. Ações que o agente já executou não são revertidas.",
   "chat.thread.rewindConfirm": "Voltar até esta mensagem? Ela e tudo o que veio depois são apagados da conversa, sem volta; o texto volta para a caixa de escrita. Ações já executadas não são revertidas.",
   "chat.queue.removeConfirm": "Remover da fila a mensagem \"{name}\"? Ela não será enviada e o texto é perdido.",
-  "chat.plan.cancelConfirm": "Cancelar este plano? Ele é abandonado e não pode ser retomado."
+  "chat.plan.cancelConfirm": "Cancelar este plano? Ele é abandonado e não pode ser retomado.",
+  "chat.hitl.grant": "Aprovação automática ativa nesta conversa · {n} min",
+  "chat.hitl.revoke": "Revogar"
 }

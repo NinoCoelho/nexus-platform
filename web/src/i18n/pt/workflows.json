@@ -331,5 +331,11 @@
   "workflows.queue.discardManyConfirm": "Descartar os eventos selecionados ({n})? Eles não serão executados, a menos que você os tente de novo depois.",
   "workflows.ed.removeTitle": "Remover do fluxo",
   "workflows.ed.removeConfirm": "Remover \"{name}\"? Você pode reverter com Desfazer (Ctrl+Z); só é gravado quando você salvar.",
-  "workflows.ed.trig.rotateConfirm": "Gerar um novo endereço de webhook? O endereço atual para de funcionar na hora e não pode ser recuperado."
+  "workflows.ed.trig.rotateConfirm": "Gerar um novo endereço de webhook? O endereço atual para de funcionar na hora e não pode ser recuperado.",
+  "workflows.auto.title": "Execução automática (YOLO)",
+  "workflows.auto.enable": "Ligar",
+  "workflows.auto.ask": "Este workflow altera dados. Com a execução automática, ele faz estas etapas sem perguntar. Sem ela, elas falham.",
+  "workflows.auto.maybe": "pode alterar dados ({what})",
+  "workflows.auto.help": "Roda as etapas que alteram dados sem pedir confirmação",
+  "workflows.auto.byYolo": "Já ligada pelo YOLO em agentes agendados (Configurações)"
 }

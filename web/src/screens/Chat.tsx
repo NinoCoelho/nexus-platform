@@ -22,6 +22,7 @@ import { BotSwitcher } from "../components/chat/BotSwitcher";
 import { Composer } from "../components/chat/Composer";
 import { TeamChips } from "../components/bots/TeamChips";
 import { duplicateBot } from "../components/bots/botsApi";
+import { GrantChip } from "../components/chat/GrantChip";
 import { HitlDialog } from "../components/chat/HitlDialog";
 import { PausedBanner } from "../components/chat/PausedBanner";
 import { Thread } from "../components/chat/Thread";
@@ -712,6 +713,7 @@ export default function Chat({
           onJump={jumpToEnd}
           onScroll={onThreadScroll}
         />
+        <GrantChip until={chat.hitl.grantUntil} onRevoke={() => void chat.hitl.revokeGrant()} />
         <HitlDialog
           request={chat.hitl.current}
           minimized={chat.hitl.minimized}

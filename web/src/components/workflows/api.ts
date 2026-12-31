@@ -34,6 +34,12 @@ export interface WorkflowDetail {
   webhook_path: string | null;
   graph: Graph;
   runs: RunSummary[];
+  /** "Automatic execution": data-changing steps run without asking. */
+  auto_approve?: boolean;
+  /** Steps that change data (`write`) or may (`maybe`: agent/MCP decide at run time). */
+  writes?: { stage: string; kind: "write" | "maybe"; what: string }[];
+  /** YOLO for scheduled agents is on: every workflow already runs without asking. */
+  scheduled_yolo?: boolean;
 }
 export interface RunStatus extends RunSummary {
   /** What the run started with (`event` / `input` / `body`): real values to map `${trigger...}` from. */
@@ -114,6 +120,8 @@ export const workflows = {
   list: () => call<{ workflows: WorkflowSummary[] }>("GET", "/workflows").then((r) => r.workflows),
   get: (id: string) => call<WorkflowDetail>("GET", `/workflows/${e(id)}`),
   save: (id: string, yaml: string) => call<{ ok: boolean; graph: Graph }>("PUT", `/workflows/${e(id)}`, { yaml }),
+  setAutoApprove: (id: string, on: boolean) =>
+    call<{ auto_approve: boolean }>("PUT", `/workflows/${e(id)}/auto-approve`, { on }),
   validate: (yaml: string) => call<{ ok: boolean; errors: string[] }>("POST", "/workflows/validate", { yaml }),
   /** YAML -> visual editor JSON (opens even a manifest the validator rejects). */
   parse: (yaml: string) =>

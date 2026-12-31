@@ -104,6 +104,8 @@ class WorkflowStore(SqliteStore):
             "CREATE UNIQUE INDEX IF NOT EXISTS idx_wfruns_delivery ON workflow_runs(delivery_id) "
             "WHERE delivery_id IS NOT NULL"
         )
+        if "auto_approve" not in {r[1] for r in self._db.execute("PRAGMA table_info(workflow_state)").fetchall()}:
+            self._db.execute("ALTER TABLE workflow_state ADD COLUMN auto_approve INTEGER NOT NULL DEFAULT 0")
         self._db.commit()
 
     def create_run(
@@ -207,12 +209,12 @@ class WorkflowStore(SqliteStore):
 
     def get_state(self, workflow_id: str) -> dict[str, Any]:
         row = self._db.execute(
-            "SELECT enabled, webhook_token, last_cron_at FROM workflow_state WHERE workflow_id=?",
+            "SELECT enabled, webhook_token, last_cron_at, auto_approve FROM workflow_state WHERE workflow_id=?",
             (workflow_id,),
         ).fetchone()
         if not row:
-            return {"enabled": False, "webhook_token": None, "last_cron_at": None}
-        return {"enabled": bool(row[0]), "webhook_token": row[1], "last_cron_at": row[2]}
+            return {"enabled": False, "webhook_token": None, "last_cron_at": None, "auto_approve": False}
+        return {"enabled": bool(row[0]), "webhook_token": row[1], "last_cron_at": row[2], "auto_approve": bool(row[3])}
 
     def _upsert_state(self, workflow_id: str, **cols: Any) -> None:
         with self._db.lock:
@@ -221,12 +223,15 @@ class WorkflowStore(SqliteStore):
     def _upsert_state_locked(self, workflow_id: str, cols: dict[str, Any]) -> None:
         self._db.execute("INSERT OR IGNORE INTO workflow_state (workflow_id) VALUES (?)", (workflow_id,))
         for k, v in cols.items():
-            assert k in {"enabled", "webhook_token", "last_cron_at"}
+            assert k in {"enabled", "webhook_token", "last_cron_at", "auto_approve"}
             self._db.execute(f"UPDATE workflow_state SET {k}=? WHERE workflow_id=?", (v, workflow_id))
         self._db.commit()
 
     def set_enabled(self, workflow_id: str, enabled: bool) -> None:
         self._upsert_state(workflow_id, enabled=int(enabled))
+
+    def set_auto_approve(self, workflow_id: str, on: bool) -> None:
+        self._upsert_state(workflow_id, auto_approve=int(on))
 
     def set_webhook_token(self, workflow_id: str, token: str | None) -> None:
         self._upsert_state(workflow_id, webhook_token=token)

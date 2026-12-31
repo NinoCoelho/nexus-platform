@@ -63,3 +63,11 @@ failed_title = "Falló: {what}"
 failed_body = "La ejecución no terminó. Motivo: {reason}"
 needs_you = "{bot} te necesita"
 gate_title = "Workflow esperando aprobación: {name}"
+
+[approvals]
+yes = '''Sí'''
+yes_all = '''Sí a todo (30 min)'''
+no = '''No'''
+workflow_blocked = '''no ejecutado: activa 'Ejecución automática' en este flujo, o YOLO en agentes programados en Ajustes'''
+workflow_auto = '''El flujo "{id}" modifica datos. ¿Activar la ejecución automática, para que haga estos pasos sin preguntar?'''
+maybe = '''puede modificar datos ({what})'''

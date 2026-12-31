@@ -137,3 +137,10 @@ A `gate` that pauses a run sends the user a notification (in-app and push).
 - Retrying or discarding event queue entries is the `event_queue` tool (allowed in stages): it only
   retries `failed`/`blocked` entries, at most twice each, never this workflow's own. To retry another
   workflow's truncated runs: `{action: retry, workflow_id: <id>, error_code: truncated}`.
+
+## Steps that change data
+
+Connector writes (`m365_*`, `gmail`, `gcalendar`, `gdrive`, ..., REST operations) never show a card inside a run.
+They run only when the workflow has "Automatic execution" on, or YOLO for scheduled agents is on; otherwise the step
+fails. `workflow_manage` save/enable returns `changes_data` and asks the user about the switch. Tell the user what the
+workflow changes; you cannot turn the switch on yourself (Workflows screen).

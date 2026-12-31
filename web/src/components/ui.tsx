@@ -151,7 +151,7 @@ export function ConfirmDialog({
         </>
       }
     >
-      <p style={{ margin: 0 }}>{message}</p>
+      <p style={{ margin: 0, whiteSpace: "pre-line" }}>{message}</p>
     </Dialog>
   );
 }

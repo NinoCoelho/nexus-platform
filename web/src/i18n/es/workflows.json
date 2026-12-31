@@ -331,5 +331,11 @@
   "workflows.queue.discardManyConfirm": "¿Descartar los eventos seleccionados ({n})? No se ejecutarán a menos que los reintentes después.",
   "workflows.ed.removeTitle": "Quitar del flujo",
   "workflows.ed.removeConfirm": "¿Quitar \"{name}\"? Puedes recuperarlo con Deshacer (Ctrl+Z); solo se guarda cuando guardas.",
-  "workflows.ed.trig.rotateConfirm": "¿Generar una nueva dirección de webhook? La actual deja de funcionar de inmediato y no se puede recuperar."
+  "workflows.ed.trig.rotateConfirm": "¿Generar una nueva dirección de webhook? La actual deja de funcionar de inmediato y no se puede recuperar.",
+  "workflows.auto.title": "Ejecución automática (YOLO)",
+  "workflows.auto.enable": "Activar",
+  "workflows.auto.ask": "Este flujo modifica datos. Con la ejecución automática hace estos pasos sin preguntar. Sin ella, fallan.",
+  "workflows.auto.maybe": "puede modificar datos ({what})",
+  "workflows.auto.help": "Ejecuta los pasos que modifican datos sin pedir confirmación",
+  "workflows.auto.byYolo": "Ya activada por YOLO en agentes programados (Ajustes)"
 }
