@@ -192,6 +192,9 @@ class PlatformConfig:
     terminal_image: str = "nexus-terminal:latest"
     terminal_docker_bin: str = "docker"
     terminal_idle_secs: int = 900
+    # [workers] cpus — CPU quota of each worker, in cores (cgroup v2; see cgroups.py).
+    # 0 = no quota. Has effect only when the gateway's unit is delegated.
+    worker_cpus: float = 4.0
     # [workers] keep_alive_published_dashboards — spares from inactivity eviction the worker
     # whose owner has a published dashboard (it is the one that rebuilds the TVs' snapshot).
     keep_alive_published_dashboards: bool = True
@@ -289,6 +292,7 @@ class PlatformConfig:
             worker_cap=int(workers_cfg.get("cap", 16)),
             spawn_timeout_secs=int(workers_cfg.get("spawn_timeout_secs", 90)),
             sweep_secs=int(workers_cfg.get("sweep_secs", 30)),
+            worker_cpus=float(workers_cfg.get("cpus", 4.0)),
             seed_skills=workers_cfg.get("seed_skills") or None,
             keep_alive_published_dashboards=bool(
                 workers_cfg.get("keep_alive_published_dashboards", True)

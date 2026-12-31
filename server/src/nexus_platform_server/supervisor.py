@@ -40,6 +40,7 @@ from .capabilities import (  # re-export: public contract of the supervisor
     plan_flags,
     write_capability_state,
 )
+from .cgroups import WorkerCgroups
 from .config import PlatformConfig
 from .db import PlatformStore
 from .org_skills import sync_org_skills
@@ -92,6 +93,7 @@ class WorkerSupervisor:
         # Injected by the app: ``relay_hub.user_devices_connected`` → bool.
         # Absent = no satellite (the worker never declares the capability).
         self._satellite_status = satellite_status
+        self._cgroups = WorkerCgroups(config.worker_cpus)
         self._locks: dict[str, asyncio.Lock] = {}
         self._workers: dict[str, WorkerHandle] = {}
         self._sweep_task: asyncio.Task | None = None
@@ -357,6 +359,7 @@ class WorkerSupervisor:
             cwd=str(Path(__file__).resolve().parents[3]),
         )
         pid_path.write_text(str(proc.pid), encoding="utf-8")
+        self._cgroups.apply(user_id, proc.pid)  # threads started from here on inherit it
         handle = WorkerHandle(
             user_id=user_id,
             proc=proc,
@@ -514,6 +517,7 @@ class WorkerSupervisor:
         if self._workers.get(handle.user_id) is not handle:
             return  # another spawn is the current one — nothing of this handle is erased
         self._workers.pop(handle.user_id, None)
+        self._cgroups.remove(handle.user_id)
         Path(handle.uds_path).unlink(missing_ok=True)
         Path(self._config.ipc_dir / f"{handle.user_id}.pid").unlink(missing_ok=True)
         lock = self._locks.get(handle.user_id)

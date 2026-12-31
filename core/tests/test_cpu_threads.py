@@ -109,3 +109,18 @@ def test_embedder_survives_unreadable_config(monkeypatch, tmp_path):
     monkeypatch.setattr(config_file, "load_cached", boom)
     BuiltinEmbedder()._load_sync()
     assert seen["kwargs"]["threads"] == 6
+
+
+def test_a_cgroup_quota_shrinks_the_thread_budget(tmp_path, monkeypatch):
+    from platform_core import cpu_budget
+
+    group = tmp_path / "unit/worker-u1"
+    group.mkdir(parents=True)
+    (group / "cpu.max").write_text("200000 100000\n")
+    (tmp_path / "unit/cpu.max").write_text("max 100000\n")
+    (tmp_path / "self").write_text("0::/unit/worker-u1\n")
+    monkeypatch.setattr(cpu_budget, "_CGROUP_ROOT", tmp_path)
+    monkeypatch.setattr(cpu_budget, "_PROC_SELF", tmp_path / "self")
+    monkeypatch.setattr(cpu_budget.os, "sched_getaffinity", lambda _: set(range(12)), raising=False)
+    assert cpu_budget.cpu_count() == 2
+    assert cpu_budget.auto_threads() == 1

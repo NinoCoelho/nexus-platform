@@ -114,7 +114,7 @@ Keywords: disk layout, paths, NEXUS_PLATFORM_HOME, platform.db, secrets.env, ses
 File: `<NEXUS_PLATFORM_HOME>/platform.toml`, loaded by `server/src/nexus_platform_server/config.py` (`PlatformConfig.load`). Invalid values mostly fall back to defaults.
 
 `[server]`: `jwt_ttl_minutes` = 5256000; `web_dist` (built UI dir, also `NEXUS_PLATFORM_WEB_DIST`); `public_url` (address for pairing QR; env `NEXUS_PLATFORM_PUBLIC_URL` wins).
-`[workers]`: `idle_secs` = 1800; `cap` = 16; `spawn_timeout_secs` = 90; `sweep_secs` = 30; `seed_skills` (comma list -> `NEXUS_SKILLS_SEED_ONLY`); `bridge_tools` = "" (comma string, e.g. `"terminal,page"`); `keep_alive_published_dashboards` = true.
+`[workers]`: `idle_secs` = 1800; `cap` = 16; `spawn_timeout_secs` = 90; `sweep_secs` = 30; `seed_skills` (comma list -> `NEXUS_SKILLS_SEED_ONLY`); `bridge_tools` = "" (comma string, e.g. `"terminal,page"`); `keep_alive_published_dashboards` = true; `cpus` = 4 (worker CPU quota).
 `[terminal]`: `enabled` = false; `image` = "nexus-terminal:latest"; `docker_bin` = "docker"; `idle_secs` = 900.
 `[routing]`: `max_total_attempts` = 4 (clamped 1..8); `shadow` = false (log policy choice, serve legacy).
 `[routing.classifier]`: `implementation` = "heuristic" | "onnx" | "spawn_router"; `model_path`, `tokenizer_path`, `input_names` = ["input_ids","attention_mask"], `output` = "score"|"logits", `labels` = [simple,medium,complex,advanced], `thresholds` table `simple`/`medium`/`complex` = 0.15/0.35/0.60 (must be increasing), `max_tokens` = 512, `timeout_ms` = 500, `shadow_compare` = false, `spm_path`, `temperature_path`, `auto_download` = true, `download_base`.
@@ -422,7 +422,8 @@ Keywords: notice, notification, alert, unread, deliver_message, card on screen, 
 ## worker lifecycle: spawn, idle eviction, cap, keep alive, restart, orphans, health
 
 One worker process per user, spawned on demand by the gateway supervisor (`server/src/nexus_platform_server/supervisor.py`) as `python -m nexus_platform_worker` behind a Unix socket (`/tmp/nxp-sock-<hash>/<user_id>.sock`, short path because of AF_UNIX limits).
-- Config in `platform.toml` `[workers]`: `idle_secs` 1800, `cap` 16, `spawn_timeout_secs` 90, `sweep_secs` 30, `keep_alive_published_dashboards` true, `keep_alive_connected_satellites` true, `seed_skills`, `bridge_tools` (comma list).
+- Config in `platform.toml` `[workers]`: `idle_secs` 1800, `cap` 16, `spawn_timeout_secs` 90, `sweep_secs` 30, `keep_alive_published_dashboards` true, `keep_alive_connected_satellites` true, `seed_skills`, `bridge_tools` (comma list), `cpus` 4 (CPU quota of each worker in cores, 0 = none).
+- CPU quota: Linux cgroup v2 only, and only when the gateway's systemd unit has `Delegate=cpu memory pids` and `DelegateSubgroup=gateway`; otherwise workers run uncapped and the gateway logs why. The worker's thread pools shrink to the quota. Terminal containers (docker) are not covered.
 - Spawn: builds env (ephemeral 32-byte instance token, plan capabilities, entitled credentials), syncs org skills, waits until the worker's `GET /health` answers (else terminates and raises).
 - Sweep every `sweep_secs`: evicts workers idle >= `idle_secs` with no active streams and no running turn (graceful drain); keeps workers whose owner has a published dashboard or a connected satellite when the matching keep_alive is true (never an offboarded user). If count > `cap`, evicts least-recently-used first (a dashboard owner only as last resort; busy workers are skipped).
 - Admin: `GET /admin/workers` (status incl. idle_secs), `POST /admin/workers/{user_id}/restart[?force=true]` returns `{status: restarted|not_running}`; 409 `worker_busy` if a turn is running unless `force=true`. It comes back on next use.
