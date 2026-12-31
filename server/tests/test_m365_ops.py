@@ -174,6 +174,16 @@ class FakeGraph:
                 {"id": "EVT-ON", "subject": "Reunião", "isOnlineMeeting": True,
                  "start": {"dateTime": "2026-01-02T10:00:00"}, "end": {"dateTime": "2026-01-02T11:00:00"}},
                 {"id": "EVT-OFF", "subject": "Almoço", "isOnlineMeeting": False}]})
+        if path == "/v1.0/me/mailFolders/inbox/messageRules":
+            return httpx.Response(200, json={"value": [{"id": "R1", "displayName": "Old", "sequence": 3, "isEnabled": True,
+                                                        "actions": {"markAsRead": True}}]})
+        folders = {"deleteditems": ("F-TRASH", "ROOT"), "junkemail": ("F-JUNK", "ROOT"), "archive": ("F-ARCH", "ROOT"),
+                   "F-ARCH": ("F-ARCH", "ROOT"), "F-TRASH": ("F-TRASH", "ROOT"), "F-BINNED": ("F-BINNED", "F-TRASH")}
+        ref = path.removeprefix("/v1.0/me/mailFolders/")
+        if ref in folders:
+            return httpx.Response(200, json={"id": folders[ref][0], "parentFolderId": folders[ref][1]})
+        if ref in ("ROOT", "recoverableitemsdeletions"):
+            return httpx.Response(404, json={})
         if path == "/v1.0/me/mailFolders":
             return httpx.Response(200, json={"value": [
                 {"id": "F-INBOX", "displayName": "Inbox", "totalItemCount": 5, "unreadItemCount": 2, "childFolderCount": 1},
@@ -647,6 +657,7 @@ def test_every_write_op_has_a_scope_and_the_gate_set_matches() -> None:
         "sp_mkdir", "sp_rename", "sp_move", "sp_copy", "sp_delete", "sp_share_link",
         "list_item_create", "list_item_update", "xl_range_write", "xl_table_add",
         "mail_mark_read", "mail_flag", "mail_categorize", "mail_move", "mail_delete", "mailbox_auto_reply_set",
+        "mail_importance", "mail_folder_create", "mail_rule_create", "mail_rule_delete",
         "cal_respond", "todo_create", "todo_update", "planner_create", "planner_complete"}
     assert not set(READ_OPS) & set(WRITE_OPS) and set(OP_PACKS) <= set(READ_OPS) | set(WRITE_OPS)
 
@@ -951,3 +962,74 @@ async def test_meetings_transcripts(tmp_path: Path) -> None:
         assert any("TR1" in str(q.url) for q in graph.seen) and not any("TR0" in str(q.url) for q in graph.seen)  # newest
         r = await c.post("/internal/m365/meetings_transcript", headers=_w(), json={"event_id": "EVT-OFF"})
         assert r.status_code == 400 and "not an online meeting" in r.json()["error"]
+
+
+async def test_follow_up_importance_and_folders(tmp_path: Path) -> None:
+    import json as _j
+
+    app, graph, _, _ = await _env(tmp_path, allow_write=True, grant=PH3_GRANT)
+    async with client(app) as c:
+        async def call(op: str, body: dict):
+            return await c.post(f"/internal/m365/{op}", headers=_w(), json=body)
+
+        await call("mail_flag", {"ids": ["A="], "start": "2026-03-01", "due": "2026-03-05", "timezone": "UTC"})
+        assert graph.batched[-1][2] == {"flag": {
+            "flagStatus": "flagged",
+            "startDateTime": {"dateTime": "2026-03-01T00:00:00", "timeZone": "UTC"},
+            "dueDateTime": {"dateTime": "2026-03-05T00:00:00", "timeZone": "UTC"}}}
+        await call("mail_flag", {"ids": ["A="], "due": "2020-01-01"})  # past due: start = due
+        assert graph.batched[-1][2]["flag"]["startDateTime"]["dateTime"] == "2020-01-01T00:00:00"
+        await call("mail_importance", {"ids": ["A="], "importance": "high"})
+        assert graph.batched[-1] == ("PATCH", "/me/messages/A%3D", {"importance": "high"})
+        await call("mail_draft", {"to": ["b@x.com"], "subject": "s", "body": "b", "importance": "low"})
+        assert _j.loads(graph.writes[-1][2])["importance"] == "low"
+        await call("mail_folder_create", {"name": "Clientes", "parent": "archive"})
+        method, path, body = graph.writes[-1]
+        assert (method, path, _j.loads(body)) == ("POST", "/me/mailFolders/archive/childFolders", {"displayName": "Clientes"})
+        n, b = len(graph.writes), len(graph.batched)
+        for op, bad in (("mail_flag", {"ids": ["A="], "due": "tomorrow"}),
+                        ("mail_flag", {"ids": ["A="], "due": "2026-03-05T10:00:00Z"}),
+                        ("mail_flag", {"ids": ["A="], "start": "2026-03-05", "due": "2026-03-01"}),
+                        ("mail_flag", {"ids": ["A="], "flag": "complete", "due": "2026-03-05"}),
+                        ("mail_importance", {"ids": ["A="], "importance": "urgent"}),
+                        ("mail_send", {"reply_to_id": "M1", "body": "x", "importance": "high"}),
+                        ("mail_forward", {"id": "M1", "to": ["b@x.com"], "importance": "high"}),
+                        ("mail_folder_create", {"name": " "})):
+            assert (await call(op, bad)).status_code == 400, (op, bad)
+        assert (len(graph.writes), len(graph.batched)) == (n, b)
+
+
+async def test_inbox_rules_are_gated_and_cannot_leak_or_destroy_mail(tmp_path: Path) -> None:
+    import json as _j
+
+    app, graph, master, _ = await _env(tmp_path, allow_write=True, grant=PH3_GRANT)
+    rule = {"name": "News", "conditions": {"from": ["n@x.com"], "subject_contains": "digest"},
+            "actions": {"move_to": "archive", "mark_read": True, "importance": "low"}}
+    async with client(app) as c:
+        r = await c.post("/internal/m365/mail_rule_create", headers=_w(), json=rule)
+        assert r.status_code == 403 and r.json()["code"] == "pack_disabled"
+    async with client(app, master) as m:
+        await m.put("/admin/m365", json={"packs": ["mailbox"]})
+    async with client(app) as c:
+        async def call(op: str, body: dict):
+            return await c.post(f"/internal/m365/{op}", headers=_w(), json=body)
+
+        assert (await call("mail_rules", {})).json()["rules"][0]["rule_id"] == "R1"
+        assert (await call("mail_rule_create", rule)).status_code == 200
+        method, path, body = graph.writes[-1]
+        assert (method, path) == ("POST", "/me/mailFolders/inbox/messageRules")
+        assert _j.loads(body) == {
+            "displayName": "News", "sequence": 4, "isEnabled": True,
+            "conditions": {"fromAddresses": [{"emailAddress": {"address": "n@x.com"}}], "subjectContains": ["digest"]},
+            "actions": {"moveToFolder": "F-ARCH", "markAsRead": True, "markImportance": "low"}}
+        n = len(graph.writes)
+        for actions in ({"forward_to": ["e@evil.com"]}, {"redirect_to": ["e@evil.com"]}, {"delete": True},
+                        {"mark_read": True, "permanentDelete": True}, {"move_to": "trash"}, {"move_to": "junk"},
+                        {"move_to": "F-TRASH"}, {"move_to": "F-BINNED"}, {"move_to": "recoverableitemsdeletions"},
+                        {"stop": True}, {}):
+            assert (await call("mail_rule_create", {**rule, "actions": actions})).status_code >= 400, actions
+        for conditions in ({}, {"header": "x"}, {"from": "not-an-address"}):
+            assert (await call("mail_rule_create", {**rule, "conditions": conditions})).status_code == 400, conditions
+        assert len(graph.writes) == n
+        assert (await call("mail_rule_delete", {"rule_id": "R1"})).json()["deleted"] is True
+        assert graph.writes[-1][:2] == ("DELETE", "/me/mailFolders/inbox/messageRules/R1")

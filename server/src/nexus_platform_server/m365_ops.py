@@ -82,6 +82,7 @@ def _check(status: int, resp: Any = None) -> None:
         401: "Microsoft 365 session invalid; reconnect",
         403: "not allowed by Microsoft 365 (missing consent/permission)",
         404: "not found (or no access)",
+        409: "already exists (nothing was changed)",
         429: "Microsoft 365 is throttling; try again shortly",
     }.get(status, f"Microsoft 365 error (HTTP {status})")
     code, request_id = failure_info(resp) if resp is not None else ("", "")
@@ -498,6 +499,7 @@ OP_PACKS = {op: "teams" for op in (
     "teams_channel_get", "teams_channel_messages", "teams_chat_send", "teams_channel_send",
     "teams_direct_send")}
 MAX_TEAMS_CHARS = 28_000
+_IMPORTANCE = ("low", "normal", "high")
 MAX_RECIPIENTS = 50
 MAX_UPLOAD_BYTES = 4 * 1_048_576  # simple upload limit of Graph
 _EMAIL_RE = re.compile(r"^[^@\s<>,;\"']{1,64}@[A-Za-z0-9.-]{1,255}\.[A-Za-z]{2,}$")
@@ -528,11 +530,16 @@ def _message(a: dict[str, Any]) -> tuple[dict[str, Any], list[str]]:
     body = str(a.get("body") or "")
     if len(body) > 200_000:
         raise OpError("body too large")
-    return {
+    msg = {
         "subject": str(a.get("subject") or "")[:255],
         "body": {"contentType": "HTML" if a.get("html") else "Text", "content": body},
         "toRecipients": _recips(to), "ccRecipients": _recips(cc), "bccRecipients": _recips(bcc),
-    }, to
+    }
+    if a.get("importance") is not None:
+        if a["importance"] not in _IMPORTANCE:
+            raise OpError("importance must be low|normal|high")
+        msg["importance"] = a["importance"]
+    return msg, to
 
 
 async def _send(graph: GraphClient, method: str, url: str, body: Any = None, **kw: Any) -> Any:
@@ -553,6 +560,8 @@ async def mail_draft(graph: GraphClient, a: dict[str, Any]) -> dict[str, Any]:
 async def mail_send(graph: GraphClient, a: dict[str, Any]) -> dict[str, Any]:
     reply_to = a.get("reply_to_id")
     if reply_to:
+        if a.get("importance") is not None:
+            raise OpError("importance cannot be set on a reply")
         action = "replyAll" if a.get("reply_all") else "reply"
         await _send(graph, "POST", f"/me/messages/{_id(reply_to, 'reply_to_id')}/{action}",
                     {"comment": str(a.get("body") or "")[:200_000]})
@@ -565,6 +574,8 @@ async def mail_send(graph: GraphClient, a: dict[str, Any]) -> dict[str, Any]:
 
 
 async def mail_forward(graph: GraphClient, a: dict[str, Any]) -> dict[str, Any]:
+    if a.get("importance") is not None:
+        raise OpError("importance cannot be set on a forward")
     to = _emails(a.get("to"), "to")
     if not to:
         raise OpError("to is required")
