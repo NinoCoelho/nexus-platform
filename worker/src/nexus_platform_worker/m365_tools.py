@@ -71,6 +71,12 @@ ACTIONS: dict[str, dict[str, str]] = {
         "sheets": "xl_sheets", "read": "xl_range_read", "write": "xl_range_write", "add_rows": "xl_table_add",
     },
 }
+# m365_mail ops that accept `mailbox` (a shared mailbox); the gateway enforces the same list.
+SHARED_MAILBOX_OPS = frozenset({
+    "mail_search", "mail_read", "mail_folders", "mail_attachment", "mail_draft", "mail_send",
+    "mail_forward", "mail_mark_read", "mail_flag", "mail_categorize", "mail_move", "mail_delete",
+    "mail_importance", "mail_folder_create",
+})
 # Gateway ops that only READ. EVERYTHING ELSE needs the human's approval (fail closed: a new
 # op that is not listed here asks first, even a draft).
 READ_ONLY_OPS = frozenset({
@@ -86,7 +92,10 @@ APPROVAL_OPS = frozenset(op for acts in ACTIONS.values() for op in acts.values()
 
 DESCRIPTIONS = {
     "m365_mail": (
-        "E-mail do Microsoft 365 DO USUÁRIO (Outlook). action=search: `query` (texto livre) ou filtros "
+        "E-mail do Microsoft 365 DO USUÁRIO (Outlook). Caixa compartilhada (recurso `shared_mail` do admin): "
+        "passe `mailbox` = e-mail da caixa em QUALQUER ação abaixo, exceto resposta automática e regras; "
+        "sem `mailbox` é a caixa do próprio usuário. Os ids só valem na caixa de onde vieram. "
+        "action=search: `query` (texto livre) ou filtros "
         "`folder` (inbox|sent|drafts|trash|archive|junk|outbox ou o id de QUALQUER pasta), `since` (ISO), "
         "`unread_only`, `limit` (1-25); devolve id/assunto/remetente/prévia. action=folders lista todas as "
         "pastas (id, nome, não lidas). action=read: `id` de um resultado; devolve corpo em texto e anexos "
@@ -165,6 +174,7 @@ DESCRIPTIONS = {
 
 PROPS: dict[str, dict[str, Any]] = {
     "m365_mail": {
+        "mailbox": {"type": "string"},
         "query": {"type": "string"}, "folder": {"type": "string"}, "since": {"type": "string"},
         "unread_only": {"type": "boolean"}, "limit": {"type": "integer"}, "id": {"type": "string"},
         "to": {"type": "array", "items": {"type": "string"}}, "cc": {"type": "array", "items": {"type": "string"}},
@@ -403,6 +413,11 @@ def _importance_line(a: dict[str, Any]) -> str:
 def approval_prompt(op: str, a: dict[str, Any], current: dict[str, Any] | None = None) -> str:
     """The text of the approval card: derived ONLY from the arguments that will be sent
     (plus, for context, what the gateway says the target currently is)."""
+    head = f"Caixa compartilhada: {_clip(a['mailbox'], 200)}\n" if a.get("mailbox") else ""
+    return head + _prompt(op, a, current)
+
+
+def _prompt(op: str, a: dict[str, Any], current: dict[str, Any] | None) -> str:
     if op == "mail_draft":
         return (
             "SALVAR RASCUNHO no Outlook (não será enviado)\n"
@@ -504,6 +519,9 @@ def make_handler(gateway_url: str, instance_token: str, tool: str):
             data["error"] = "O usuário ainda não conectou o Microsoft 365 (Configurações → Microsoft 365)."
         elif data.get("code") == "pack_disabled":
             data["error"] = "O administrador ainda não habilitou esta função do Microsoft 365 (Admin > Microsoft 365 > Recursos opcionais)."
+        elif data.get("code") == "shared_not_granted":
+            data["error"] = ("Sem permissão para caixas compartilhadas: o usuário precisa reconectar o "
+                             "Microsoft 365 (Configurações).")
         elif data.get("code") == "write_not_granted":
             data["error"] = "Sem permissão de escrita: o usuário precisa reconectar o Microsoft 365 (Configurações)."
         return data
@@ -519,6 +537,13 @@ def make_handler(gateway_url: str, instance_token: str, tool: str):
         if op == "mail_flag" and body.get("due") and not body.get("start"):
             # filled here so the card shows the start date that will be sent
             body["start"] = min(datetime.now(timezone.utc).date().isoformat(), str(body["due"]))
+        box = str(body.pop("mailbox", "") or "").strip()
+        if box:
+            if op not in SHARED_MAILBOX_OPS:
+                return json.dumps({"ok": False, "executed": False,
+                                   "error": f"action={action} não funciona em caixa compartilhada (`mailbox`)"},
+                                  ensure_ascii=False)
+            body["mailbox"] = box
         if op in APPROVAL_OPS:
             current = None
             # show the human WHAT is being changed/addressed, not just an opaque id
@@ -546,6 +571,8 @@ def make_handler(gateway_url: str, instance_token: str, tool: str):
                     "team_id": body.get("team_id"), "channel_id": body.get("channel_id")}),
             }.get(op)
             if lookup:
+                if box and lookup[0].startswith("mail_"):
+                    lookup = (lookup[0], {**lookup[1], "mailbox": box})  # describe the SAME mailbox
                 current = await _post(*lookup)
                 if not current.get("ok"):
                     return json.dumps({"ok": False, "executed": False, "error": current.get("error") or "target not found"},

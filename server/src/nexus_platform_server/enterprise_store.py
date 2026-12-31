@@ -125,7 +125,10 @@ def _m365_resource(want: dict[str, Any]) -> str:
         if want.get("chat_id"):
             return f"teams:chat:{want['chat_id']}"
         return f"teams:channel:{want.get('team_id') or ''}:{want.get('channel_id') or ''}"
-    return {"mail.received": "mail", "mail.sent": "mail_sent", "calendar.upcoming": "calendar"}.get(event, "")
+    if event in ("mail.received", "mail.sent"):  # a shared mailbox has its own feed
+        base = "mail" if event == "mail.received" else "mail_sent"
+        return f"{base}:{want['mailbox']}" if want.get("mailbox") else base
+    return "calendar" if event == "calendar.upcoming" else ""
 
 
 class EnterpriseStore:

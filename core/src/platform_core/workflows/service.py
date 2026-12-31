@@ -684,6 +684,8 @@ class WorkflowService:
                 if t.type != source:
                     continue
                 want: dict[str, Any] = {"event": t.config["event"]}
+                if source == "m365" and t.config.get("mailbox"):
+                    want["mailbox"] = t.config["mailbox"].strip().lower()
                 if source == "google" and t.config.get("account"):
                     want["account"] = t.config["account"].strip().lower()
                 if t.config["event"] == "calendar.upcoming":

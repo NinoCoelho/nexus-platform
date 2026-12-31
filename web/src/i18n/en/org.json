@@ -756,6 +756,7 @@
   "org.m365.pack.people": "People lookup and scheduling (find times, free/busy)",
   "org.m365.pack.meetings": "Teams meeting transcripts",
   "org.m365.pack.mailbox": "Mailbox auto-reply and inbox rules",
+  "org.m365.pack.sharedMail": "Shared mailboxes (read, organise and send)",
   "org.m365.packsNote": "Users must reconnect after a pack is enabled. Teams reading (ChannelMessage.Read.All) needs tenant-admin consent in Entra BEFORE enabling, or every sign-in will fail. Meeting transcripts (OnlineMeetingTranscript.Read.All) also need tenant-admin consent.",
   "org.m365.maxMb": "Max file size to read (MB)",
   "org.m365.scopes": "Delegated Graph permissions requested (grant admin consent):",

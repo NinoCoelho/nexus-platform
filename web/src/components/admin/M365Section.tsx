@@ -51,6 +51,7 @@ export default function M365AdminSection() {
     : p === "people" ? t("org.m365.pack.people")
     : p === "meetings" ? t("org.m365.pack.meetings")
     : p === "mailbox" ? t("org.m365.pack.mailbox")
+    : p === "shared_mail" ? t("org.m365.pack.sharedMail")
     : p;
   const [cfg, setCfg] = useState<M365 | null>(null);
   const [secret, setSecret] = useState("");

@@ -192,6 +192,9 @@ class M365Config:
         # * OnlineMeetingTranscript.Read.All needs admin consent
         "meetings": (("OnlineMeetings.Read", "OnlineMeetingTranscript.Read.All"), ()),
         "mailbox": (("MailboxSettings.Read",), ("MailboxSettings.ReadWrite",)),  # auto-reply
+        # the `mailbox` parameter of mail ops and triggers: what the user may open there is
+        # still decided by Exchange (Full Access; Send As / Send on Behalf to send)
+        "shared_mail": (("Mail.Read.Shared",), ("Mail.ReadWrite.Shared", "Mail.Send.Shared")),
     }
 
     @property

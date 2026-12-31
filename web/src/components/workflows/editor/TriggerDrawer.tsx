@@ -89,12 +89,12 @@ export function TriggerDrawer({ doc, index, workflowId, triggerCatalog, all, web
   // m365/google: show only the filters of the chosen event (and drop the other event's keys on switch)
   const M365_KEYS: Record<string, string[]> = {
     "calendar.upcoming": ["event", "minutes_before"],
-    "mail.sent": ["event", "to", "subject", "has_attachments"],
+    "mail.sent": ["event", "mailbox", "to", "subject", "has_attachments"],
     "teams.message": ["event", "chat_id", "team_id", "channel_id", "from", "mentions_me", "include_own"],
     "file.changed": ["event", "drive_id", "folder", "kind", "name", "include_own"],
   };
   const m365Keys = type === "m365" || type === "google"
-    ? [...(M365_KEYS[String(config.event)] ?? ["event", "from", "subject", "importance", "has_attachments"]), "account"] // only google's schema has it
+    ? [...(M365_KEYS[String(config.event)] ?? ["event", "mailbox", "from", "subject", "importance", "has_attachments"]), "account"] // only google's schema has it
     : null;
   const schemaProps = def.config_schema.properties ?? {};
   const formSchema = m365Keys ? { ...def.config_schema, properties: Object.fromEntries(Object.entries(schemaProps).filter(([k]) => m365Keys.includes(k))) } : def.config_schema;
