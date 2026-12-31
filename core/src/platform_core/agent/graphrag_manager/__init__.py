@@ -20,6 +20,7 @@ from ._manifest import (
     clear_manifest as clear_manifest,
     close_manifest,
     get_meta as _get_index_meta,
+    has_path as _manifest_has_path,
     is_indexed as _is_indexed,
     mark_indexed as _mark_indexed,
     open_manifest as _get_manifest,
@@ -59,6 +60,10 @@ _recent_errors: deque[dict[str, Any]] = deque(maxlen=50)
 # dozens of in-flight Ollama requests and saturate the httpx connection pool.
 _INDEX_CONCURRENCY = 2
 _index_semaphore: asyncio.Semaphore | None = None
+# A note is indexed once it has been quiet for ``_QUIET_S``; one that never
+# stops changing is still indexed every ``_MAX_WAIT_S``.
+_QUIET_S = 60.0
+_MAX_WAIT_S = 300.0
 
 
 def get_home() -> Path:
@@ -315,6 +320,8 @@ async def index_vault_file(path: str, content: str) -> None:
     """
     if _engine is None:
         return
+    if skip_data_table(path, content):
+        return
     if _is_indexed(path, content):
         return
     await _engine.index_source(path, content)
@@ -350,55 +357,107 @@ async def _index_vault_file_tracked(path: str, content: str) -> None:
         _record_error(path, exc)
 
 
-async def _index_vault_file_bounded(path: str, content: str) -> None:
-    """Same as ``_index_vault_file_tracked`` but gated on a semaphore.
+def skip_data_table(path: str, content: str) -> bool:
+    """True for data-table notes, which stay out of the knowledge graph.
 
-    Prevents a vault-edit storm from queuing dozens of simultaneous Ollama
-    extraction calls, which would saturate the httpx connection pool and
-    make unrelated LLM-backed endpoints freeze.
+    A table is rows of records that change one at a time, and every change
+    would re-extract the whole file. Any entry it already has is removed.
+    """
+    from ...vault import _parse_frontmatter
+
+    fm, _ = _parse_frontmatter(content)
+    if not fm or "data-table-plugin" not in fm:
+        return False
+    if _manifest_has_path(path):
+        remove_source(path)
+    return True
+
+
+# Latest content per path still waiting to be indexed, with the times of the
+# first and last write since the previous pass.
+_pending: dict[str, tuple[str, float, float]] = {}
+# One task per path. CPython's asyncio keeps only weak references to tasks, so
+# this is also what stops them being garbage-collected mid-flight.
+_path_tasks: dict[str, asyncio.Task] = {}
+# Paths being indexed now, and those deleted while that was happening.
+_indexing: set[str] = set()
+_removed_while_indexing: set[str] = set()
+
+
+async def _drain_path(path: str) -> None:
+    """Index the latest content of ``path`` once it is due, until none is left.
+
+    A semaphore caps how many files are indexed at once, so a vault-edit storm
+    cannot saturate the CPU or the extraction endpoint.
     """
     global _index_semaphore
     if _index_semaphore is None:
         _index_semaphore = asyncio.Semaphore(_INDEX_CONCURRENCY)
-    async with _index_semaphore:
-        await _index_vault_file_tracked(path, content)
-
-
-# Strong refs to in-flight fire-and-forget index tasks. CPython's asyncio
-# keeps only weak references to tasks — an unreferenced task can be
-# garbage-collected mid-flight, silently dropping the index write.
-_pending_index_tasks: set[asyncio.Task] = set()
+    loop = asyncio.get_running_loop()
+    try:
+        while path in _pending:
+            _, first, last = _pending[path]
+            wait = min(last + _QUIET_S, first + _MAX_WAIT_S) - loop.time()
+            if wait > 0:
+                await asyncio.sleep(wait)
+                continue
+            async with _index_semaphore:
+                # Taken only now: writes made while queued replace the content.
+                item = _pending.pop(path, None)
+                if item is None:
+                    return
+                _indexing.add(path)
+                try:
+                    await _index_vault_file_tracked(path, item[0])
+                finally:
+                    _indexing.discard(path)
+                    if path in _removed_while_indexing:
+                        _removed_while_indexing.discard(path)
+                        remove_source(path)
+    finally:
+        if _path_tasks.get(path) is asyncio.current_task():
+            del _path_tasks[path]
 
 
 def schedule_index(path: str, content: str) -> None:
     """Fire-and-forget GraphRAG indexing of a single vault file.
 
-    Schedules ``index_vault_file`` on the running event loop so callers
-    in synchronous code (``vault.write_file``) don't block on LLM/embedding
-    calls. Failures are recorded (UI-visible) instead of swallowed.
-    Concurrent indexing is capped via :data:`_INDEX_CONCURRENCY`.
+    Schedules the indexing on the running event loop so callers in synchronous
+    code (``vault.write_file``) don't block on LLM/embedding calls. Repeated
+    writes to one path are coalesced: only the latest content is indexed, after
+    a quiet period. Failures are recorded (UI-visible) instead of swallowed.
     """
     if _engine is None:
         return
     if not content:
+        _pending.pop(path, None)
         return
     # Machine-maintained vault files (ontology CSVs, meta) are config, not
     # prose — feeding them through entity extraction pollutes the graph.
     if path.startswith("_system/"):
         return
+    if skip_data_table(path, content):
+        _pending.pop(path, None)
+        return
     try:
         loop = asyncio.get_running_loop()
     except RuntimeError:
         return
-    task = loop.create_task(_index_vault_file_bounded(path, content))
-    _pending_index_tasks.add(task)
-    task.add_done_callback(_pending_index_tasks.discard)
+    now = loop.time()
+    first = _pending[path][1] if path in _pending else now
+    _pending[path] = (content, first, now)
+    task = _path_tasks.get(path)
+    if task is None or task.done() or task.get_loop() is not loop:
+        _path_tasks[path] = loop.create_task(_drain_path(path))
 
 
 def remove_source(path: str) -> None:
     """Remove a vault file's chunks/entities from GraphRAG and the manifest."""
+    _pending.pop(path, None)
     if _engine is None:
         return
+    if path in _indexing:
+        _removed_while_indexing.add(path)
     try:
         _engine.remove_source(path)
     except Exception:

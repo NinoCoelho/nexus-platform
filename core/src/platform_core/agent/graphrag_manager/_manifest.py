@@ -87,6 +87,14 @@ def is_indexed(path: str, content: str) -> bool:
     return row is not None and row[0] == _content_hash(content)
 
 
+def has_path(path: str) -> bool:
+    if _manifest_db is None:
+        return False
+    return _manifest_db.execute(
+        "SELECT 1 FROM content_hashes WHERE source_path = ?", (path,),
+    ).fetchone() is not None
+
+
 def mark_indexed(path: str, content: str) -> None:
     if _manifest_db is None:
         return

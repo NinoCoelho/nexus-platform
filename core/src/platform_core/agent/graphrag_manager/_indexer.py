@@ -54,6 +54,7 @@ async def index_vault_streaming(
     yield _sse("status", {"message": "Scanning vault files…"})
 
     from platform_core import vault
+    from platform_core.agent.graphrag_manager import skip_data_table
     entries = vault.list_tree()
     # GraphRAG is a knowledge graph over *markdown*: skip non-prose files
     # upfront. Reading binaries just to get "" back wasted multi-GB of I/O
@@ -83,7 +84,9 @@ async def index_vault_streaming(
             if not content:
                 files_done += 1
                 continue
-            if not full and is_indexed(entry.path, content):
+            if skip_data_table(entry.path, content) or (
+                not full and is_indexed(entry.path, content)
+            ):
                 files_skipped += 1
                 files_done += 1
                 yield _sse("file", {
