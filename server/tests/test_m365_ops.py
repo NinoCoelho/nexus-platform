@@ -154,6 +154,16 @@ class FakeGraph:
                 {"id": "PT2", "title": "Feita", "percentComplete": 100, "planId": "PL1"}]})
         if path == "/v1.0/planner/tasks/PT1":
             return httpx.Response(200, json={"@odata.etag": 'W/"etag1"', "id": "PT1", "title": "Aberta", "percentComplete": 0})
+        if path == "/v1.0/planner/plans/PL1/buckets":
+            return httpx.Response(200, json={"value": [{"id": "B1", "name": "Em andamento"}]})
+        if path == "/v1.0/planner/tasks/PT1/details":
+            return httpx.Response(200, json={"@odata.etag": 'W/"det1"', "description": "antes",
+                                             "checklist": {"C1": {"title": "um", "isChecked": False},
+                                                           "C2": {"title": "dois", "isChecked": True}}})
+        if path.lower() == "/v1.0/users/bob@x.com":
+            return httpx.Response(200, json={"id": "U-BOB"})
+        if path.startswith("/v1.0/users/") and path.endswith("@x.com"):
+            return httpx.Response(404, json={})
         if path == "/v1.0/me/events/EVT-ON":
             return httpx.Response(200, json={"subject": "Reunião", "isOnlineMeeting": True,
                                              "onlineMeeting": {"joinUrl": "https://teams/join/abc"}})
@@ -658,7 +668,8 @@ def test_every_write_op_has_a_scope_and_the_gate_set_matches() -> None:
         "list_item_create", "list_item_update", "xl_range_write", "xl_table_add",
         "mail_mark_read", "mail_flag", "mail_categorize", "mail_move", "mail_delete", "mailbox_auto_reply_set",
         "mail_importance", "mail_folder_create", "mail_rule_create", "mail_rule_delete",
-        "cal_respond", "todo_create", "todo_update", "planner_create", "planner_complete"}
+        "cal_respond", "todo_create", "todo_update", "planner_create", "planner_complete",
+        "planner_update", "planner_details_update"}
     assert not set(READ_OPS) & set(WRITE_OPS) and set(OP_PACKS) <= set(READ_OPS) | set(WRITE_OPS)
 
 
@@ -1033,3 +1044,59 @@ async def test_inbox_rules_are_gated_and_cannot_leak_or_destroy_mail(tmp_path: P
         assert len(graph.writes) == n
         assert (await call("mail_rule_delete", {"rule_id": "R1"})).json()["deleted"] is True
         assert graph.writes[-1][:2] == ("DELETE", "/me/mailFolders/inbox/messageRules/R1")
+
+
+async def test_planner_buckets_assignees_update_and_checklist(tmp_path: Path) -> None:
+    import json as _j
+
+    app, graph, master, _ = await _env(tmp_path, allow_write=True, grant=PH3_GRANT, packs=["tasks"])
+    async with client(app, master) as m:
+        scopes = (await m.put("/admin/m365", json={"packs": ["tasks", "people"]})).json()["scopes"]
+        assert scopes.count("User.ReadBasic.All") == 1
+    async with client(app) as c:
+        async def call(op: str, body: dict):
+            return await c.post(f"/internal/m365/{op}", headers=_w(), json=body)
+
+        assert (await call("planner_buckets", {"plan_id": "PL1"})).json()["buckets"] == [
+            {"bucket_id": "B1", "name": "Em andamento"}]
+        full = (await call("planner_details", {"task_id": "PT1"})).json()
+        assert full["description"] == "antes" and [i["item_id"] for i in full["checklist"]] == ["C1", "C2"]
+
+        r = await call("planner_create", {"plan_id": "PL1", "title": "N", "due": "2026-03-05",
+                                          "priority": "urgent", "assignees": ["bob@x.com"]})
+        assert r.status_code == 200
+        sent = _j.loads(graph.writes[-1][2])
+        assert sent["dueDateTime"] == "2026-03-05T12:00:00Z" and sent["priority"] == 1
+        assert sent["assignments"]["U-BOB"]["orderHint"] == " !"
+
+        r = await call("planner_update", {"task_id": "PT1", "progress": "in_progress", "bucket_id": "B1",
+                                          "unassign": ["bob@x.com"]})
+        assert r.status_code == 200 and graph.writes[-1][:2] == ("PATCH", "/planner/tasks/PT1")
+        assert _j.loads(graph.writes[-1][2]) == {
+            "percentComplete": 50, "bucketId": "B1", "assignments": {"U-BOB": None}}
+        assert graph.seen[-1].headers["if-match"] == 'W/"etag1"'
+
+        r = await call("planner_details_update", {"task_id": "PT1", "description": "depois",
+                                                  "checklist_add": ["três"], "checklist_check": ["C1"],
+                                                  "checklist_remove": ["C2"]})
+        assert r.status_code == 200 and graph.writes[-1][:2] == ("PATCH", "/planner/tasks/PT1/details")
+        sent = _j.loads(graph.writes[-1][2])
+        assert sent["description"] == "depois" and sent["checklist"]["C1"]["isChecked"] is True
+        assert sent["checklist"]["C2"] is None
+        assert [v["title"] for k, v in sent["checklist"].items() if k not in ("C1", "C2")] == ["três"]
+        assert graph.seen[-1].headers["if-match"] == 'W/"det1"'
+
+        n = len(graph.writes)
+        for op, bad in (("planner_update", {"task_id": "PT1"}),
+                        ("planner_update", {"task_id": "PT1", "priority": "max"}),
+                        ("planner_update", {"task_id": "PT1", "progress": "half"}),
+                        ("planner_update", {"task_id": "PT1", "due": "amanhã"}),
+                        ("planner_update", {"task_id": "PT1", "title": "ok", "assign": ["nobody@x.com"]}),
+                        ("planner_update", {"task_id": "PT1", "assign": ["bob@x.com"], "unassign": ["bob@x.com"]}),
+                        ("planner_create", {"plan_id": "PL1", "title": "N", "assignees": ["nobody@x.com"]}),
+                        ("planner_details_update", {"task_id": "PT1"}),
+                        ("planner_details_update", {"task_id": "PT1", "checklist_check": ["C9"]}),
+                        ("planner_details_update", {"task_id": "PT1", "checklist_check": ["C1"],
+                                                    "checklist_remove": ["C1"]})):
+            assert (await call(op, bad)).status_code in (400, 404), (op, bad)
+        assert len(graph.writes) == n

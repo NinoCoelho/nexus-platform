@@ -186,7 +186,8 @@ class M365Config:
         ),
         # SharePoint Lists: reading needs no new scope (Sites.Read.All is already requested)
         "lists": ((), ("Sites.ReadWrite.All",)),
-        "tasks": (("Tasks.Read",), ("Tasks.ReadWrite",)),  # To Do + Planner
+        # To Do + Planner; User.ReadBasic.All: assignees by e-mail and their names
+        "tasks": (("Tasks.Read", "User.ReadBasic.All"), ("Tasks.ReadWrite",)),
         # find meeting times / free-busy of colleagues, name -> e-mail lookup
         "people": (("People.Read", "User.ReadBasic.All", "Calendars.Read.Shared"), ()),
         # * OnlineMeetingTranscript.Read.All needs admin consent
@@ -209,7 +210,7 @@ class M365Config:
             read += self.PACKS[pack][0]
             if self.allow_write:
                 write += self.PACKS[pack][1]
-        return tuple(read + write)
+        return tuple(dict.fromkeys(read + write))  # two packs may ask for the same scope
 
     @classmethod
     def from_raw(cls, raw: Any) -> "M365Config":

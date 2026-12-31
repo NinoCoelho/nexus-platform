@@ -45,6 +45,8 @@ ACTIONS: dict[str, dict[str, str]] = {
         "todo_lists": "todo_lists", "todo_tasks": "todo_tasks", "todo_create": "todo_create",
         "todo_update": "todo_update", "plans": "planner_plans", "plan_tasks": "planner_tasks",
         "plan_create": "planner_create", "plan_complete": "planner_complete",
+        "plan_buckets": "planner_buckets", "plan_task": "planner_details",
+        "plan_update": "planner_update", "plan_details_update": "planner_details_update",
     },
     "m365_people": {"find": "people_find", "search": "search_all"},
     "m365_meetings": {"list": "meetings_list", "transcript": "meetings_transcript"},
@@ -78,7 +80,7 @@ READ_ONLY_OPS = frozenset({
     "sp_search", "sp_list", "sp_read", "sp_item", "sp_permissions", "sp_versions",
     "lists_list", "list_items", "list_item_get", "xl_sheets", "xl_range_read",
     "mailbox_auto_reply_get", "mail_rules", "cal_find_times", "cal_free_busy", "people_find", "search_all",
-    "todo_lists", "todo_tasks", "planner_plans", "planner_tasks", "meetings_list", "meetings_transcript",
+    "todo_lists", "todo_tasks", "planner_plans", "planner_tasks", "planner_buckets", "planner_details", "meetings_list", "meetings_transcript",
     "teams_chats", "teams_chat_messages", "teams_list",
     "teams_channels", "teams_channel_messages",
 })
@@ -118,7 +120,11 @@ DESCRIPTIONS = {
         "`include_completed`); todo_create (`list_id`, `title`, `notes`, `due` ISO, `importance`); todo_update "
         "(`list_id`, `task_id` + `title`/`notes`/`due`/`importance`/`status` notStarted|inProgress|completed). "
         "Planner: plans; plan_tasks (`plan_id`, ou vazio = minhas tarefas); plan_create (`plan_id`, `title`, "
-        "`bucket_id`, `due`); plan_complete (`task_id`). Escritas: o usuário aprova cada uma. " + _NOTE
+        "`bucket_id`, `due`, `assignees` e-mails, `priority` urgent|important|medium|low); plan_complete (`task_id`); "
+        "plan_buckets (`plan_id` → nomes e ids); plan_task (`task_id` → responsáveis, descrição, checklist); "
+        "plan_update (`task_id` + `title`/`due`/`start`/`priority`/`progress` not_started|in_progress|completed/"
+        "`bucket_id` para mover/`assign`/`unassign` e-mails); plan_details_update (`task_id` + `description` (substitui)/"
+        "`checklist_add` textos/`checklist_check`/`checklist_uncheck`/`checklist_remove` item_ids). Escritas: o usuário aprova cada uma. " + _NOTE
     ),
     "m365_people": (
         "Pessoas e busca (recurso `people`). action=find: `query` (nome ou e-mail) → nome, e-mail, cargo — use "
@@ -186,6 +192,11 @@ PROPS: dict[str, dict[str, Any]] = {
         "bucket_id": {"type": "string"}, "title": {"type": "string"}, "notes": {"type": "string"},
         "due": {"type": "string"}, "importance": {"type": "string"}, "status": {"type": "string"},
         "include_completed": {"type": "boolean"}, "limit": {"type": "integer"}, "timezone": {"type": "string"},
+        "priority": {"type": "string"}, "progress": {"type": "string"}, "start": {"type": "string"},
+        "description": {"type": "string"},
+        **{k: {"type": "array", "items": {"type": "string"}} for k in (
+            "assignees", "assign", "unassign", "checklist_add", "checklist_check",
+            "checklist_uncheck", "checklist_remove")},
     },
     "m365_people": {
         "query": {"type": "string"}, "kinds": {"type": "array", "items": {"type": "string"}},
@@ -290,7 +301,8 @@ _MAIL_BATCH = frozenset({"mail_mark_read", "mail_flag", "mail_categorize", "mail
                          "mail_importance"})
 _WORK_OPS = _MAIL_BATCH | {"mail_folder_create", "mail_rule_create", "mail_rule_delete",
                            "mailbox_auto_reply_set", "cal_respond", "todo_create", "todo_update",
-                           "planner_create", "planner_complete"}
+                           "planner_create", "planner_complete",
+                           "planner_update", "planner_details_update"}
 
 
 _IMPORTANCE_LABEL = {"low": "BAIXA", "normal": "NORMAL", "high": "ALTA"}
@@ -343,6 +355,56 @@ def _folder_rule_prompt(op: str, a: dict[str, Any], current: dict[str, Any]) -> 
             f"Ações: {_clip(shown['actions'], 500)}\nExceções: {_clip(shown['exceptions'], 300)}")
 
 
+_PRIORITY_LABEL = {"urgent": "URGENTE", "important": "IMPORTANTE", "medium": "MÉDIA", "low": "BAIXA"}
+_PROGRESS_LABEL = {"not_started": "não iniciada", "in_progress": "em andamento", "completed": "CONCLUÍDA"}
+
+
+def _bucket_label(ref: Any, current: dict[str, Any]) -> str:
+    for b in current.get("buckets") or []:
+        if b.get("bucket_id") == ref:
+            return f"'{_clip(b.get('name'), 80)}'"
+    return f"'{_clip(ref, 40)}'"
+
+
+def _planner_prompt(op: str, a: dict[str, Any], current: dict[str, Any]) -> str:
+    """Every argument that will be sent gets a line."""
+    lines = []
+    if op == "planner_create":
+        head = f"CRIAR tarefa no Planner (plano {_clip(a.get('plan_id'), 40)})"
+    else:
+        task = current.get("task") or {}
+        head = f"ALTERAR tarefa do Planner '{_clip(task.get('title') or a.get('task_id'), 150)}'"
+    if a.get("title") is not None:
+        lines.append(f"Título: {_clip(a['title'], 260)}")
+    if a.get("bucket_id"):
+        lines.append(f"Bucket: {_bucket_label(a['bucket_id'], current)}")
+    for key, label in (("start", "Início"), ("due", "Prazo")):
+        if a.get(key):
+            lines.append(f"{label}: {_clip(a[key], 40)}")
+    if a.get("priority") is not None:
+        lines.append(f"Prioridade: {_PRIORITY_LABEL.get(a['priority'], a['priority'])}")
+    if a.get("progress") is not None:
+        lines.append(f"Progresso: {_PROGRESS_LABEL.get(a['progress'], a['progress'])}")
+    for key, label in (("assignees", "Responsáveis"), ("assign", "Atribuir a"), ("unassign", "Remover responsáveis")):
+        if a.get(key):
+            lines.append(f"{label}: {_list(a[key])}")
+    if a.get("description") is not None:
+        text = str(a["description"])
+        lines.append(f"SUBSTITUIR a descrição atual por:\n{_clip(text, 1500) if text else '(vazia: apaga o texto)'}")
+    titles = {i.get("item_id"): i.get("title") for i in current.get("checklist") or []}
+    if a.get("checklist_add"):
+        lines.append("Adicionar ao checklist:" + "".join(f"\n  • {_clip(x, 110)}" for x in _as_list(a["checklist_add"])))
+    for key, label in (("checklist_check", "Marcar"), ("checklist_uncheck", "Desmarcar"),
+                       ("checklist_remove", "APAGAR do checklist")):
+        if a.get(key):
+            lines.append(f"{label}:" + "".join(f"\n  • {_clip(titles.get(x) or x, 110)}" for x in _as_list(a[key])))
+    return "\n".join([head, *lines])
+
+
+def _as_list(value: Any) -> list[Any]:
+    return value if isinstance(value, list) else [value]
+
+
 def _work_prompt(op: str, a: dict[str, Any], current: dict[str, Any] | None) -> str:
     cur = current or {}
     if op in ("mail_folder_create", "mail_rule_create", "mail_rule_delete"):
@@ -388,9 +450,8 @@ def _work_prompt(op: str, a: dict[str, Any], current: dict[str, Any] | None) -> 
         changes = "\n".join(f"  {k}: {_clip(v, 200)}" for k, v in a.items()
                             if k in ("title", "notes", "due", "importance", "status") and v is not None)
         return f"ALTERAR tarefa '{_clip(t.get('title'), 120)}' (hoje: {t.get('status')})\n{changes}"
-    if op == "planner_create":
-        return (f"CRIAR tarefa no Planner (plano {_clip(a.get('plan_id'), 40)})\nTítulo: {_clip(a.get('title'), 200)}"
-                + (f"\nPrazo: {a.get('due')}" if a.get("due") else ""))
+    if op in ("planner_create", "planner_update", "planner_details_update"):
+        return _planner_prompt(op, a, cur)
     t = cur.get("task") or {}
     return f"CONCLUIR tarefa do Planner: '{_clip(t.get('title') or a.get('task_id'), 150)}' ({t.get('percent_complete')}% hoje)"
 
@@ -534,6 +595,10 @@ def make_handler(gateway_url: str, instance_token: str, tool: str):
                 "cal_respond": ("cal_get", {"id": body.get("id")}),
                 "todo_update": ("todo_task_get", {"list_id": body.get("list_id"), "task_id": body.get("task_id")}),
                 "planner_complete": ("planner_task_get", {"task_id": body.get("task_id")}),
+                **{o: ("planner_details", {"task_id": body.get("task_id")})
+                   for o in ("planner_update", "planner_details_update")},
+                **({"planner_create": ("planner_buckets", {"plan_id": body.get("plan_id")})}
+                   if body.get("bucket_id") else {}),
                 **{o: ("sp_item", {"drive_id": body.get("drive_id"), "item_id": body.get("item_id")})
                    for o in ("sp_rename", "sp_move", "sp_copy", "sp_delete", "sp_share_link")},
                 "list_item_update": ("list_item_get", {
@@ -550,6 +615,10 @@ def make_handler(gateway_url: str, instance_token: str, tool: str):
                 if not current.get("ok"):
                     return json.dumps({"ok": False, "executed": False, "error": current.get("error") or "target not found"},
                                       ensure_ascii=False)
+            if op == "planner_update" and body.get("bucket_id"):
+                # the destination bucket's name, not its id
+                found = await _post("planner_buckets", {"plan_id": (current.get("task") or {}).get("plan_id")})
+                current["buckets"] = found.get("buckets") or []
             if op == "mail_rule_delete" and not any(
                     r.get("rule_id") == body.get("rule_id") for r in current.get("rules") or []):
                 return json.dumps({"ok": False, "executed": False, "error": "rule not found"})
