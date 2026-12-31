@@ -355,6 +355,7 @@ struct BotDetailView: View {
     @Environment(ServerStore.self) private var servers
     @Environment(ChatStore.self) private var chats
     @State private var archived: Set<String> = []
+    @State private var archiving: SessionSummary?
 
     private var visibleSessions: [SessionSummary] {
         sessions.filter { !archived.contains($0.id) }
@@ -387,8 +388,7 @@ struct BotDetailView: View {
                         // the outgoing one atomically.
                         if bot.sessionId != session.id {
                             Button("Arquivar", systemImage: "archivebox") {
-                                archived.insert(session.id)
-                                Task { await archive(session) }
+                                archiving = session
                             }
                             .tint(.orange)
                         }
@@ -400,6 +400,15 @@ struct BotDetailView: View {
         .background(Theme.background)
         .navigationTitle(bot.name)
         .navigationBarTitleDisplayMode(.inline)
+        .confirmationDialog("Arquivar esta conversa?", isPresented: Binding(get: { archiving != nil }, set: { if !$0 { archiving = nil } }),
+                            titleVisibility: .visible, presenting: archiving) { session in
+            Button("Arquivar") {
+                archived.insert(session.id)
+                Task { await archive(session) }
+            }
+        } message: { session in
+            Text("“\(session.title.isEmpty ? L10n.tr("Sem título") : session.title)” sai da lista. Você pode restaurá-la na web, em Sessões.")
+        }
     }
 
     private func archive(_ session: SessionSummary) async {
