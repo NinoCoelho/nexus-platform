@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import html
 import re
+import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Any
 from urllib.parse import quote
@@ -525,9 +526,94 @@ async def todo_update(graph: GraphClient, a: dict[str, Any]) -> dict[str, Any]:
     return {"task_id": a.get("task_id"), "updated": sorted(body)}
 
 
+# Graph priorities are 0-10; these are the four the Planner UI shows
+_PRIORITY = {"urgent": 1, "important": 3, "medium": 5, "low": 9}
+_PROGRESS = {"not_started": 0, "in_progress": 50, "completed": 100}
+
+
+def _priority_label(value: Any) -> str | None:
+    if not isinstance(value, int):
+        return None
+    return "urgent" if value <= 1 else "important" if value <= 4 else "medium" if value <= 7 else "low"
+
+
 def _planner_task(t: dict[str, Any]) -> dict[str, Any]:
     return {"id": t.get("id"), "title": t.get("title"), "percent_complete": t.get("percentComplete"),
-            "due": t.get("dueDateTime"), "plan_id": t.get("planId"), "bucket_id": t.get("bucketId")}
+            "due": t.get("dueDateTime"), "start": t.get("startDateTime"), "plan_id": t.get("planId"),
+            "bucket_id": t.get("bucketId"), "priority": _priority_label(t.get("priority")),
+            "assignee_ids": list(t.get("assignments") or {})}
+
+
+def _planner_date(value: Any, field: str) -> str:
+    """Planner wants an offset. A bare date is noon UTC, so it stays the same day in the Americas."""
+    raw = str(value or "").strip()
+    try:
+        parsed = datetime.fromisoformat(raw)
+    except ValueError:
+        raise OpError(f"{field} must be an ISO 8601 date or date-time") from None
+    if len(raw) == 10:
+        parsed = parsed.replace(hour=12)
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=timezone.utc)
+    return parsed.isoformat().replace("+00:00", "Z")
+
+
+def _priority(value: Any) -> int:
+    if value not in _PRIORITY:
+        raise OpError(f"priority must be one of {', '.join(_PRIORITY)}")
+    return _PRIORITY[value]
+
+
+async def _user_ids(graph: GraphClient, a: dict[str, Any], field: str) -> list[str]:
+    who = _emails(a.get(field), field)
+    if len(who) > 10:
+        raise OpError(f"{field}: at most 10 people")
+    out = []
+    for address in who:
+        resp = await graph.request("GET", f"/users/{quote(address, safe='')}?$select=id", retry_429=True)
+        if resp.status_code == 404:
+            raise OpError(f"no user in the organization with the e-mail {address}", 404)
+        _check(resp.status_code, resp)
+        out.append(_id(resp.json().get("id"), field))
+    return out
+
+
+def _assignment() -> dict[str, str]:
+    return {"@odata.type": "#microsoft.graph.plannerAssignment", "orderHint": " !"}
+
+
+async def _patch_versioned(graph: GraphClient, url: str, body: dict[str, Any], etag: Any) -> None:
+    """PATCH with If-Match, never retried."""
+    if not etag:
+        raise OpError("could not read the task version", 502)
+    resp = await graph.request("PATCH", url, json=body, headers={"If-Match": str(etag)})
+    if resp.status_code in (409, 412):
+        raise OpError("the task changed meanwhile (nothing was written); read it again", 409)
+    _check(resp.status_code, resp)
+
+
+async def planner_buckets(graph: GraphClient, a: dict[str, Any]) -> dict[str, Any]:
+    data = await _get(graph, f"/planner/plans/{_id(a.get('plan_id'), 'plan_id')}/buckets")
+    return {"buckets": [{"bucket_id": b.get("id"), "name": b.get("name")} for b in data.get("value", [])]}
+
+
+async def planner_details(graph: GraphClient, a: dict[str, Any]) -> dict[str, Any]:
+    tid = _id(a.get("task_id"), "task_id")
+    task = _planner_task(await _get(graph, f"/planner/tasks/{tid}"))
+    details = await _get(graph, f"/planner/tasks/{tid}/details")
+    ids = task["assignee_ids"][:20]
+    people = await _batch(graph, [{"method": "GET", "url": f"/users/{quote(i, safe='')}?$select=displayName,mail"}
+                                  for i in ids]) if ids else []
+    return {
+        "task": task,
+        # names are best effort: without User.ReadBasic.All only the ids come back
+        "assignees": [{"id": i, "name": b.get("displayName") if 200 <= st < 300 else None,
+                       "email": b.get("mail") if 200 <= st < 300 else None}
+                      for i, (st, b) in zip(ids, people, strict=True)],
+        "description": _text(details.get("description"), 10_000)[0],
+        "checklist": [{"item_id": k, "title": v.get("title"), "checked": bool(v.get("isChecked"))}
+                      for k, v in (details.get("checklist") or {}).items()],
+    }
 
 
 async def planner_plans(graph: GraphClient, a: dict[str, Any]) -> dict[str, Any]:
@@ -556,7 +642,12 @@ async def planner_create(graph: GraphClient, a: dict[str, Any]) -> dict[str, Any
     if a.get("bucket_id"):
         body["bucketId"] = str(_id(a["bucket_id"], "bucket_id"))
     if a.get("due"):
-        body["dueDateTime"] = str(a["due"])[:40]
+        body["dueDateTime"] = _planner_date(a["due"], "due")
+    if a.get("priority") is not None:
+        body["priority"] = _priority(a["priority"])
+    assignees = await _user_ids(graph, a, "assignees")
+    if assignees:
+        body["assignments"] = {u: _assignment() for u in assignees}
     t = await _write(graph, "POST", "/planner/tasks", body)
     return {"task_id": t.get("id")}
 
@@ -569,6 +660,79 @@ async def planner_complete(graph: GraphClient, a: dict[str, Any]) -> dict[str, A
         raise OpError("could not read the task version", 502)
     await _write(graph, "PATCH", f"/planner/tasks/{tid}", {"percentComplete": 100}, {"If-Match": etag})
     return {"task_id": a.get("task_id"), "completed": True}
+
+
+async def planner_update(graph: GraphClient, a: dict[str, Any]) -> dict[str, Any]:
+    tid = _id(a.get("task_id"), "task_id")
+    body: dict[str, Any] = {}
+    if a.get("title") is not None:
+        title = str(a["title"]).strip()[:255]
+        if not title:
+            raise OpError("title cannot be empty")
+        body["title"] = title
+    for key, name in (("due", "dueDateTime"), ("start", "startDateTime")):
+        if a.get(key):
+            body[name] = _planner_date(a[key], key)
+    if a.get("priority") is not None:
+        body["priority"] = _priority(a["priority"])
+    if a.get("progress") is not None:
+        if a["progress"] not in _PROGRESS:
+            raise OpError(f"progress must be one of {', '.join(_PROGRESS)}")
+        body["percentComplete"] = _PROGRESS[a["progress"]]
+    if a.get("bucket_id"):
+        body["bucketId"] = str(_id(a["bucket_id"], "bucket_id"))
+    add, remove = await _user_ids(graph, a, "assign"), await _user_ids(graph, a, "unassign")
+    if set(add) & set(remove):
+        raise OpError("the same person is in assign and unassign")
+    if add or remove:
+        body["assignments"] = {**{u: _assignment() for u in add}, **{u: None for u in remove}}
+    if not body:
+        raise OpError("nothing to change")
+    cur = await _get(graph, f"/planner/tasks/{tid}")
+    await _patch_versioned(graph, f"/planner/tasks/{tid}", body, cur.get("@odata.etag"))
+    return {"task_id": a.get("task_id"), "updated": sorted(body)}
+
+
+def _checklist_titles(value: Any) -> list[str]:
+    if value is None:
+        return []
+    if not isinstance(value, list) or len(value) > 20 or not all(
+            isinstance(x, str) and 1 <= len(x.strip()) <= 100 for x in value):
+        raise OpError("checklist_add must be up to 20 texts of up to 100 characters")
+    return [x.strip() for x in value]
+
+
+async def planner_details_update(graph: GraphClient, a: dict[str, Any]) -> dict[str, Any]:
+    tid = _id(a.get("task_id"), "task_id")
+    body: dict[str, Any] = {}
+    description = a.get("description")
+    if description is not None:
+        if len(str(description)) > 10_000:
+            raise OpError("description is too long (10000 characters max)")
+        body["description"] = str(description)
+    kind = {"@odata.type": "#microsoft.graph.plannerChecklistItem"}
+    checklist: dict[str, Any] = {
+        str(uuid.uuid4()): {**kind, "title": title, "isChecked": False}
+        for title in _checklist_titles(a.get("checklist_add"))}
+    marks: dict[str, bool | None] = {}
+    for field, state in (("checklist_check", True), ("checklist_uncheck", False), ("checklist_remove", None)):
+        value = a.get(field) or []
+        if not isinstance(value, list) or not all(isinstance(x, str) for x in value):
+            raise OpError(f"{field} must be a list of item ids")
+        for item in value:
+            if item in marks and marks[item] is not state:
+                raise OpError("the same checklist item is in two lists")
+            marks[item] = state
+    if not body and not checklist and not marks:
+        raise OpError("nothing to change")
+    cur = await _get(graph, f"/planner/tasks/{tid}/details")
+    if set(marks) - set(cur.get("checklist") or {}):
+        raise OpError("checklist item not found; read the task again", 404)
+    checklist |= {item: None if state is None else {**kind, "isChecked": state} for item, state in marks.items()}
+    if checklist:
+        body["checklist"] = checklist
+    await _patch_versioned(graph, f"/planner/tasks/{tid}/details", body, cur.get("@odata.etag"))
+    return {"task_id": a.get("task_id"), "updated": sorted(body)}
 
 
 # --- online meetings and transcripts (pack "meetings") -----------------------------------------
@@ -641,6 +805,7 @@ READ_OPS = {
     "people_find": people_find, "search_all": search_all,
     "todo_lists": todo_lists, "todo_tasks": todo_tasks, "todo_task_get": todo_task_get,
     "planner_plans": planner_plans, "planner_tasks": planner_tasks, "planner_task_get": planner_task_get,
+    "planner_buckets": planner_buckets, "planner_details": planner_details,
     "meetings_list": meetings_list, "meetings_transcript": meetings_transcript,
 }
 WRITE_OPS = {
@@ -651,19 +816,22 @@ WRITE_OPS = {
     "cal_respond": cal_respond,
     "todo_create": todo_create, "todo_update": todo_update,
     "planner_create": planner_create, "planner_complete": planner_complete,
+    "planner_update": planner_update, "planner_details_update": planner_details_update,
 }
 WRITE_SCOPES = {
     **{op: "Mail.ReadWrite" for op in ("mail_mark_read", "mail_flag", "mail_categorize", "mail_move", "mail_delete",
                                   "mail_importance", "mail_folder_create")},
     **{op: "MailboxSettings.ReadWrite" for op in ("mail_rule_create", "mail_rule_delete")},
     "mailbox_auto_reply_set": "MailboxSettings.ReadWrite", "cal_respond": "Calendars.ReadWrite",
-    **{op: "Tasks.ReadWrite" for op in ("todo_create", "todo_update", "planner_create", "planner_complete")},
+    **{op: "Tasks.ReadWrite" for op in ("todo_create", "todo_update", "planner_create", "planner_complete",
+                                       "planner_update", "planner_details_update")},
 }
 OP_PACKS = {
     **{op: "mailbox" for op in ("mailbox_auto_reply_get", "mailbox_auto_reply_set",
                                 "mail_rules", "mail_rule_create", "mail_rule_delete")},
     **{op: "people" for op in ("cal_find_times", "cal_free_busy", "people_find")},
     **{op: "tasks" for op in ("todo_lists", "todo_tasks", "todo_task_get", "todo_create", "todo_update",
-                              "planner_plans", "planner_tasks", "planner_task_get", "planner_create", "planner_complete")},
+                              "planner_plans", "planner_tasks", "planner_task_get", "planner_create", "planner_complete",
+                              "planner_buckets", "planner_details", "planner_update", "planner_details_update")},
     **{op: "meetings" for op in ("meetings_list", "meetings_transcript")},
 }
