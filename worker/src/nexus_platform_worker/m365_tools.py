@@ -96,7 +96,7 @@ DESCRIPTIONS = {
     "m365_mail": (
         "E-mail do Microsoft 365 DO USUÁRIO (Outlook). Caixa compartilhada (recurso `shared_mail` do admin): "
         "passe `mailbox` = e-mail da caixa em QUALQUER ação abaixo, exceto resposta automática e regras; "
-        "sem `mailbox` é a caixa do próprio usuário. Os ids só valem na caixa de onde vieram. "
+        "sem `mailbox` é a caixa do próprio usuário. Os ids só valem na caixa de onde vieram: com o id de um evento de gatilho, passe `mailbox` só se o evento tiver `mailbox`. "
         "action=search: `query` (texto livre) ou filtros "
         "`folder` (inbox|sent|drafts|trash|archive|junk|outbox ou o id de QUALQUER pasta), `since` (ISO), "
         "`unread_only`, `limit` (1-25); devolve id/assunto/remetente/prévia. action=folders lista todas as "

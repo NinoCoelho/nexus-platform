@@ -34,6 +34,7 @@ class FakeGraph:
         self.chunks: list[str] = []
         self.batched: list[tuple[str, str, Any]] = []
         self.chat_status = 201
+        self.users_status: int | None = None  # forces this status on /users/ (shared mailbox) calls
 
     def _batch(self, request: httpx.Request) -> httpx.Response:
         import json as _j
@@ -56,6 +57,8 @@ class FakeGraph:
         if url.startswith(GRAPH):
             self.urls.append(url.removeprefix(GRAPH))
             if f"/users/{BOX}/" in url:  # a shared mailbox answers like the user's own
+                if self.users_status:
+                    return httpx.Response(self.users_status, json={"error": {"message": "SECRET-INTERNALS"}})
                 request = httpx.Request(request.method, url.replace(f"/users/{BOX}/", "/me/"),
                                         headers=request.headers, content=request.content)
         return self._handle(request)
@@ -1105,6 +1108,17 @@ async def test_shared_mailbox_gates(tmp_path: Path) -> None:
             r = await post(op, mailbox=BOX)
             assert r.status_code == 400 and r.json()["code"] == "mailbox_unsupported", (op, r.text)
         assert graph.urls == []
+
+
+async def test_shared_mailbox_errors_hint_at_the_wrong_mailbox(tmp_path: Path) -> None:
+    app, graph, _, _ = await _env(tmp_path, packs=["shared_mail"], grant="Mail.Read Mail.Read.Shared")
+    async with client(app) as c:
+        for status in (404, 403):
+            graph.users_status = status
+            r = await c.post("/internal/m365/mail_read", headers=_w(), json={"id": "AAA=", "mailbox": BOX})
+            assert r.status_code == status and "SECRET" not in r.text
+            assert "Full Access" in r.json()["error"]
+            assert ("without `mailbox`" in r.json()["error"]) is (status == 404)
 
 
 @pytest.mark.parametrize("bad", ["x@y.com/messages", "x@y.com?$top=1", "a b@y.com", "me", "x%2F@y.com", 7, "x@y.com/.."])

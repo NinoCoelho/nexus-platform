@@ -428,6 +428,10 @@ async def internal_m365(op: str, request: Request) -> JSONResponse:
             log.info("m365: %s failed: status=%s code=%s request-id=%s", op, exc.status,
                      exc.graph_code or "-", exc.request_id or "-")  # never the body
         error = str(exc)
+        if shared and exc.status == 404:
+            # first: a wrong `mailbox` for the id is likelier than a missing permission
+            error += (" — ids only work in the mailbox they came from: if this id came from an event or a"
+                      " search without `mailbox`, call again without `mailbox`")
         if shared and exc.status in (403, 404):
             error += (" — check that this account has Full Access to the shared mailbox"
                       " (sending also needs Send As or Send on Behalf)")
