@@ -28,3 +28,4 @@ Automated smoke test with **2 concurrent users**: vault/session/skills isolation
 | `idle_secs` | 1800 | shuts down a worker with no requests for this long |
 | `cap` | 16 | cap on simultaneous workers (LRU) |
 | `keep_alive_published_dashboards` | `true` | spares from idle shutdown the worker whose owner has a published dashboard (it is the one that rebuilds the TV snapshot: vault, workflow metrics). Reads on `/dashboards-pub` do not count as activity. The `cap` still applies: if exceeded, the worker is shut down and the gateway logs a warning. Unpublishing returns the worker to the normal rule. `false` = old behavior |
+| `cpus` | 4 | CPU quota of each worker, in cores (0 = none). Needs cgroup v2 and a delegated systemd unit, see `docs/worker-cpu-quota.md` |
