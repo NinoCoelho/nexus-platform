@@ -78,6 +78,12 @@ def main() -> int:
         install_assignment_hook(gateway_url, instance_token)
         install_notice_sender(gateway_url, instance_token)
 
+        from platform_core.workflows import python_stage
+
+        from nexus_platform_worker.python_runner import make_python_runner
+
+        python_stage.set_runner(make_python_runner(gateway_url, instance_token))
+
     def _without_local_tools(*args, **kwargs):
         registry = _orig(*args, **kwargs)
         try:

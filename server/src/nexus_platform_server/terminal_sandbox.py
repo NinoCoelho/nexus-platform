@@ -182,18 +182,18 @@ class SandboxBusy(RuntimeError):
 
 async def _real_docker(
     docker_bin: str, *args: str, timeout: float | None = None,
-    env: dict[str, str] | None = None
+    env: dict[str, str] | None = None, stdin: bytes | None = None
 ) -> tuple[int, bytes, bytes]:
     proc = await asyncio.create_subprocess_exec(
         docker_bin,
         *args,
         stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.PIPE,
-        stdin=asyncio.subprocess.DEVNULL,
+        stdin=asyncio.subprocess.DEVNULL if stdin is None else asyncio.subprocess.PIPE,
         env={**os.environ, **env} if env else None,
     )
     try:
-        out, err = await asyncio.wait_for(proc.communicate(), timeout=timeout)
+        out, err = await asyncio.wait_for(proc.communicate(stdin), timeout=timeout)
     except (asyncio.TimeoutError, asyncio.CancelledError):
         with contextlib.suppress(ProcessLookupError):
             proc.kill()
@@ -521,6 +521,7 @@ class TerminalSandbox:
         spill_dir: Path | None = None,
         on_chunk: ChunkFn | None = None,
         creds: dict[str, str] | None = None,
+        stdin: bytes | None = None,  # not combined with on_chunk
     ) -> ExecResult:
         creds = creds or {}
         # `-e NAME` without a value: docker copies it from the client's env, so the
@@ -558,7 +559,10 @@ class TerminalSandbox:
                     if stream_mask is not None:
                         stream_mask.flush()
                 else:
-                    rc, out, err = await self._docker(*argv, timeout=timeout_s + 15, **secret_env)
+                    stdin_kw: dict[str, Any] = {} if stdin is None else {"stdin": stdin}
+                    rc, out, err = await self._docker(
+                        *argv, timeout=timeout_s + 15, **secret_env, **stdin_kw
+                    )
             except asyncio.CancelledError:
                 await self.cancel(op_id)
                 raise

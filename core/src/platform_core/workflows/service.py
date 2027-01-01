@@ -28,11 +28,13 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
+from .. import i18n
 from ..connections import approval_grants
 from .blocks import connector_failure, llm_block, mark
 from .executor import TRIGGER_ONLY, Executor, GatePending, Handler, StageError, definition_hash
 from .expr import render
 from .model import ManifestError, Stage, Workflow, load_yaml
+from .python_stage import MAX_CODE_BYTES, MAX_INPUT_BYTES, Runner, file_error
 from .store import COMPLETED, FAILED, PAUSED, PENDING, RUNNING, WorkflowStore
 from .triggers import matches
 from ..secrets_substitute import resolve as resolve_secrets
@@ -121,6 +123,7 @@ def build_handlers(
     agent_turn: AgentTurn | None,
     mcp_call: McpCall | None = None,
     subflow_run: SubflowRun | None = None,
+    python_run: Runner | None = None,
 ) -> dict[str, Handler]:
     def env(ctx: dict[str, Any]) -> dict[str, Any]:
         return {"payload": ctx["payload"], "trigger": ctx["trigger"]}
@@ -201,6 +204,41 @@ def build_handlers(
         child_input = render(stage.config.get("input") or {}, env(ctx))
         return await subflow_run(str(stage.config["workflow"]), child_input, ctx)
 
+    def _python_code(stage: Stage) -> str:
+        if stage.config.get("code") is not None:
+            return str(stage.config["code"])  # never rendered: data only enters through `inputs`
+        path = stage.config.get("file")
+        if problem := file_error(path):
+            raise StageError(problem, retryable=False)
+        from .. import vault
+
+        target = vault.resolve_path(str(path))
+        if not target.is_file():
+            raise StageError(f"script {path!r} not found in the vault", retryable=False)
+        if target.stat().st_size > MAX_CODE_BYTES:
+            raise StageError(f"script {path!r} is larger than {MAX_CODE_BYTES} bytes", retryable=False)
+        return target.read_text(encoding="utf-8")
+
+    async def python(stage: Stage, ctx: dict[str, Any]) -> dict[str, Any]:
+        with _scoped(ctx):
+            # same rule as a connector write inside a workflow: nobody is there to answer
+            if not (approval_grants.yolo(unattended=True)
+                    or approval_grants.workflow_auto(APPROVAL_WORKFLOW.get() or "")):
+                raise StageError(i18n.t("approvals.workflow_blocked", i18n.current_language()),
+                                 {"error_code": "approval_required"}, retryable=False)
+            if python_run is None:
+                raise StageError("python stages are not available here", retryable=False)
+            inputs = render(stage.config.get("input") or {}, env(ctx))
+            if len(json.dumps(inputs, default=str).encode()) > MAX_INPUT_BYTES:
+                raise StageError(f"'input' is larger than {MAX_INPUT_BYTES} bytes", retryable=False)
+            return await python_run({
+                "code": _python_code(stage),
+                "inputs": inputs,
+                "timeout_seconds": stage.config.get("timeout_seconds"),
+                "workflow_id": ctx.get("workflow_id", ""),
+                "stage_id": stage.id,
+            })
+
     async def gate(stage: Stage, ctx: dict[str, Any]) -> dict[str, Any]:
         raise GatePending(
             str(render(stage.config.get("prompt", "Approval required"), env(ctx))),
@@ -217,7 +255,7 @@ def build_handlers(
 
     return {
         "tool": tool, "agent": agent, "gate": gate, "branch": branch, "wait": wait,
-        "mcp_tool": mcp_tool, "subflow": subflow,
+        "mcp_tool": mcp_tool, "subflow": subflow, "python": python,
     }
 
 
@@ -230,6 +268,7 @@ class WorkflowService:
         tool_call: ToolCall | None = None,
         agent_turn: AgentTurn | None = None,
         mcp_call: McpCall | None = None,
+        python_run: Runner | None = None,
         sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
         allowed: Callable[[], bool] = lambda: True,
         on_gate: Callable[[dict[str, Any]], Awaitable[None] | None] | None = None,
@@ -246,7 +285,7 @@ class WorkflowService:
         self.allowed = allowed
         self._vault_root = vault_root
         self.executor = Executor(
-            store, build_handlers(tool_call, agent_turn, mcp_call, self._run_subflow), sleep=sleep
+            store, build_handlers(tool_call, agent_turn, mcp_call, self._run_subflow, python_run), sleep=sleep
         )
         self._tasks: dict[str, asyncio.Task[Any]] = {}
         self._slots = asyncio.Semaphore(max_concurrent_runs) if max_concurrent_runs > 0 else None
@@ -459,6 +498,8 @@ class WorkflowService:
                 elif s.type == "mcp_tool":
                     what = f"{s.config.get('server')} {s.config.get('tool')}"
                     out.append({"stage": sid, "kind": "maybe", "what": what})
+                elif s.type == "python":
+                    out.append({"stage": sid, "kind": "maybe", "what": "python"})
                 elif s.type == "agent":
                     out.append({"stage": sid, "kind": "maybe", "what": "agent"})
                 elif s.type == "subflow":

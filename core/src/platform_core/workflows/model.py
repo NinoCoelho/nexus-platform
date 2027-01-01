@@ -6,8 +6,9 @@
 """Workflow manifest: parsing and static validation (``dry_run``).
 
 A workflow definition is YAML living in the vault. Stage types are a closed
-set; there is deliberately no ``python_import``: stages can only call tools,
-agents, gates and sub-flows that the platform already exposes.
+set; there is deliberately no ``python_import``: stages call tools, agents, gates
+and sub-flows that the platform already exposes, and ``python`` code runs only in
+the server sandbox, never in this process.
 """
 
 from __future__ import annotations
@@ -19,10 +20,11 @@ from typing import Any
 import yaml
 
 from .expr import ExprError, compile_expr, referenced_outputs, template_errors
+from .python_stage import MAX_CODE_BYTES, file_error
 
 # Reasoning levels an agent stage may pin ("auto" = the model/gateway default).
 REASONING_CHOICES = frozenset({"auto", "off", "low", "medium", "high", "max"})
-STAGE_TYPES = {"tool", "agent", "gate", "branch", "wait", "subflow", "mcp_tool"}
+STAGE_TYPES = {"tool", "agent", "gate", "branch", "wait", "subflow", "mcp_tool", "python"}
 # Only triggers that actually fire. Accepting a type that nothing dispatches
 # would let a workflow validate, activate and then silently never run.
 TRIGGER_TYPES = {"manual", "api", "cron", "webhook", "kanban", "vault", "flow", "hook", "satellite", "m365", "google"}
@@ -226,6 +228,32 @@ def connector_config_error(cfg: dict[str, Any], source: str = "m365") -> str | N
     return None
 
 
+def _check_python(s: Stage) -> list[str]:
+    errs: list[str] = []
+    code, file = s.config.get("code"), s.config.get("file")
+    if (code is None) == (file is None):
+        errs.append(f"stage {s.id}: python stage needs exactly one of 'code' or 'file'")
+    elif code is not None:
+        if not isinstance(code, str) or not code.strip():
+            errs.append(f"stage {s.id}: 'code' must be Python source")
+        elif len(code.encode()) > MAX_CODE_BYTES:
+            errs.append(f"stage {s.id}: 'code' is larger than {MAX_CODE_BYTES} bytes")
+        else:
+            try:
+                compile(code, f"<stage {s.id}>", "exec")  # syntax only, nothing runs
+            except (SyntaxError, ValueError) as e:
+                line = getattr(e, "lineno", None)
+                errs.append(f"stage {s.id}: code: {getattr(e, 'msg', e)}" + (f" (line {line})" if line else ""))
+    elif problem := file_error(file):
+        errs.append(f"stage {s.id}: {problem}")
+    if not isinstance(s.config.get("input", {}), dict):
+        errs.append(f"stage {s.id}: python 'input' must be a mapping")
+    timeout = s.config.get("timeout_seconds")
+    if timeout is not None and (not isinstance(timeout, int) or isinstance(timeout, bool) or timeout < 1):
+        errs.append(f"stage {s.id}: 'timeout_seconds' must be a positive integer")
+    return errs
+
+
 def validate(wf: Workflow) -> list[str]:
     """Static checks (the ``dry_run``): ids, types, refs, cycles, expressions."""
     errs: list[str] = []
@@ -306,6 +334,8 @@ def validate(wf: Workflow) -> list[str]:
             errs.append(f"stage {s.id}: subflow 'input' must be a mapping")
         if s.type == "mcp_tool" and not (s.config.get("server") and s.config.get("tool")):
             errs.append(f"stage {s.id}: mcp_tool stage needs 'server' and 'tool'")
+        if s.type == "python":
+            errs.extend(_check_python(s))
         if "pin" in s.config and not isinstance(s.config["pin"], dict):
             errs.append(f"stage {s.id}: 'pin' must be a mapping (its keys become the stage outputs in test runs)")
     for t in wf.triggers:

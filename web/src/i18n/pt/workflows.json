@@ -334,8 +334,8 @@
   "workflows.ed.trig.rotateConfirm": "Gerar um novo endereço de webhook? O endereço atual para de funcionar na hora e não pode ser recuperado.",
   "workflows.auto.title": "Execução automática (YOLO)",
   "workflows.auto.enable": "Ligar",
-  "workflows.auto.ask": "Este workflow altera dados. Com a execução automática, ele faz estas etapas sem perguntar. Sem ela, elas falham.",
+  "workflows.auto.ask": "Este workflow altera dados. Com a execução automática, ele faz estas etapas sem perguntar. Sem ela, elas falham. Em etapas Python, editar o workflow ou o arquivo .py muda o que roda sem nova confirmação.",
   "workflows.auto.maybe": "pode alterar dados ({what})",
-  "workflows.auto.help": "Roda as etapas que alteram dados sem pedir confirmação",
+  "workflows.auto.help": "Roda as etapas que alteram dados sem pedir confirmação. Em etapas Python, editar o workflow ou o arquivo .py muda o que roda sem nova confirmação.",
   "workflows.auto.byYolo": "Já ligada pelo YOLO em agentes agendados (Configurações)"
 }

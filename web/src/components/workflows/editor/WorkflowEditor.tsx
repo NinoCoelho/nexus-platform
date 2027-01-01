@@ -296,6 +296,11 @@ export default function WorkflowEditor({ id, onBack, draft }: Props) {
       <Combobox aria-label={label} value={String(value ?? "")} allowCustom onChange={(v) => onChange(v || undefined)}
         options={all.filter((w) => w.id !== id).map((w) => ({ value: w.id, label: w.name || w.id, hint: w.id }))} />
     ),
+    // plain textarea, no variable picker: `${...}` is never expanded in code, data comes through `inputs`
+    code: ({ value, onChange, label }) => (
+      <textarea aria-label={label} className="input textarea mono" rows={12} spellCheck={false} value={String(value ?? "")}
+        onChange={(e) => onChange(e.target.value || undefined)} />
+    ),
   }), [all, id, bots, modelOpts, t]);
 
   // ---- keyboard: Ctrl/Cmd+S, Ctrl/Cmd+Z, Shift+Ctrl/Cmd+Z / Y ----

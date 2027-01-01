@@ -22,7 +22,7 @@ export interface WfDoc {
   [key: string]: Json;
 }
 
-export const STAGE_TYPES = ["tool", "agent", "gate", "branch", "wait", "subflow", "mcp_tool"] as const;
+export const STAGE_TYPES = ["tool", "agent", "gate", "branch", "wait", "subflow", "mcp_tool", "python"] as const;
 export const ID_RE = /^[a-z][a-z0-9_-]{0,63}$/;
 
 export type FieldKind = "text" | "textarea" | "json" | "list" | "number";
@@ -37,6 +37,7 @@ export const FIELDS: Record<string, FieldSpec[]> = {
   wait: [{ key: "seconds", kind: "number" }],
   subflow: [{ key: "workflow", kind: "text", required: true }, { key: "input", kind: "json" }],
   branch: [],
+  python: [{ key: "code", kind: "textarea" }, { key: "file", kind: "text" }, { key: "input", kind: "json" }, { key: "timeout_seconds", kind: "number" }],
 };
 
 const DEFAULTS: Record<string, Record<string, Json>> = {
@@ -47,6 +48,7 @@ const DEFAULTS: Record<string, Record<string, Json>> = {
   wait: { seconds: 60 },
   subflow: { workflow: "", input: {} },
   branch: {},
+  python: { code: "result = inputs", input: {} },
 };
 
 export const stagesOf = (doc: WfDoc | null): StageDoc[] => (Array.isArray(doc?.stages) ? (doc!.stages as StageDoc[]) : []);

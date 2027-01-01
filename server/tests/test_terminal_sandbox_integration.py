@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import shlex
 import shutil
 import subprocess
 from pathlib import Path
@@ -23,6 +24,7 @@ import uvicorn
 
 from conftest import make_config
 from nexus_platform_server.app import create_app
+from nexus_platform_server.routes_workflow_python import _BOOTSTRAP
 from nexus_platform_server.terminal_sandbox import TerminalPolicy, TerminalSandbox
 
 IMAGE = "nexus-terminal:latest"
@@ -228,3 +230,17 @@ async def test_filtered_network_with_real_docker(tmp_path: Path):
         await sb.remove("egssrf")
         await sb.shutdown()
         subprocess.run(["docker", "network", "rm", "nexus-term-internal"], capture_output=True)
+
+
+async def test_workflow_python_bootstrap_with_real_docker(tmp_path: Path):
+    """The ``python`` workflow stage: script and inputs on stdin, result after the marker."""
+    sb = TerminalSandbox(image=IMAGE)
+    try:
+        r = await sb.exec(
+            user_id="inttest", op_id="py1", command=f"python -I -c {shlex.quote(_BOOTSTRAP)}",
+            cwd=None, timeout_s=20, workspace=tmp_path / "ws", policy=TerminalPolicy(),
+            stdin=json.dumps({"code": "result = inputs['a'] + 1", "inputs": {"a": 1}, "marker": "M:"}).encode(),
+        )
+        assert r.ok and r.stdout == "\nM:2"
+    finally:
+        await sb.remove("inttest")

@@ -334,8 +334,8 @@
   "workflows.ed.trig.rotateConfirm": "¿Generar una nueva dirección de webhook? La actual deja de funcionar de inmediato y no se puede recuperar.",
   "workflows.auto.title": "Ejecución automática (YOLO)",
   "workflows.auto.enable": "Activar",
-  "workflows.auto.ask": "Este flujo modifica datos. Con la ejecución automática hace estos pasos sin preguntar. Sin ella, fallan.",
+  "workflows.auto.ask": "Este flujo modifica datos. Con la ejecución automática hace estos pasos sin preguntar. Sin ella, fallan. En pasos Python, editar el flujo o el archivo .py cambia lo que se ejecuta sin nueva confirmación.",
   "workflows.auto.maybe": "puede modificar datos ({what})",
-  "workflows.auto.help": "Ejecuta los pasos que modifican datos sin pedir confirmación",
+  "workflows.auto.help": "Ejecuta los pasos que modifican datos sin pedir confirmación. En pasos Python, editar el flujo o el archivo .py cambia lo que se ejecuta sin nueva confirmación.",
   "workflows.auto.byYolo": "Ya activada por YOLO en agentes programados (Ajustes)"
 }
