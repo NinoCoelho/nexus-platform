@@ -334,8 +334,8 @@
   "workflows.ed.trig.rotateConfirm": "Generate a new webhook address? The current one stops working right away and can't be recovered.",
   "workflows.auto.title": "Automatic execution (YOLO)",
   "workflows.auto.enable": "Turn on",
-  "workflows.auto.ask": "This workflow changes data. With automatic execution it runs these steps without asking. Without it, they fail.",
+  "workflows.auto.ask": "This workflow changes data. With automatic execution it runs these steps without asking. Without it, they fail. For Python steps, editing the workflow or the .py file changes what runs without a new confirmation.",
   "workflows.auto.maybe": "may change data ({what})",
-  "workflows.auto.help": "Runs the data-changing steps without asking for confirmation",
+  "workflows.auto.help": "Runs the data-changing steps without asking for confirmation. For Python steps, editing the workflow or the .py file changes what runs without a new confirmation.",
   "workflows.auto.byYolo": "Already on through YOLO for scheduled agents (Settings)"
 }

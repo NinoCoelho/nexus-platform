@@ -191,6 +191,7 @@ export function stageSummary(s: StageDoc): string {
     case "gate": return cut(String(s.prompt ?? ""));
     case "wait": return s.seconds ? `${s.seconds}s` : "";
     case "subflow": return String(s.workflow ?? "");
+    case "python": return cut(String(s.file ?? s.code ?? "").trim().split("\n")[0]);
     default: return "";
   }
 }

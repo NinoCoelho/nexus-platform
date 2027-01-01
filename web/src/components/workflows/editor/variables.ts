@@ -15,7 +15,7 @@ const EVENT_TYPES = new Set(["kanban", "vault", "flow", "hook", "satellite", "m3
 const TOP_LEVEL: Record<string, string[]> = { manual: ["input"], api: ["input"], webhook: ["body"] };
 
 const OUTPUTS: Record<string, string[]> = {
-  tool: ["result"], mcp_tool: ["result"], agent: ["text"], subflow: ["run_id", "outputs"], wait: ["waited_s"],
+  tool: ["result"], mcp_tool: ["result"], agent: ["text"], subflow: ["run_id", "outputs"], python: ["result", "stdout"], wait: ["waited_s"],
 };
 
 export function triggerVariables(triggers: { type: string }[], catalog: Record<string, TriggerDef>): Variable[] {

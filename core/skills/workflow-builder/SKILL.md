@@ -1,6 +1,6 @@
 ---
 name: workflow-builder
-description: "Create, validate, activate and monitor workflows (multi-step DAGs with tool, agent, approval, subflow or MCP stages and manual, cron, webhook, kanban, vault, flow, hook, satellite or Microsoft 365 (new mail, upcoming meeting) triggers) with workflow_manage. Use when the user asks to automate a multi-step process, chain tools, add an approval step, or run something on a schedule or from a webhook. Skip for a single recurring prompt (use manage_heartbeat) or a one-off calendar reminder."
+description: "Create, validate, activate and monitor workflows (multi-step DAGs with tool, agent, approval, subflow, MCP or Python stages and manual, cron, webhook, kanban, vault, flow, hook, satellite or Microsoft 365 (new mail, upcoming meeting) triggers) with workflow_manage. Use when the user asks to automate a multi-step process, chain tools, add an approval step, or run something on a schedule or from a webhook. Skip for a single recurring prompt (use manage_heartbeat) or a one-off calendar reminder."
 type: procedure
 role: automation
 platform: nexus
@@ -41,7 +41,7 @@ triggers:
   - {type: cron, schedule: "0 9 * * *"}   # or: manual, webhook (see Triggers)
 stages:
   - id: fetch
-    type: tool               # tool | agent | gate | branch | wait | subflow | mcp_tool
+    type: tool               # tool | agent | gate | branch | wait | subflow | mcp_tool | python
     tool: http_call
     args: {url: "https://example.com/api"}
     retry: {max_attempts: 3, backoff_s: 5}
@@ -83,6 +83,14 @@ Subflows cannot contain gates, must not cycle and nest at most 3 levels. An
 `mcp_tool` stage calls a configured MCP server tool: `{id: call, type: mcp_tool,
 server: <server>, tool: <name>, args: {...}}` — the server must be connected in
 Configurações → MCP.
+
+**Python.** A `python` stage runs a script in the server sandbox:
+`{id: sum, type: python, code: "result = sum(inputs['values'])", input: {values: "${payload.outputs.fetch.result}"}}`.
+Use `file: scripts/x.py` (vault) instead of `code` for longer scripts. The script reads
+`inputs` and sets `result` (JSON); output is `{result, stdout}`. Never write `${...}` or
+`$SECRET` inside the code (not expanded): use `input` and `os.environ["NAME"]`. It fails
+unless the group has the server terminal and a person turned on the workflow's
+"Automatic execution" (you cannot turn it on): tell the user.
 
 **Agent routing.** An agent stage can choose the path: add `choose: [urgent, normal, spam]`
 (2-12 lowercase labels) and optionally `default: normal`. The agent ends its reply with

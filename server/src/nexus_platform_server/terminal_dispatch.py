@@ -245,6 +245,8 @@ async def _execute(
     auto_confirmed: bool,
     on_chunk: Callable[[str, bytes], None] | None = None,
     secrets: dict[str, str] | None = None,
+    stdin: bytes | None = None,
+    audit_command: str | None = None,
 ) -> JSONResponse:
     user_id = str(user["id"])
     home = Path(str(user["home_path"]))
@@ -263,6 +265,7 @@ async def _execute(
             spill_dir=home / ".nexus-platform" / "vault" / ".tool-cache",
             **({"on_chunk": on_chunk} if on_chunk is not None else {}),
             **({"creds": secrets} if secrets else {}),
+            **({"stdin": stdin} if stdin is not None else {}),
         )
     )
     try:
@@ -291,7 +294,7 @@ async def _execute(
     store.insert_terminal_audit(
         user_id=user_id,
         op_id=op_id,
-        command=command,
+        command=audit_command or command,
         cwd=cwd or WORKSPACE,
         exit_code=result.exit_code,
         status=status,

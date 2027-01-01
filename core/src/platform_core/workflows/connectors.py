@@ -83,6 +83,12 @@ def builtin_connectors() -> list[dict[str, Any]]:
         node("subflow", "Subflow", "workflow", "subflow", "Run another workflow and use its result.",
              s({"workflow": {"type": "string", "x-widget": "workflow", "title": "Workflow"},
                 "input": {"type": "object", "title": "Input"}}, ["workflow"]), "subflow", "run_id, outputs", True),
+        node("python", "Python", "code", "python", "Run a Python script in the server sandbox (needs the server terminal for your group and automatic execution). "
+             "Read `inputs`, set `result`. Fill either the code or a .py file of the vault.",
+             s({"code": {"type": "string", "x-widget": "code", "title": "Code", "default": "result = inputs"},
+                "file": {"type": "string", "title": "Vault file (.py)"},
+                "input": {"type": "object", "title": "Input"},
+                "timeout_seconds": {"type": "integer", "title": "Timeout (seconds)", "minimum": 1}}), "python", "result, stdout", True),
     ]
 
 

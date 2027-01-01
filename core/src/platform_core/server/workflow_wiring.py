@@ -23,6 +23,7 @@ from typing import Any
 
 from ..home import root as home_root
 from ..home import vault_root
+from ..workflows import python_stage
 from ..workflows.service import WorkflowService
 from ..workflows.store import WorkflowStore
 
@@ -132,6 +133,12 @@ def start_workflows(app: Any, agent: Any, sessions: Any) -> WorkflowService | No
                 raise RuntimeError(res.to_text()[:500])
             return res.to_text()
 
+        async def python_run(request: dict[str, Any]) -> dict[str, Any]:
+            runner = python_stage.get_runner()  # the worker registers it; resolved per call
+            if runner is None:
+                raise RuntimeError("python stages need the server sandbox, which is not available here")
+            return await runner(request)
+
         async def on_gate(info: dict[str, Any]) -> None:
             await _notify_gate(sessions, info)
 
@@ -139,6 +146,7 @@ def start_workflows(app: Any, agent: Any, sessions: Any) -> WorkflowService | No
 
         svc = WorkflowService(
             store, vault_root, tool_call=tool_call, agent_turn=agent_turn, mcp_call=mcp_call,
+            python_run=python_run,
             allowed=lambda: host_policy.feature_allowed("can_workflows"),
             on_gate=on_gate, on_gate_closed=_notice_gate_closed, on_failed=_notice_failed,
             queued=os.environ.get("NEXUS_PLATFORM_EVENT_QUEUE") == "1",
