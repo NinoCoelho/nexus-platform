@@ -1488,7 +1488,8 @@ def _credentials_block() -> str:
         "in `terminal` commands — `$NAME` is injected as an environment "
         "variable before execution so the shell expands it naturally. Only the "
         "credentials the command names are injected: scripts must mention the "
-        'name in the command itself (e.g. `os.environ["NAME"]`). The raw value '
+        'name in the command itself (e.g. `os.environ["NAME"]`), spelled as the '
+        "script reads it (`NAME` and `NEXUS_PLATFORM_CRED_NAME` both work). The raw value "
         "is never sent to you (terminal output masks it)."
     )
     lines.append("")
