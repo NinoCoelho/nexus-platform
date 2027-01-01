@@ -352,6 +352,7 @@ class TerminalSandbox:
         workspace: Path,
         policy: TerminalPolicy,
         egress_token: str | None = None,
+        user: str | None = None,
     ) -> list[str]:
         """Arguments of ``docker run`` — the single source of the security posture.
 
@@ -366,7 +367,7 @@ class TerminalSandbox:
         """
         # Linux: the bind mount owner is the gateway UID; Docker Desktop (macOS)
         # translates ownership on its own and rejects an arbitrary uid in some cases.
-        uid_gid = _container_uid_gid()
+        uid_gid = user or _container_uid_gid()
         filtered = bool(policy.egress_allow)
         if filtered and not egress_token:
             raise ValueError("filtered network requires the egress proxy token")
@@ -422,13 +423,24 @@ class TerminalSandbox:
             if policy.egress_allow:
                 token = await self._provision_egress(user_id, policy)
             rc, _, err = await self._docker(
-                *self.run_args(user_id, workspace, policy, token), timeout=60
+                *self.run_args(user_id, workspace, policy, token, user=await self._run_user()),
+                timeout=60,
             )
             if rc != 0:
                 raise SandboxUnavailable(
                     "could not start the sandbox: " + err.decode("utf-8", "replace")[:300]
                 )
             self._ready.add(user_id)
+
+    async def _run_user(self) -> str:
+        """Container user that owns the gateway's files (bind mounts).
+
+        Under rootless docker that is the container's ``0:0``; the gateway's own uid
+        maps to a subuid there, which can neither write ``/workspace`` nor read the
+        proxy rules. Root in the container stays capless and unprivileged on the host.
+        """
+        rc, out, _ = await self._docker("info", "--format", "{{.SecurityOptions}}", timeout=10)
+        return "0:0" if rc == 0 and b"name=rootless" in out else _container_uid_gid()
 
     # --- filtered network (egress proxy with domain list) ------------------
     # `--internal` network (no route to the outside) + proxy sidecar attached to it and to the
@@ -475,11 +487,9 @@ class TerminalSandbox:
             if rc != 0:
                 raise SandboxUnavailable("failed to create the internal network: " + err.decode()[:200])
         await self._docker("rm", "-f", EGRESS_NAME, timeout=30)
-        # The proxy reads the gateway's 0600 rules.json. Under rootless docker the
-        # gateway user is the container's 0:0; any other uid is a subuid that cannot
-        # read it, and every request is denied with 407.
-        rc, out, _ = await self._docker("info", "--format", "{{.SecurityOptions}}", timeout=10)
-        proxy_user = "0:0" if rc == 0 and b"name=rootless" in out else _container_uid_gid()
+        # The proxy reads the gateway's 0600 rules.json: with any other uid every
+        # request is denied with 407.
+        proxy_user = await self._run_user()
         rc, _, err = await self._docker(
             "run", "-d", "--init", "--name", EGRESS_NAME, "--network", EGRESS_NET,
             "--user", proxy_user,
