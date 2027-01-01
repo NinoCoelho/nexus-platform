@@ -1239,6 +1239,7 @@ Keywords: terminal, terminal_job, filesystem, net_check, sys_check, socket, list
 
 Implemented in `core/src/platform_core/agent/tool_discovery.py`. Instead of sending ~46 tool schemas (~15K tokens) on every LLM call, only a core set is advertised; everything else stays dispatchable but hidden, and `tool_search` returns full schemas in its result text.
 
+- The tool list is read before every model request, so a tool `tool_search` just loaded is callable in the same turn. Releases up to v0.32.1 read it once per turn: the tool only appeared on the next turn, the model repeated `tool_search` / `notify_user` until the loop guard stopped the turn (mostly workflow agent steps, which have a single turn). Fix there: update the server.
 - `tool_search(query?, names?)`: keyword-ranks hidden tools (name match +5, description word +2, prefix +1); `names=[...]` fetches exact schemas. Top-k is 4.
 - Default core set (`_DEFAULT_CORE`): `ask_user`, `notify_user`, `page`, `terminal`, `vault_read/write/list/search`, `workspace_transfer`, `skills_list`, `skill_view`, `skill_manage`, `spawn_subagents`, `bot_consult`, `context_status`, `history_recall`, `tool_search`, `list_devices`, `desktop_observe`, `desktop_act`, `plan`, `kb_search`, `kb_read`, `kb_propose`, `agent_delegate`, `delegate_status`. Names not registered are inert.
 - Host late-core (`_HOST_LATE_CORE`): `list_devices`, `desktop_observe`, `desktop_act` are registered by the worker after the core registry is built; advertising is by handler presence at call time.
@@ -1803,6 +1804,8 @@ Symptom: the bot calls the same tool again and again, keeps announcing instead o
 - History sent to the model folds runs of identical call/result pairs into one with a count, so old repeats do not feed the loop.
 - Text loops: `anti_repeat_threshold = 200` aborts a stream stuck repeating a short pattern; `max_iterations` (default 32) caps tool rounds per turn (then "keep going?" up to `max_limit_extensions`).
 - Prompt rule "Dead ends - two strikes": the same approach failed twice, or 3 tool calls in a row made no progress, so stop, state the blocker in one sentence, then try a genuinely different approach or ask the user; never probe ports/hosts to discover an API.
+
+If the bot loops right after `tool_search` on a server at v0.32.1 or older, that is the stale tool list (see "tool discovery"): update the server.
 
 What it does NOT catch: loops where the arguments or results differ each time (e.g. polling with changing output, different queries). Fixes: start a new chat (a long history full of repeats reinforces the loop), use a stronger model or `temperature = 0`, lower `max_iterations`, make sure a tool the prompt names is in the core set (see gotcha 14), and for long jobs use `terminal_job` and read its log instead of re-running.
 

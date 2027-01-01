@@ -188,3 +188,12 @@ class LLMProvider(ABC):
 
     async def aclose(self) -> None:
         return
+
+
+def history_tool_stubs(messages: list[ChatMessage]) -> list[ToolSpec]:
+    """Bare specs for the tools already called in ``messages``."""
+    names = sorted({tc.name for m in messages for tc in (m.tool_calls or [])})
+    return [
+        ToolSpec(name=n, description=n, parameters={"type": "object", "properties": {}})
+        for n in names
+    ]

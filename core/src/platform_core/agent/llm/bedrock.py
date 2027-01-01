@@ -33,6 +33,7 @@ from .types import (
     StopReason,
     StreamEvent,
     ToolCall,
+    history_tool_stubs,
 )
 
 
@@ -189,7 +190,11 @@ class BedrockProvider(LLMProvider):
             },
         }
 
-        encoded_tools = [_encode_tool_bedrock(t) for t in tools] if tools else []
+        # Converse rejects toolUse blocks without a toolConfig and has no "none"
+        # choice: declare the used names; the repeat guard rejects any call.
+        encoded_tools = [
+            _encode_tool_bedrock(t) for t in tools or history_tool_stubs(messages)
+        ]
         from .prompt_cache import (
             bedrock_supports_cache,
             bedrock_system_and_tools,
