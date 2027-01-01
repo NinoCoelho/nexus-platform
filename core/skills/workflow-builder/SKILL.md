@@ -146,6 +146,12 @@ A `gate` that pauses a run sends the user a notification (in-app and push).
   retries `failed`/`blocked` entries, at most twice each, never this workflow's own. To retry another
   workflow's truncated runs: `{action: retry, workflow_id: <id>, error_code: truncated}`.
 
+## Formatted messages
+
+Teams, e-mail, calendar and Google Chat steps send plain text unless the step's args have
+`format: markdown` (bold, italic, `# title`, lists, `[text](https://...)`). `send_channel` also takes
+`subject`. Keep `format` off when the body is mostly untrusted variables.
+
 ## Steps that change data
 
 Connector writes (`m365_*`, `gmail`, `gcalendar`, `gdrive`, ..., REST operations) never show a card inside a run.

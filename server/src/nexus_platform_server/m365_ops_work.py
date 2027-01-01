@@ -26,6 +26,7 @@ from .graph import GraphClient, GraphError
 from .m365_ops import (
     _IMPORTANCE, _WELL_KNOWN_FOLDERS, OpError, _addr, _box, _check, _emails, _get, _id, _limit, _send, _text,
 )
+from .rich_text import is_markdown, to_html
 
 MAX_BATCH = 50
 _FLAGS = ("notFlagged", "flagged", "complete")
@@ -322,8 +323,12 @@ async def mailbox_auto_reply_set(graph: GraphClient, a: dict[str, Any]) -> dict[
         msg = a.get("message")
         if not str(msg or "").strip():
             raise OpError("message is required")
-        s |= {"externalAudience": audience, "internalReplyMessage": _reply_html(msg),
-              "externalReplyMessage": _reply_html(a.get("external_message") or msg)}
+        render = _reply_html
+        if is_markdown(a, OpError):
+            def render(text: Any) -> str:
+                return to_html(str(text or "")[:10_000])
+        s |= {"externalAudience": audience, "internalReplyMessage": render(msg),
+              "externalReplyMessage": render(a.get("external_message") or msg)}
     if status == "scheduled":
         tz = str(a.get("timezone") or "UTC")[:64]
         if not (a.get("start") and a.get("end")):

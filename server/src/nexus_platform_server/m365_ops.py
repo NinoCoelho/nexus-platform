@@ -16,6 +16,7 @@ Authorization is Graph's own: the user's token can only reach what the user can.
 from __future__ import annotations
 
 import asyncio
+import html
 import logging
 import re
 import time
@@ -25,6 +26,7 @@ from urllib.parse import quote
 
 from .graph import GraphClient, GraphError, failure_info, is_personal_site, site_ref_from_link
 from .kb_extractors import SUPPORTED, ExtractError, extract_markdown
+from .rich_text import is_markdown, to_html
 
 log = logging.getLogger(__name__)
 
@@ -664,9 +666,12 @@ def _message(a: dict[str, Any]) -> tuple[dict[str, Any], list[str]]:
     body = str(a.get("body") or "")
     if len(body) > 200_000:
         raise OpError("body too large")
+    is_html = bool(a.get("html"))
+    if is_markdown(a, OpError):
+        body, is_html = to_html(body), True
     msg = {
         "subject": str(a.get("subject") or "")[:255],
-        "body": {"contentType": "HTML" if a.get("html") else "Text", "content": body},
+        "body": {"contentType": "HTML" if is_html else "Text", "content": body},
         "toRecipients": _recips(to), "ccRecipients": _recips(cc), "bccRecipients": _recips(bcc),
     }
     if a.get("importance") is not None:
@@ -691,12 +696,39 @@ async def mail_draft(graph: GraphClient, a: dict[str, Any]) -> dict[str, Any]:
     return {"draft_id": d.get("id"), "link": d.get("webLink"), "saved_in": "Drafts (not sent)"}
 
 
+async def _send_composed(graph: GraphClient, a: dict[str, Any], mid: str, action: str,
+                         payload: dict[str, Any] | None = None) -> None:
+    """Reply/forward with formatted text. Graph's ``comment`` is not HTML and sending a
+    ``body`` would drop the quoted history, so: Outlook builds the draft, our HTML goes on
+    top of it and the draft is sent (needs Mail.ReadWrite, checked by the route)."""
+    ours = to_html(str(a.get("body") or "")[:200_000])
+    draft = await _send(graph, "POST", f"{_box(a)}/messages/{mid}/{action}", payload)
+    did = _id(draft.get("id"), "draft id")
+    try:
+        quoted = draft.get("body") or {}
+        content = str(quoted.get("content") or "")
+        if str(quoted.get("contentType") or "").lower() != "html":
+            content = html.escape(content).replace("\n", "<br>")
+        at = re.search(r"<body\b[^>]*>", content, re.IGNORECASE)
+        cut = at.end() if at else 0
+        await _send(graph, "PATCH", f"{_box(a)}/messages/{did}", {"body": {
+            "contentType": "HTML", "content": f"{content[:cut]}<div>{ours}</div><br>{content[cut:]}"}})
+        await _send(graph, "POST", f"{_box(a)}/messages/{did}/send")
+    except OpError as exc:
+        raise OpError(f"{exc} — nothing was sent; an unsent draft was left in Drafts", exc.status,
+                      exc.graph_code, exc.request_id) from None
+
+
 async def mail_send(graph: GraphClient, a: dict[str, Any]) -> dict[str, Any]:
     reply_to = a.get("reply_to_id")
     if reply_to:
         if a.get("importance") is not None:
             raise OpError("importance cannot be set on a reply")
         action = "replyAll" if a.get("reply_all") else "reply"
+        if is_markdown(a, OpError):
+            await _send_composed(graph, a, _id(reply_to, "reply_to_id"),
+                                 "createReplyAll" if a.get("reply_all") else "createReply")
+            return {"sent": True, "reply": action}
         await _send(graph, "POST", f"{_box(a)}/messages/{_id(reply_to, 'reply_to_id')}/{action}",
                     {"comment": str(a.get("body") or "")[:200_000]})
         return {"sent": True, "reply": action}
@@ -715,6 +747,9 @@ async def mail_forward(graph: GraphClient, a: dict[str, Any]) -> dict[str, Any]:
         raise OpError("to is required")
     if len(to) > MAX_RECIPIENTS:
         raise OpError(f"at most {MAX_RECIPIENTS} recipients")
+    if is_markdown(a, OpError):
+        await _send_composed(graph, a, _id(a.get("id"), "id"), "createForward", {"toRecipients": _recips(to)})
+        return {"sent": True, "forwarded_to": to}
     await _send(graph, "POST", f"{_box(a)}/messages/{_id(a.get('id'), 'id')}/forward",
                 {"toRecipients": _recips(to), "comment": str(a.get("body") or "")[:200_000]})
     return {"sent": True, "forwarded_to": to}
@@ -724,12 +759,22 @@ def _teams_body(a: dict[str, Any]) -> dict[str, Any]:
     text = str(a.get("body") or "").strip()
     if not text:
         raise OpError("body is required")
+    kind = "text"
+    if is_markdown(a, OpError):
+        text, kind = to_html(text), "html"
     if len(text) > MAX_TEAMS_CHARS:
         raise OpError("message too large (28000 characters max)", 413)
-    return {"body": {"contentType": "text", "content": text}}
+    return {"body": {"contentType": kind, "content": text}}
+
+
+def _no_subject(a: dict[str, Any]) -> None:
+    if a.get("subject"):
+        raise OpError("subject only exists on channel posts; in a chat start the body with '# Title' "
+                      "and format=markdown")
 
 
 async def teams_chat_send(graph: GraphClient, a: dict[str, Any]) -> dict[str, Any]:
+    _no_subject(a)
     m = await _send(graph, "POST", f"/chats/{_id(a.get('chat_id'), 'chat_id')}/messages", _teams_body(a))
     return {"sent": True, "message_id": m.get("id"), "link": m.get("webUrl")}
 
@@ -739,6 +784,7 @@ async def teams_direct_send(graph: GraphClient, a: dict[str, Any]) -> dict[str, 
     to = _emails(a.get("to"), "to")
     if len(to) != 1:
         raise OpError("to must be exactly one e-mail address")
+    _no_subject(a)
     message = _teams_body(a)  # validated before anything is created
     me = await _get(graph, "/me?$select=id,userPrincipalName,mail")
     if to[0].lower() in {str(me.get(k) or "").lower() for k in ("userPrincipalName", "mail")}:
@@ -761,7 +807,10 @@ async def teams_direct_send(graph: GraphClient, a: dict[str, Any]) -> dict[str, 
 
 async def teams_channel_send(graph: GraphClient, a: dict[str, Any]) -> dict[str, Any]:
     tid, cid = _id(a.get("team_id"), "team_id"), _id(a.get("channel_id"), "channel_id")
-    m = await _send(graph, "POST", f"/teams/{tid}/channels/{cid}/messages", _teams_body(a))
+    message = _teams_body(a)
+    if a.get("subject"):
+        message["subject"] = str(a["subject"])[:255]
+    m = await _send(graph, "POST", f"/teams/{tid}/channels/{cid}/messages", message)
     return {"sent": True, "message_id": m.get("id"), "link": m.get("webUrl")}
 
 
@@ -777,8 +826,11 @@ def _event_body(a: dict[str, Any], *, creating: bool) -> dict[str, Any]:
         raise OpError("subject, start and end are required")
     if "location" in a:
         out["location"] = {"displayName": str(a["location"] or "")[:255]}
+    markdown = is_markdown(a, OpError)
     if "body" in a:
-        out["body"] = {"contentType": "Text", "content": str(a["body"] or "")[:100_000]}
+        content = str(a["body"] or "")[:100_000]
+        out["body"] = {"contentType": "HTML" if markdown else "Text",
+                       "content": to_html(content) if markdown else content}
     if "all_day" in a:
         out["isAllDay"] = bool(a["all_day"])
     if a.get("online_meeting") and creating:

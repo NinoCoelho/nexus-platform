@@ -117,6 +117,11 @@ class FakeGraph:
                 if name in self.existing_files and "conflictBehavior=fail" in url:
                     return httpx.Response(409, json={"error": {"message": "SECRET-INTERNALS"}})
                 return httpx.Response(201, json={"id": "NEW1", "webUrl": "https://sp/new"})
+            if path.endswith(("/createReply", "/createReplyAll", "/createForward")):
+                return httpx.Response(201, json={"id": "DRAFT2", "body": {
+                    "contentType": "html", "content": "<html><body lang=pt><hr>quoted</body></html>"}})
+            if path.endswith("/send"):
+                return httpx.Response(202)
             if path.endswith("/me/messages"):
                 return httpx.Response(201, json={"id": "DRAFT1", "webLink": "https://o/d"})
             return httpx.Response(201, json={"id": "EV9", "webLink": "https://o/e"})
@@ -1266,3 +1271,64 @@ async def test_planner_buckets_assignees_update_and_checklist(tmp_path: Path) ->
                                                     "checklist_remove": ["C1"]})):
             assert (await call(op, bad)).status_code in (400, 404), (op, bad)
         assert len(graph.writes) == n
+
+
+async def test_markdown_in_teams_mail_and_calendar(tmp_path: Path) -> None:
+    import json as _j
+
+    app, graph, _, _ = await _env(tmp_path, allow_write=True, grant=TEAMS_GRANT, packs=["teams"])
+    async with client(app) as c:
+        async def post(op: str, **body):
+            return await c.post(f"/internal/m365/{op}", headers=_w(), json=body)
+
+        assert (await post("teams_chat_send", chat_id="C1", body="**oi**", format="markdown")).status_code == 200
+        assert _j.loads(graph.writes[-1][2]) == {"body": {"contentType": "html", "content": "<p><strong>oi</strong></p>"}}
+        r = await post("teams_channel_send", team_id="T1", channel_id="H1", body="x", subject="Aviso")
+        assert r.status_code == 200 and _j.loads(graph.writes[-1][2])["subject"] == "Aviso"
+        n = len(graph.writes)
+        for op, bad in (("teams_chat_send", {"chat_id": "C1", "body": "x", "subject": "no"}),
+                        ("teams_chat_send", {"chat_id": "C1", "body": "x", "format": "html"})):
+            assert (await post(op, **bad)).status_code == 400
+        assert len(graph.writes) == n
+
+
+async def test_markdown_mail_reply_and_forward_keep_the_quoted_history(tmp_path: Path) -> None:
+    import json as _j
+
+    app, graph, _, _ = await _env(tmp_path, allow_write=True, grant=ALL_SCOPES)
+    async with client(app) as c:
+        async def post(op: str, **body):
+            return await c.post(f"/internal/m365/{op}", headers=_w(), json=body)
+
+        assert (await post("mail_send", to=["a@x.com"], body="# T", format="markdown")).status_code == 200
+        assert _j.loads(graph.writes[-1][2])["message"]["body"] == {"contentType": "HTML", "content": "<h1>T</h1>"}
+
+        graph.writes.clear()
+        r = await post("mail_send", reply_to_id="M1", reply_all=True, body="**ok**", format="markdown")
+        assert r.status_code == 200 and r.json() == {"ok": True, "sent": True, "reply": "replyAll"}
+        assert [(m, p) for m, p, _ in graph.writes] == [
+            ("POST", "/me/messages/M1/createReplyAll"), ("PATCH", "/me/messages/DRAFT2"),
+            ("POST", "/me/messages/DRAFT2/send")]
+        assert _j.loads(graph.writes[1][2])["body"]["content"] == (
+            "<html><body lang=pt><div><p><strong>ok</strong></p></div><br><hr>quoted</body></html>")
+
+        graph.writes.clear()
+        r = await post("mail_forward", id="M1", to=["b@x.com"], body="_veja_", format="markdown")
+        assert r.status_code == 200 and graph.writes[0][1] == "/me/messages/M1/createForward"
+        assert _j.loads(graph.writes[0][2])["toRecipients"][0]["emailAddress"]["address"] == "b@x.com"
+
+        graph.writes.clear()  # without format, the direct path is unchanged
+        assert (await post("mail_send", reply_to_id="M1", body="ok")).status_code == 200
+        assert [p for _, p, _ in graph.writes] == ["/me/messages/M1/reply"]
+
+        r = await post("cal_create", subject="S", start="2026-01-05T10:00:00", end="2026-01-05T11:00:00",
+                       body="**b**", format="markdown")
+        assert r.status_code == 200 and _j.loads(graph.writes[-1][2])["body"]["contentType"] == "HTML"
+
+
+async def test_markdown_reply_needs_the_draft_scope(tmp_path: Path) -> None:
+    app, graph, _, _ = await _env(tmp_path, allow_write=True, grant="offline_access Mail.Send Mail.Read")
+    async with client(app) as c:
+        r = await c.post("/internal/m365/mail_send", headers=_w(),
+                         json={"reply_to_id": "M1", "body": "x", "format": "markdown"})
+        assert r.status_code == 403 and r.json()["code"] == "write_not_granted" and graph.writes == []

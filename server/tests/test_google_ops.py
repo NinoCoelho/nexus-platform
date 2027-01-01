@@ -238,6 +238,17 @@ async def test_send_reply_and_forward(tmp_path: Path, monkeypatch) -> None:
     assert m["Subject"] == "Fwd: Contrato" and text.startswith("veja") and "original" in text
     assert [a.get_filename() for a in m.iter_attachments()] == ["a.csv"] and "a.csv" in cards[-1]
 
+    assert (await run("send", to=["bob@x.com"], body="[doc](https://x.com/d)", format="markdown"))["ok"]
+    m = sent(apis.writes[-1])
+    assert m.get_content_type() == "text/html" and '<a href="https://x.com/d">doc</a>' in m.get_content()
+    assert "Formato: Markdown" in cards[-1] and "• https://x.com/d" in cards[-1]
+
+    assert (await run("forward", id="m1", to=["eve@x.com"], body="**veja**", format="markdown"))["ok"]
+    m = sent(apis.writes[-1])
+    text = m.get_body(preferencelist=("html",)).get_content()
+    assert text.startswith("<p><strong>veja</strong></p>") and "original" in text
+    assert [a.get_filename() for a in m.iter_attachments()] == ["a.csv"]
+
 
 async def test_reply_to_is_shown_and_own_mail_replies_to_the_recipient(tmp_path: Path, monkeypatch) -> None:
     app, _fake, apis = await setup_apis(tmp_path, allow_write=True)
@@ -484,6 +495,9 @@ async def test_chat_reads_and_sends_with_the_participants_on_the_card(tmp_path: 
     assert not (await run("send", space="spaces/S1/messages/../x", text="a"))["ok"]
     assert not (await run("send", space="spaces/S1", text="é" * 16_000))["ok"]
     assert len(apis.writes) == 1
+    assert (await run("send", space="spaces/S1", text="**oi**", format="markdown"))["sent"]
+    assert json.loads(apis.writes[-1][3]) == {"text": "**oi**", "markupSyntax": "MARKUP_SYNTAX_MARKDOWN"}
+    assert "Formato: Markdown" in cards[-1]
 
 
 async def test_chat_on_a_consumer_account_is_workspace_required(tmp_path: Path, monkeypatch) -> None:

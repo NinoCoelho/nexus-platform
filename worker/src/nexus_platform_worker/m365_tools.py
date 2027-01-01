@@ -23,6 +23,8 @@ from typing import Any
 
 import httpx
 
+from .format_card import format_note
+
 log = logging.getLogger(__name__)
 
 _NOTE = (
@@ -107,7 +109,8 @@ DESCRIPTIONS = {
         "(pdf/docx/xlsx/pptx/txt/csv). Escrita (o usuário aprova CADA uma num card): action=draft salva um "
         "rascunho (`to`, `cc`, `subject`, `body`) SEM enviar — prefira quando houver dúvida; action=send "
         "envia (`to`, `cc`, `bcc`, `subject`, `body`, ou `reply_to_id` [+ `reply_all`] para responder); "
-        "action=forward encaminha o e-mail `id` (`to`, `body` = comentário). Organizar (aceitam `ids` até 50; "
+        "action=forward encaminha o e-mail `id` (`to`, `body` = comentário). Para negrito, itálico, títulos, listas ou link com texto use `format`=\"markdown\" (**negrito**, _itálico_, # Título, [texto](https://...)); vale em "
+        "draft, send, reply, forward e resposta automática. Organizar (aceitam `ids` até 50; "
         "UM card lista todos): mark_read (`read` padrão true), flag (`flag` flagged|complete|notFlagged; com flagged aceita `start`/`due` ISO sem offset + `timezone`; "
         "não há lembrete em e-mail), importance (`importance` low|normal|high, também em draft/send), "
         "categorize (`categories`, substitui as atuais), move (`folder` nome ou id), delete (vai para Itens "
@@ -124,7 +127,8 @@ DESCRIPTIONS = {
         "(`team_id`), action=channel_messages (`team_id`, `channel_id`, `limit`). Escrita (o usuário aprova "
         "CADA mensagem num card): action=send_chat (`chat_id`, `body`), action=send_direct (`to` = UM e-mail da "
         "organização, `body`; mensagem 1:1 que abre o chat se ainda não existir — use quando não houver "
-        "`chat_id`), action=send_channel (`team_id`, `channel_id`, `body`); texto puro. Só responda/poste quando o usuário pedir. " + _NOTE
+        "`chat_id`), action=send_channel (`team_id`, `channel_id`, `body`, `subject` opcional = título); "
+        "`format` text (padrão) ou markdown. Para negrito, itálico, títulos, listas ou link com texto use `format`=\"markdown\" (**negrito**, _itálico_, # Título, [texto](https://...)). Só responda/poste quando o usuário pedir. " + _NOTE
     ),
     "m365_tasks": (
         "Tarefas DO USUÁRIO (recurso `tasks` do admin). Microsoft To Do: todo_lists; todo_tasks (`list_id`, "
@@ -154,7 +158,7 @@ DESCRIPTIONS = {
         "participantes). Escrita (o usuário aprova cada uma num card): action=create (`subject`, `start`, "
         "`end`, `timezone`, opcionais `location`, `body`, `attendees` — participantes RECEBEM CONVITE), "
         "action=update (`id` + campos a mudar), action=delete (`id`; cancela para os participantes); em create, "
-        "`online_meeting`=true gera link do Teams. Agendamento (recurso `people` do admin): find_times "
+        "`online_meeting`=true gera link do Teams; `format` text (padrão) ou markdown para o `body`. Agendamento (recurso `people` do admin): find_times "
         "(`attendees`, `start`/`end` janela, `duration_minutes`) sugere horários livres; free_busy (`people`, "
         "`start`, `end`) só mostra ocupado/livre, sem títulos. action=respond (`id`, `response` "
         "accept|decline|tentative, `comment`; o organizador é notificado). " + _NOTE
@@ -180,6 +184,8 @@ DESCRIPTIONS = {
     ),
 }
 
+_FORMAT = {"type": "string", "enum": ["text", "markdown"]}
+
 PROPS: dict[str, dict[str, Any]] = {
     "m365_mail": {
         "mailbox": {"type": "string"},
@@ -187,7 +193,7 @@ PROPS: dict[str, dict[str, Any]] = {
         "unread_only": {"type": "boolean"}, "limit": {"type": "integer"}, "id": {"type": "string"},
         "to": {"type": "array", "items": {"type": "string"}}, "cc": {"type": "array", "items": {"type": "string"}},
         "bcc": {"type": "array", "items": {"type": "string"}}, "subject": {"type": "string"},
-        "body": {"type": "string"}, "html": {"type": "boolean"},
+        "body": {"type": "string"}, "html": {"type": "boolean"}, "format": _FORMAT,
         "reply_to_id": {"type": "string"}, "reply_all": {"type": "boolean"},
         "attachment_id": {"type": "string"},
         "ids": {"type": "array", "items": {"type": "string"}}, "read": {"type": "boolean"},
@@ -220,13 +226,15 @@ PROPS: dict[str, dict[str, Any]] = {
     },
     "m365_teams": {
         "chat_id": {"type": "string"}, "team_id": {"type": "string"}, "channel_id": {"type": "string"},
-        "limit": {"type": "integer"}, "body": {"type": "string"},
+        "limit": {"type": "integer"}, "body": {"type": "string"}, "format": _FORMAT,
+        "subject": {"type": "string", "description": "send_channel: título da postagem"},
         "to": {"type": "string", "description": "send_direct: e-mail de login do destinatário"},
     },
     "m365_calendar": {
         "start": {"type": "string"}, "end": {"type": "string"}, "timezone": {"type": "string"},
         "limit": {"type": "integer"}, "id": {"type": "string"}, "subject": {"type": "string"},
-        "location": {"type": "string"}, "body": {"type": "string"}, "all_day": {"type": "boolean"},
+        "location": {"type": "string"}, "body": {"type": "string"}, "format": _FORMAT,
+        "all_day": {"type": "boolean"},
         "attendees": {"type": "array", "items": {"type": "string"}},
         "online_meeting": {"type": "boolean"}, "duration_minutes": {"type": "integer"},
         "people": {"type": "array", "items": {"type": "string"}}, "response": {"type": "string"},
@@ -477,7 +485,7 @@ def approval_prompt(op: str, a: dict[str, Any], current: dict[str, Any] | None =
     """The text of the approval card: derived ONLY from the arguments that will be sent
     (plus, for context, what the gateway says the target currently is)."""
     head = f"Caixa compartilhada: {_clip(a['mailbox'], 200)}\n" if a.get("mailbox") else ""
-    return head + _prompt(op, a, current)
+    return head + _prompt(op, a, current) + format_note(a)
 
 
 def _prompt(op: str, a: dict[str, Any], current: dict[str, Any] | None) -> str:
@@ -519,7 +527,8 @@ def _prompt(op: str, a: dict[str, Any], current: dict[str, Any] | None) -> str:
         ch = (current or {}).get("channel") or {}
         return (
             "POSTAR no canal do Teams (visível a todos os membros do canal)\n"
-            f"Equipe: {_clip(ch.get('team'), 120) or '—'}  Canal: {_clip(ch.get('name'), 120) or '—'}\n\n"
+            f"Equipe: {_clip(ch.get('team'), 120) or '—'}  Canal: {_clip(ch.get('name'), 120) or '—'}\n"
+            + (f"Assunto: {_clip(a.get('subject'), 255)}\n" if a.get("subject") else "") + "\n"
             f"{_clip(a.get('body'), 800)}"
         )
     if op == "mail_send":

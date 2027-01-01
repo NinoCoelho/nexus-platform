@@ -13,6 +13,7 @@ from typing import Any
 
 from .google_client import GoogleClient, GoogleOpError
 from .google_ops import Args, Op, _id, _limit, _text, gather, when
+from .rich_text import is_markdown
 
 _G = "https://www.googleapis.com/auth/"
 MAX_CHAT_BYTES = 32_000  # Google's limit for one message
@@ -193,7 +194,10 @@ async def gchat_send(g: GoogleClient, a: Args) -> dict[str, Any]:
         raise GoogleOpError("text is required")
     if len(text.encode()) > MAX_CHAT_BYTES - 1000:  # the limit counts the whole message
         raise GoogleOpError("text is too long for one Chat message", 413, "too_large")
-    m = await g.call("POST", "chat", f"{_space(a)}/messages", json={"text": text})
+    message = {"text": text}
+    if is_markdown(a, GoogleOpError):
+        message["markupSyntax"] = "MARKUP_SYNTAX_MARKDOWN"  # Chat parses it; no conversion here
+    m = await g.call("POST", "chat", f"{_space(a)}/messages", json=message)
     return {"sent": True, "id": m.get("name")}
 
 
