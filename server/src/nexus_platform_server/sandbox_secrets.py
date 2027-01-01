@@ -6,7 +6,9 @@
 """Credentials for the server sandbox.
 
 A command gets ONLY the credentials the user is entitled to AND that it names
-(``$NAME``, ``os.environ["NAME"]``…). The gateway resolves them itself: the
+(``$NAME``, ``os.environ["NAME"]``…). ``NEXUS_PLATFORM_CRED_NAME``, the form the
+worker env and the agent prompt use, works too: each variable is set under the
+spelling the command used. The gateway resolves them itself: the
 ``env`` sent by the worker/model is still ignored. Values are masked in the output
 (best effort: a command that re-encodes a value gets past the mask).
 """
@@ -36,8 +38,9 @@ def referenced_secrets(config: Any, store: Any, user_id: str, command: str) -> d
     out: dict[str, str] = {}
     for env_name, value in entitled.items():
         name = env_name.removeprefix(_PREFIX)
-        if re.search(rf"(?<![A-Za-z0-9_]){re.escape(name)}(?![A-Za-z0-9_])", command):
-            out[name] = value
+        for spelling in (name, env_name):
+            if re.search(rf"(?<![A-Za-z0-9_]){re.escape(spelling)}(?![A-Za-z0-9_])", command):
+                out[spelling] = value
     return out
 
 

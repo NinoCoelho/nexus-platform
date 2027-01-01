@@ -43,7 +43,9 @@ DENY_MESSAGE = (
 
 PLAN_READY_MESSAGE = (
     "Plan mode is read-only and the plan is ready. Tell the user to press "
-    "'Execute' on the plan card (the only way to start it). "
+    "'Execute' on the plan card to run the plan. Execute covers that run only: for "
+    "anything else (a quick check, a follow-up) they must turn off the Plan toggle "
+    "in the composer. "
     "Do not retry this tool."
 )
 STOP_MESSAGE = (

@@ -541,6 +541,20 @@ class PubSubMixin:
         ).fetchone()
         return row[0] if row and row[0] else None
 
+    def set_hitl_pending_mode(self, request_id: str, mode: str) -> None:
+        """Store the chat mode of the turn that parked (reapplied on resume)."""
+        self._hitl_db().execute(
+            "UPDATE hitl_pending SET mode = ? WHERE request_id = ?",
+            (mode, request_id),
+        )
+        self._hitl_db().commit()
+
+    def get_hitl_pending_mode(self, request_id: str) -> str | None:
+        row = self._hitl_db().execute(
+            "SELECT mode FROM hitl_pending WHERE request_id = ?", (request_id,)
+        ).fetchone()
+        return row[0] if row and row[0] else None
+
     def update_hitl_pending_snapshot(
         self,
         request_id: str,

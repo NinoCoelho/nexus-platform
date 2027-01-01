@@ -78,6 +78,16 @@ def _park(store, sid, rid="r1"):
     store.update_hitl_pending_snapshot(rid, json.dumps([{"role": "user", "content": "x"}]))
 
 
+@pytest.mark.parametrize("parked, expected", [("execute", "execute"), ("plan", "plan")])
+async def test_resume_keeps_the_parked_execute_turn(store, parked, expected):
+    s = store.get_or_create(None)
+    store.set_mode(s.id, "plan")
+    _park(store, s.id)
+    store.set_hitl_pending_mode("r1", parked)
+    prepared = await prepare_parked_resume(store, session_id=s.id, request_id="r1", raw_answer="Continue")
+    assert prepared.mode == expected
+
+
 async def test_resume_keeps_plan_mode(store):
     s = store.get_or_create(None)
     store.set_mode(s.id, "plan")

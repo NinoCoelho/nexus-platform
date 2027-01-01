@@ -391,6 +391,9 @@ class AskUserHandler:
                 level = CURRENT_REASONING.get()
                 if level:
                     self._sessions.set_hitl_pending_reasoning(request_id, level)
+                from .chat_mode import current_mode
+
+                self._sessions.set_hitl_pending_mode(request_id, current_mode())
             except Exception:  # noqa: BLE001 — best-effort
                 # Even if persistence fails the parked sentinel still ends
                 # the turn cleanly; we just won't be able to resume.
