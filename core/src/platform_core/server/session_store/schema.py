@@ -111,6 +111,7 @@ CREATE TABLE IF NOT EXISTS hitl_pending (
     parked_messages_json TEXT NOT NULL DEFAULT '[]',
     parked_store_len     INTEGER,
     reasoning            TEXT,
+    mode                 TEXT,
     model_id             TEXT,
     status               TEXT NOT NULL DEFAULT 'parked',
     answered_at          TEXT,
@@ -229,6 +230,10 @@ def _ensure_hitl_columns(db) -> None:
     # Reasoning level requested by the turn that parked: reapplied on resume.
     if "reasoning" not in cols:
         db.execute("ALTER TABLE hitl_pending ADD COLUMN reasoning TEXT")
+        db.commit()
+    # Chat mode of the turn that parked: ``execute`` is never stored on the session.
+    if "mode" not in cols:
+        db.execute("ALTER TABLE hitl_pending ADD COLUMN mode TEXT")
         db.commit()
 
 

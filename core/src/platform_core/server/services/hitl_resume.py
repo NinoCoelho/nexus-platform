@@ -63,7 +63,8 @@ class PreparedResume:
     parked_store_len: int | None = None
     # Reasoning level of the turn that parked (None = gateway default).
     reasoning: str | None = None
-    # Chat mode of the session's last turn (plan must stay plan across the park).
+    # Chat mode to resume under: the parked turn's ``execute``, else the session's
+    # (plan must stay plan across the park).
     mode: str = "auto"
 
 
@@ -132,8 +133,19 @@ async def prepare_parked_resume(
         snapshot_len=len(snapshot),
         parked_store_len=row.get("parked_store_len"),
         reasoning=_parked_reasoning(store, request_id, session_id),
-        mode=store.get_mode(session_id),
+        mode=_resume_mode(store, request_id, session_id),
     )
+
+
+def _resume_mode(store: SessionStore, request_id: str, session_id: str) -> str:
+    """``execute`` is a per-turn flag the session never stores, so an approved run
+    that parked has to carry it on the pending row."""
+    try:
+        if store.get_hitl_pending_mode(request_id) == "execute":
+            return "execute"
+    except Exception:  # noqa: BLE001 - old rows / store without the column
+        pass
+    return store.get_mode(session_id)
 
 
 def _parked_reasoning(store: SessionStore, request_id: str, session_id: str) -> str | None:

@@ -106,3 +106,10 @@ async def test_server_terminal_resolves_credentials_and_ignores_args_env(entitle
     assert resp.status_code == 200
     assert sandbox.kw["creds"] == {"SIMPLEFIN_NINO": VALUE}
     assert store.command == "curl $SIMPLEFIN_NINO"
+
+
+def test_prefixed_name_is_injected_under_the_spelling_used(entitled):
+    command = 'echo "$NEXUS_PLATFORM_CRED_SIMPLEFIN_NINO"'
+    assert referenced_secrets(None, None, "u1", command) == {"NEXUS_PLATFORM_CRED_SIMPLEFIN_NINO": VALUE}
+    both = referenced_secrets(None, None, "u1", "echo $SIMPLEFIN_NINO $NEXUS_PLATFORM_CRED_SIMPLEFIN_NINO")
+    assert both == {"SIMPLEFIN_NINO": VALUE, "NEXUS_PLATFORM_CRED_SIMPLEFIN_NINO": VALUE}

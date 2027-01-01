@@ -863,7 +863,8 @@ def _import_csv_to_rows(
     if not src_abs.is_file():
         raise FileNotFoundError(f"source not found: {source}")
 
-    text = src_abs.read_text(encoding="utf-8", errors="replace")
+    # utf-8-sig: a BOM (Excel exports) would otherwise stick to the first column name
+    text = src_abs.read_text(encoding="utf-8-sig", errors="replace")
     sniffer = _csv.Sniffer()
     sample = text[:4096]
     try:

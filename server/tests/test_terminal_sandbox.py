@@ -24,6 +24,7 @@ import uvicorn
 from conftest import make_config
 from nexus_platform_server.app import create_app
 from nexus_platform_server.terminal_sandbox import (
+    _container_uid_gid,
     ExecResult,
     SandboxBusy,
     TerminalPolicy,
@@ -397,3 +398,19 @@ async def test_sandbox_cancel_reports_cancelled_not_timeout(tmp_path: Path):
     release.set()
     res = await task
     assert res.cancelled and not res.timed_out and not res.ok
+
+
+@pytest.mark.parametrize(
+    "security, user",
+    [(b"[name=seccomp,profile=builtin name=rootless]", "0:0"), (b"[name=seccomp]", None)],
+)
+async def test_user_container_owns_workspace_on_rootless(tmp_path: Path, security, user):
+    calls: list[tuple] = []
+
+    async def docker(*args, timeout=None, env=None):
+        calls.append(args)
+        return 0, security if args[0] == "info" else b"", b""
+
+    await TerminalSandbox(docker=docker)._ensure_container("u1", tmp_path / "ws", _policy())
+    run = next(a for a in calls if a[0] == "run")
+    assert run[run.index("--user") + 1] == (user or _container_uid_gid())
