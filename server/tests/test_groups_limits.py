@@ -31,7 +31,7 @@ from nexus_platform_server.auth import Principal
 from nexus_platform_server.config import ModelEntry, PlatformConfig
 from nexus_platform_server.db import PlatformStore
 from nexus_platform_server.llm_proxy import chat_completions
-from nexus_platform_server.quota import QuotaDecision, QuotaEngine
+from nexus_platform_server.quota import QuotaDecision, QuotaEngine, period_key
 from nexus_platform_server.routes_groups import (
     GroupPatch,
     GroupPayload,
@@ -324,7 +324,7 @@ def test_user_quota_snapshot_route(tmp_path: Path) -> None:
 
     snap = routes_groups.get_user_quota("u1", request)
     assert snap["allowance_usd"] == pytest.approx(1.00)
-    assert snap["period"] == "2026-12"
+    assert snap["period"] == period_key(_dt.datetime.now(_dt.UTC))
 
     with pytest.raises(HTTPException) as exc:
         routes_groups.get_user_quota("u-fantasma", request)

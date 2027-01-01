@@ -29,6 +29,7 @@ from .types import (
     StopReason,
     StreamEvent,
     ToolCall,
+    history_tool_stubs,
 )
 
 log = logging.getLogger(__name__)
@@ -296,6 +297,12 @@ class AnthropicProvider(LLMProvider):
                     kwargs[k] = v
 
         encoded_tools = [_encode_tool_anthropic(t) for t in tools] if tools else []
+        if not encoded_tools:
+            # The API rejects tool_use blocks with no tools declared, and the
+            # repeat guard empties the list mid-turn: declare them, forbid calls.
+            encoded_tools = [_encode_tool_anthropic(t) for t in history_tool_stubs(prepared)]
+            if encoded_tools:
+                kwargs["tool_choice"] = {"type": "none"}
         system: Any = system_text
         from .prompt_cache import (
             anthropic_system_and_tools,

@@ -1253,7 +1253,7 @@ wheels = [
 [[package]]
 name = "loom-framework"
 version = "0.4.0b2"
-source = { git = "https://github.com/NinoCoelho/loom.git?branch=main#458b7be89aabd7e1d42a5b13d4a859ae0eff8eb9" }
+source = { git = "https://github.com/NinoCoelho/loom.git?branch=main#21c7695edcdb1d3519c7c758e6fb9f4c63269546" }
 dependencies = [
     { name = "cryptography" },
     { name = "fastapi" },
