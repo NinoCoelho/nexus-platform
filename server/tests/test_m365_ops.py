@@ -217,6 +217,8 @@ class FakeGraph:
                 {"id": "F-SENT", "displayName": "Sent Items", "totalItemCount": 9, "unreadItemCount": 0, "childFolderCount": 0}]})
         if path == "/v1.0/me/mailFolders/F-INBOX/childFolders":
             return httpx.Response(200, json={"value": [{"id": "F-KID", "displayName": "Clientes", "totalItemCount": 3}]})
+        if path == "/v1.0/me/mailFolders/archive/childFolders":
+            return httpx.Response(200, json={"value": []})
         if path.endswith("/attachments/att1/$value"):
             return httpx.Response(200, content=b"contract text: 12 months")
         if path.endswith("/attachments/att1"):
@@ -1027,6 +1029,87 @@ async def test_follow_up_importance_and_folders(tmp_path: Path) -> None:
         assert (len(graph.writes), len(graph.batched)) == (n, b)
 
 
+def _deep_mailbox(graph: "FakeGraph") -> None:
+    """Clientes (paged root listing) / CD-Horizon / OI1148, with a message in the last one."""
+    tree = {"R": ("Top of Information Store", ""), "F-CLI": ("Clientes", "R"), "F-HOR": ("CD-Horizon", "F-CLI"),
+            "F-OI": ("OI1148", "F-HOR"), "F-OLD": ("Antigos", "R")}
+    usual = graph._handle
+
+    def folder(fid: str) -> dict:
+        name, parent = tree[fid]
+        kids = sum(1 for _, up in tree.values() if up == fid)
+        return {"id": fid, "displayName": name, "parentFolderId": parent, "totalItemCount": 1,
+                "childFolderCount": kids}
+
+    def handle(request: httpx.Request) -> httpx.Response | None:
+        path = unquote(urlparse(str(request.url)).path)
+        if path == "/v1.0/me/mailFolders":
+            if "skip=1" in str(request.url):
+                return httpx.Response(200, json={"value": [folder("F-OLD")]})
+            return httpx.Response(200, json={"value": [folder("F-CLI")],
+                                             "@odata.nextLink": f"{GRAPH}/me/mailFolders?skip=1"})
+        if path == "/v1.0/me/messages":
+            msg = {"id": "M1", "subject": "Pedido", "parentFolderId": "F-OI"}
+            return httpx.Response(200, json={"value": [msg, {**msg, "id": "M2"},
+                                                       {**msg, "id": "M3", "parentFolderId": "F-GONE"}]})
+        if path.startswith("/v1.0/me/mailFolders/"):
+            ref, _, rest = path.removeprefix("/v1.0/me/mailFolders/").partition("/")
+            ref = "R" if ref == "msgfolderroot" else ref
+            if ref not in tree:
+                return httpx.Response(404, json={})
+            if rest == "childFolders":
+                return httpx.Response(200, json={"value": [folder(k) for k, v in tree.items() if v[1] == ref]})
+            return httpx.Response(200, json=folder(ref))
+        return usual(request)
+
+    graph._handle = handle  # type: ignore[method-assign]
+
+
+async def test_mail_folders_at_any_depth_with_paths(tmp_path: Path) -> None:
+    from nexus_platform_server import m365_ops
+
+    app, graph, _, _ = await _env(tmp_path)
+    _deep_mailbox(graph)
+    async with client(app) as c:
+        async def call(op: str, body: dict):
+            r = await c.post(f"/internal/m365/{op}", headers=_w(), json=body)
+            assert r.status_code == 200, r.text
+            return r.json()
+
+        top = await call("mail_folders", {})
+        assert [f["path"] for f in top["folders"]] == ["Clientes", "Antigos", "Clientes/CD-Horizon"]
+        assert top["truncated"] is False and top["folders"][2]["has_children"] is True
+        deep = await call("mail_folders", {"parent": "F-HOR"})
+        assert deep["folder"]["path"] == "Clientes/CD-Horizon"
+        assert [(f["id"], f["path"], f["parent_id"]) for f in deep["folders"]] == [
+            ("F-OI", "Clientes/CD-Horizon/OI1148", "F-HOR")]
+
+        graph.urls.clear()
+        found = (await call("mail_search", {}))["messages"]
+        assert [m["folder"]["path"] for m in found] == ["Clientes/CD-Horizon/OI1148"] * 2 + [None]
+        assert sum("/mailFolders/F-OI?" in u for u in graph.urls) == 1  # cached within the call
+        r = await c.post("/internal/m365/mail_folders", headers=_w(), json={"parent": "../x?y"})
+        assert r.status_code == 400
+
+        depth, m365_ops._FOLDER_DEPTH = m365_ops._FOLDER_DEPTH, 3  # exactly as deep as the tree
+        try:
+            assert (await call("mail_search", {}))["messages"][0]["folder"]["path"] == "Clientes/CD-Horizon/OI1148"
+        finally:
+            m365_ops._FOLDER_DEPTH = depth
+        seconds, m365_ops._FOLDER_SECONDS = m365_ops._FOLDER_SECONDS, 0.0  # out of time: messages, no paths
+        try:
+            assert [m["folder"]["path"] for m in (await call("mail_search", {}))["messages"]] == [None] * 3
+        finally:
+            m365_ops._FOLDER_SECONDS = seconds
+
+        limit, m365_ops._MAX_FOLDERS = m365_ops._MAX_FOLDERS, 2
+        try:
+            cut = await call("mail_folders", {})
+        finally:
+            m365_ops._MAX_FOLDERS = limit
+        assert len(cut["folders"]) == 2 and cut["truncated"] is True
+
+
 async def test_inbox_rules_are_gated_and_cannot_leak_or_destroy_mail(tmp_path: Path) -> None:
     import json as _j
 
@@ -1072,7 +1155,7 @@ async def test_shared_mailbox_reads_and_writes_use_that_mailbox(tmp_path: Path) 
     box = {"mailbox": "Operacao@corp.com"}
     async with client(app) as c:
         for op, args in (("mail_search", {"folder": "inbox"}), ("mail_search", {}), ("mail_read", {"id": "AAA="}),
-                         ("mail_folders", {}), ("mail_draft", {"to": ["a@x.com"], "body": "b"}),
+                         ("mail_folders", {}), ("mail_folders", {"parent": "archive"}), ("mail_draft", {"to": ["a@x.com"], "body": "b"}),
                          ("mail_send", {"to": ["a@x.com"], "body": "b"}),
                          ("mail_send", {"reply_to_id": "AAA=", "body": "b"}),
                          ("mail_forward", {"id": "AAA=", "to": ["a@x.com"]})):

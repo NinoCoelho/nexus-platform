@@ -457,3 +457,21 @@ async def test_planner_cards_name_the_task_bucket_and_checklist(monkeypatch) -> 
     _approver(monkeypatch, "not executed: the user declined")
     out = json.loads(await run({"action": "plan_update", "task_id": "T", "title": "x"}))
     assert out["executed"] is False and [c[0] for c in calls] == ["planner_details"]
+
+
+@pytest.mark.asyncio
+async def test_folder_cards_show_the_full_path(monkeypatch) -> None:
+    calls = _gateway(monkeypatch, {
+        "mail_brief": {"ok": True, "messages": [{"id": "a", "subject": "Fatura", "found": True}]},
+        "mail_folders": {"ok": True, "folder": {"id": "F-OI", "path": "Clientes/CD-Horizon/OI1148"}, "folders": []},
+    })
+    prompts = _approver(monkeypatch, None)
+    run = m365_tools.make_handler("http://gw", "t", "m365_mail")
+    await run({"action": "move", "ids": ["a"], "folder": "F-OI", "mailbox": "ops@corp.com"})
+    assert "para a pasta 'Clientes/CD-Horizon/OI1148'" in prompts[-1]
+    assert ("mail_folders", {"parent": "F-OI", "mailbox": "ops@corp.com"}) in calls
+    await run({"action": "create_folder", "name": "Docs", "parent": "F-OI"})
+    assert "dentro de 'Clientes/CD-Horizon/OI1148'" in prompts[-1]
+    await run({"action": "create_rule", "name": "N", "conditions": {"from": ["n@x.com"]},
+               "actions": {"move_to": "F-OI"}})
+    assert "mover para: 'Clientes/CD-Horizon/OI1148'" in prompts[-1]

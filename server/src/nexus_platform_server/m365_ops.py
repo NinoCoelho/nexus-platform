@@ -18,6 +18,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import re
+import time
 from collections.abc import Awaitable, Callable
 from typing import Any
 from urllib.parse import quote
@@ -28,7 +29,7 @@ from .kb_extractors import SUPPORTED, ExtractError, extract_markdown
 log = logging.getLogger(__name__)
 
 MAX_TEXT_CHARS = 24_000
-_MAIL_SELECT = "id,subject,from,receivedDateTime,bodyPreview,isRead,hasAttachments,webLink,conversationId"
+_MAIL_SELECT = "id,subject,from,receivedDateTime,bodyPreview,isRead,hasAttachments,webLink,conversationId,parentFolderId"
 _EVENT_SELECT = ("id,subject,start,end,location,organizer,attendees,isAllDay,isCancelled,webLink,bodyPreview,"
                  "isOnlineMeeting,onlineMeeting")
 _ID_RE = re.compile(r"^[A-Za-z0-9_\-=+/.!,:$@ ]{1,2048}$")
@@ -134,6 +135,68 @@ def _folder_messages_path(folder: Any, box: str = "/me") -> str:
     return f"{box}/mailFolders/{well_known or _id(raw, 'folder')}/messages"
 
 
+_FOLDER_DEPTH = 10  # ancestors followed to build a path
+_FOLDER_LOOKUPS = 80  # folder GETs spent on paths per call
+_FOLDER_SECONDS = 12.0  # time spent on them: the worker gives the whole call 45 s
+
+
+class _FolderPaths:
+    """Full paths ("Clientes/Acme/Order 1") of mail folders, walking up `parentFolderId`.
+
+    Best effort: a path that cannot be built completely is None, never a partial one."""
+
+    def __init__(self, graph: GraphClient, box: str) -> None:
+        self.graph, self.box = graph, box
+        self.known: dict[str, tuple[str, str] | None] = {}  # id -> (name, parent id)
+        self.root: str | None = None  # the hidden mailbox root is not part of any path
+        self.lookups = 0
+        self.deadline = time.monotonic() + _FOLDER_SECONDS
+
+    async def _fetch(self, ref: str) -> dict[str, Any] | None:
+        left = self.deadline - time.monotonic()
+        if self.lookups >= _FOLDER_LOOKUPS or left <= 0:
+            return None
+        self.lookups += 1
+        try:
+            url = f"{self.box}/mailFolders/{ref}?$select=id,displayName,parentFolderId"
+            resp = await asyncio.wait_for(self.graph.request("GET", url), left)  # throttling waits count
+            data = resp.json() if resp.status_code == 200 else None
+        except (GraphError, ValueError, TimeoutError):
+            return None
+        return data if isinstance(data, dict) else None
+
+    def add(self, folder: dict[str, Any]) -> None:
+        if folder.get("id"):
+            self.known[str(folder["id"])] = (str(folder.get("displayName") or ""),
+                                             str(folder.get("parentFolderId") or ""))
+
+    async def path(self, folder_id: Any) -> str | None:
+        if self.root is None:
+            self.root = str((await self._fetch("msgfolderroot") or {}).get("id") or "")
+        names: list[str] = []
+        ref = str(folder_id or "")
+        for _ in range(_FOLDER_DEPTH + 1):  # the extra step reaches the root
+            if not ref or (self.root and ref == self.root):
+                break
+            if ref not in self.known:
+                if not _ID_RE.match(ref):
+                    return None
+                found = await self._fetch(quote(ref, safe=""))
+                if found is None:
+                    return None
+                self.known[ref] = (str(found.get("displayName") or ""), str(found.get("parentFolderId") or ""))
+            name, ref = self.known[ref]  # type: ignore[misc]
+            names.append(name)
+        else:
+            return None
+        return "/".join(reversed(names)) if names else None
+
+
+async def _folder_of(paths: _FolderPaths, m: dict[str, Any]) -> dict[str, Any] | None:
+    fid = m.get("parentFolderId")
+    return {"id": fid, "path": await paths.path(fid)} if fid else None
+
+
 async def mail_search(graph: GraphClient, a: dict[str, Any]) -> dict[str, Any]:
     top = _limit(a.get("limit"), 10, 25)
     base = _folder_messages_path(a.get("folder"), _box(a))
@@ -154,12 +217,13 @@ async def mail_search(graph: GraphClient, a: dict[str, Any]) -> dict[str, Any]:
         if filters:
             q += "&$filter=" + quote(" and ".join(filters), safe="")
     data = await _get(graph, f"{base}?{q.replace(' ', '%20')}", headers)
+    paths = _FolderPaths(graph, _box(a))
     return {"messages": [
         {
             "id": m.get("id"), "subject": m.get("subject"), "from": _addr(m.get("from")),
             "received": m.get("receivedDateTime"), "preview": _text(m.get("bodyPreview"), 300)[0],
             "unread": m.get("isRead") is False, "has_attachments": bool(m.get("hasAttachments")),
-            "link": m.get("webLink"),
+            "link": m.get("webLink"), "folder": await _folder_of(paths, m),
         } for m in data.get("value", [])
     ]}
 
@@ -169,7 +233,7 @@ async def mail_read(graph: GraphClient, a: dict[str, Any]) -> dict[str, Any]:
     m = await _get(
         graph,
         f"{_box(a)}/messages/{mid}?$select=id,subject,from,toRecipients,ccRecipients,receivedDateTime,"
-        "body,hasAttachments,webLink,conversationId",
+        "body,hasAttachments,webLink,conversationId,parentFolderId",
         {"Prefer": 'outlook.body-content-type="text"'},
     )
     body, truncated = _text((m.get("body") or {}).get("content"))
@@ -183,7 +247,7 @@ async def mail_read(graph: GraphClient, a: dict[str, Any]) -> dict[str, Any]:
         "to": [_addr(r) for r in m.get("toRecipients", [])],
         "cc": [_addr(r) for r in m.get("ccRecipients", [])],
         "received": m.get("receivedDateTime"), "body": body, "truncated": truncated,
-        "attachments": atts, "link": m.get("webLink"),
+        "attachments": atts, "link": m.get("webLink"), "folder": await _folder_of(_FolderPaths(graph, _box(a)), m),
     }
 
 
@@ -375,22 +439,62 @@ async def sp_read(graph: GraphClient, a: dict[str, Any], max_bytes: int) -> dict
     return {"name": name, "content": content, "truncated": truncated, "link": meta.get("webUrl")}
 
 
-def _folder(f: dict[str, Any], parent: str | None = None) -> dict[str, Any]:
-    return {"id": f.get("id"), "name": f.get("displayName"), "parent": parent,
+_MAX_FOLDERS = 400  # folders returned by one listing
+_MAX_CHILD_LISTINGS = 50  # top-level folders expanded by one listing
+_FOLDER_SELECT = "$select=id,displayName,parentFolderId,totalItemCount,unreadItemCount,childFolderCount&$top=100"
+
+
+async def _folder_pages(graph: GraphClient, url: str, room: int) -> tuple[list[dict[str, Any]], bool]:
+    """Every folder of a listing (following nextLink) up to `room`; True = some were left out."""
+    found: list[dict[str, Any]] = []
+    while url:
+        data = await _get(graph, url)
+        found += data.get("value", [])
+        url = str(data.get("@odata.nextLink") or "")
+        if len(found) >= room:
+            return found[:room], bool(url) or len(found) > room
+    return found, False
+
+
+def _folder(f: dict[str, Any], above: str | None, parent: str | None) -> dict[str, Any]:
+    name = str(f.get("displayName") or "")
+    return {"id": f.get("id"), "name": name, "parent": parent, "parent_id": f.get("parentFolderId"),
+            "path": None if above is None else f"{above}/{name}" if above else name,
             "total": f.get("totalItemCount"), "unread": f.get("unreadItemCount"),
             "has_children": (f.get("childFolderCount") or 0) > 0}
 
 
 async def mail_folders(graph: GraphClient, a: dict[str, Any]) -> dict[str, Any]:
-    """The mailbox folder tree (top level + one level of children) with counts."""
-    sel = "$select=id,displayName,totalItemCount,unreadItemCount,childFolderCount&$top=100"
-    top = (await _get(graph, f"{_box(a)}/mailFolders?{sel}")).get("value", [])
-    out = [_folder(f) for f in top]
-    for f in top[:25]:  # bounded fan-out
-        if (f.get("childFolderCount") or 0) > 0:
-            kids = await _get(graph, f"{_box(a)}/mailFolders/{_id(f.get('id'), 'id')}/childFolders?{sel}")
-            out += [_folder(k, f.get("displayName")) for k in kids.get("value", [])]
-    return {"folders": out}
+    """Without `parent`: top-level folders and their direct children. With it: the direct
+    children of that folder, at any depth."""
+    box = _box(a)
+    parent = str(a.get("parent") or "").strip()
+    if parent:
+        ref = _WELL_KNOWN_FOLDERS.get(parent.lower()) or _id(parent, "parent")
+        me = await _get(graph, f"{box}/mailFolders/{ref}?$select=id,displayName,parentFolderId")
+        paths = _FolderPaths(graph, box)
+        paths.add(me)
+        above = await paths.path(me.get("id"))
+        kids, cut = await _folder_pages(graph, f"{box}/mailFolders/{ref}/childFolders?{_FOLDER_SELECT}", _MAX_FOLDERS)
+        return {"folder": {"id": me.get("id"), "name": me.get("displayName"), "path": above},
+                "folders": [_folder(k, above, me.get("displayName")) for k in kids], "truncated": cut}
+    top, cut = await _folder_pages(graph, f"{box}/mailFolders?{_FOLDER_SELECT}", _MAX_FOLDERS)
+    out = [_folder(f, "", None) for f in top]
+    listed = 0
+    for f in top:
+        if not (f.get("childFolderCount") or 0):
+            continue
+        room = _MAX_FOLDERS - len(out)
+        if room <= 0 or listed >= _MAX_CHILD_LISTINGS:
+            cut = True
+            break
+        listed += 1
+        url = f"{box}/mailFolders/{_id(f.get('id'), 'id')}/childFolders?{_FOLDER_SELECT}"
+        kids, more = await _folder_pages(graph, url, room)
+        cut = cut or more
+        name = str(f.get("displayName") or "")
+        out += [_folder(k, name, name) for k in kids]
+    return {"folders": out, "truncated": cut}
 
 
 async def mail_attachment(graph: GraphClient, a: dict[str, Any], max_bytes: int) -> dict[str, Any]:

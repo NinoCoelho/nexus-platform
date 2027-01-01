@@ -99,9 +99,11 @@ DESCRIPTIONS = {
         "sem `mailbox` é a caixa do próprio usuário. Os ids só valem na caixa de onde vieram: com o id de um evento de gatilho, passe `mailbox` só se o evento tiver `mailbox`. "
         "action=search: `query` (texto livre) ou filtros "
         "`folder` (inbox|sent|drafts|trash|archive|junk|outbox ou o id de QUALQUER pasta), `since` (ISO), "
-        "`unread_only`, `limit` (1-25); devolve id/assunto/remetente/prévia. action=folders lista todas as "
-        "pastas (id, nome, não lidas). action=read: `id` de um resultado; devolve corpo em texto e anexos "
-        "(metadados). action=attachment: `id` do e-mail + `attachment_id` → texto do anexo "
+        "`unread_only`, `limit` (1-25); devolve id/assunto/remetente/prévia. action=folders sem `parent` "
+        "devolve as pastas raiz e UM nível de subpastas; para descer mais, chame de novo com `parent` = id da "
+        "pasta que tem `has_children` (qualquer profundidade). Cada pasta traz `path`, totais e não lidas; "
+        "`truncated: true` = a lista está incompleta. Buscar com `folder` olha só aquela pasta, NÃO as subpastas. Busca e leitura trazem `folder` (id e caminho) de cada "
+        "e-mail. action=read: `id` de um resultado; devolve corpo em texto e anexos (metadados). action=attachment: `id` do e-mail + `attachment_id` → texto do anexo "
         "(pdf/docx/xlsx/pptx/txt/csv). Escrita (o usuário aprova CADA uma num card): action=draft salva um "
         "rascunho (`to`, `cc`, `subject`, `body`) SEM enviar — prefira quando houver dúvida; action=send "
         "envia (`to`, `cc`, `bcc`, `subject`, `body`, ou `reply_to_id` [+ `reply_all`] para responder); "
@@ -324,9 +326,9 @@ _RULE_LABELS = {
 
 
 def _folder_label(ref: Any, current: dict[str, Any]) -> str:
-    for f in current.get("folders") or []:
+    for f in [current.get("folder") or {}, *(current.get("folders") or [])]:
         if f.get("id") == ref:
-            return f"'{_clip(f.get('name'), 80)}'"
+            return f"'{_clip(f.get('path') or f.get('name'), 160)}'"
     return f"'{_clip(ref, 80)}'"
 
 
@@ -431,7 +433,7 @@ def _work_prompt(op: str, a: dict[str, Any], current: dict[str, Any] | None) -> 
                + f", {a.get('timezone') or 'UTC'})" if a.get("start") else "") + " em",
             "mail_importance": f"DEFINIR importância {_IMPORTANCE_LABEL.get(a.get('importance'), a.get('importance'))} em",
             "mail_categorize": f"DEFINIR categorias [{_list(a.get('categories'))}] (substitui as atuais) em",
-            "mail_move": f"MOVER para a pasta '{_clip(a.get('folder'), 60)}'",
+            "mail_move": f"MOVER para a pasta {_folder_label(a.get('folder'), cur)}",
             "mail_delete": "APAGAR (vão para Itens Excluídos)",
         }[op]
         return f"{what} {len(msgs)} e-mail(s):\n{lines}"
@@ -614,7 +616,8 @@ def make_handler(gateway_url: str, instance_token: str, tool: str):
                 "mail_forward": ("mail_read", {"id": body.get("id")}),
                 **{o: ("mail_brief", {"ids": body.get("ids")}) for o in _MAIL_BATCH},
                 # folder ids are opaque: show their names on the card
-                **({"mail_folder_create": ("mail_folders", {})} if body.get("parent") else {}),
+                **({"mail_folder_create": ("mail_folders", {"parent": body.get("parent")})}
+                   if body.get("parent") else {}),
                 "mail_rule_create": ("mail_folders", {}),
                 "mail_rule_delete": ("mail_rules", {}),
                 "cal_respond": ("cal_get", {"id": body.get("id")}),
@@ -642,6 +645,15 @@ def make_handler(gateway_url: str, instance_token: str, tool: str):
                 if not current.get("ok"):
                     return json.dumps({"ok": False, "executed": False, "error": current.get("error") or "target not found"},
                                       ensure_ascii=False)
+            dest = (body.get("folder") if op == "mail_move" else
+                    (body.get("actions") or {}).get("move_to") if op == "mail_rule_create"
+                    and isinstance(body.get("actions"), dict) else None)
+            if dest:
+                # the destination's full path: it may be deeper than any listing shows. Best
+                # effort: on failure the card keeps the id (a wrong one fails at Microsoft 365)
+                found = await _post("mail_folders", {"parent": dest, **({"mailbox": box} if box else {})})
+                if found.get("ok") and found.get("folder"):
+                    current["folder"] = found["folder"]
             if op == "planner_update" and body.get("bucket_id"):
                 # the destination bucket's name, not its id
                 found = await _post("planner_buckets", {"plan_id": (current.get("task") or {}).get("plan_id")})
