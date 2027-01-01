@@ -65,6 +65,10 @@ the same project (**Google Chat API > Configuration**).
 
 After you change features or allow writing, connected users must reconnect.
 
+**Formatted text.** `format=markdown` works on Gmail draft/send/reply/forward, calendar event
+descriptions (sent as HTML; Google Calendar shows a subset of tags) and Google Chat messages (Chat parses
+the Markdown itself, `markupSyntax`). The default `text` is unchanged.
+
 ## 5. Several accounts
 
 - The first account becomes the default. The assistant reads from it unless the user names another one.

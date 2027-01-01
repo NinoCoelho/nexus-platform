@@ -19,6 +19,7 @@ import asyncio
 import base64
 import binascii
 import datetime as dt
+import html
 import re
 import uuid
 from collections.abc import Awaitable, Callable
@@ -35,6 +36,7 @@ from .google_client import GoogleClient, GoogleOpError
 from .kb_extract_child import extract_in_child
 from .kb_extractors import SUPPORTED, ExtractError
 from .m365_ops import MAX_RECIPIENTS, _emails, _html_text, _id, _limit, _text
+from .rich_text import is_markdown, to_html
 
 Args = dict[str, Any]
 MAX_BATCH = 50
@@ -283,12 +285,15 @@ def _mime(a: Args, *, to: list[str], cc: list[str], bcc: list[str], subject: str
     body = str(a.get("body") or "")
     if len(body) > 200_000:
         raise GoogleOpError("body too large")
+    is_html = bool(a.get("html"))
+    if is_markdown(a, GoogleOpError):
+        body, is_html = to_html(body), True
     msg = EmailMessage(policy=SMTP)
     for name, addrs in (("To", to), ("Cc", cc), ("Bcc", bcc)):
         if addrs:
             msg[name] = ", ".join(addrs)
     msg["Subject"] = _subject(subject)
-    msg.set_content(body, subtype="html" if a.get("html") else "plain")
+    msg.set_content(body, subtype="html" if is_html else "plain")
     return msg
 
 
@@ -358,7 +363,13 @@ async def gmail_forward(g: GoogleClient, a: Args) -> dict[str, Any]:
     text = f"{a.get('body') or ''}\n\n---------- Forwarded message ---------\n{head}\n\n{_body(m)}"
     subject = " ".join(h.get("subject", "").split())
     subject = subject if subject.casefold().startswith("fwd:") else f"Fwd: {subject}"
-    msg = _mime({"body": text[:200_000]}, to=to, cc=[], bcc=[], subject=subject)
+    content: Args = {"body": text[:200_000]}
+    if is_markdown(a, GoogleOpError):
+        # only OUR comment is Markdown; the original message stays literal text
+        quoted = f"---------- Forwarded message ---------\n{head}\n\n{_body(m)}"[:100_000]
+        content = {"html": True, "body": to_html(str(a.get("body") or "")[:50_000]) + "<br>"
+                   + html.escape(quoted).replace("\n", "<br>")}
+    msg = _mime(content, to=to, cc=[], bcc=[], subject=subject)
     total = 0
     for part in _parts(m.get("payload") or {}):
         if not part.get("filename"):
@@ -524,8 +535,10 @@ def _event_body(a: Args, *, creating: bool) -> dict[str, Any]:
         raise GoogleOpError("subject, start and end are required")
     if "location" in a:
         out["location"] = str(a["location"] or "")[:500]
+    markdown = is_markdown(a, GoogleOpError)
     if "body" in a:
-        out["description"] = str(a["body"] or "")[:8000]
+        text = str(a["body"] or "")[:8000]
+        out["description"] = to_html(text) if markdown else text
     if "attendees" in a:
         att = _emails(a["attendees"], "attendees")
         if len(att) > MAX_RECIPIENTS:

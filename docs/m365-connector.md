@@ -76,10 +76,15 @@ redirect_uri, allow_write, max_attachment_mb, packs = ["teams", "lists", "tasks"
 | `m365_tasks` (pack `tasks`) | `todo_lists`, `todo_tasks`, `plans`, `plan_tasks`, `plan_buckets`, `plan_task` (assignees, description, checklist) | `todo_create`, `todo_update`, `plan_create`, `plan_update` (title, dates, priority, progress, bucket, assignees), `plan_details_update` (description, checklist), `plan_complete`. Basic plans only: Graph does not expose premium plans |
 | `m365_people` (pack `people`) | `find` (name → e-mail), `search` (mail + files) | — |
 | `m365_meetings` (pack `meetings`) | `list` (online meetings), `transcript` (paged text) | — |
-| `m365_teams` (pack `teams`) | `chats`, `messages`, `teams`, `channels`, `channel_messages` | `send_chat`, `send_direct` (`to` = one e-mail in the organization; opens the 1:1 chat if needed; no guests/external), `send_channel` (plain text ≤ 28k chars) |
+| `m365_teams` (pack `teams`) | `chats`, `messages`, `teams`, `channels`, `channel_messages` | `send_chat`, `send_direct` (`to` = one e-mail in the organization; opens the 1:1 chat if needed; no guests/external), `send_channel` (optional `subject`); plain text or `format=markdown`, ≤ 28k chars |
 | `m365_calendar` | `list` (start/end, timezone), `get` | `create` (attendees get invitations; `online_meeting` adds a Teams link), `update`, `delete` (attendees notified), `respond` (accept/decline/tentative; organizer notified); pack `people`: `find_times`, `free_busy` (no titles) |
 | `m365_sharepoint` | `search`, `list` (sites → libraries → items; `drive_id="me"` = personal OneDrive), `read` (pdf/docx/xlsx/pptx/md/txt/csv → text), `info`, `permissions`, `versions`; pack `lists`: `lists`, `list_items` (OData `filter`), `list_item` | `upload` (text ≤ 25 MB, session above 4 MB; never overwrites unless `overwrite`), `mkdir`, `rename`, `move`, `copy` (never overwrite), `delete` (recycle bin only), `share_link` (view/edit; organization scope by default, `anonymous` flagged in the card); pack `lists`: `item_create`, `item_update` |
 | `m365_excel` | `sheets`, `read` (range ≤ 2000 cells) | `write` (card shows current → new; formulas refused), `add_rows` (Excel table) |
+
+Formatted text: `format=markdown` on Teams sends, mail draft/send/reply/forward, auto-reply and event
+bodies sends HTML (`rich_text.py`: raw HTML escaped, only http/https/mailto links, no images). The default
+`text` is unchanged. A formatted reply/forward is `createReply`/`createReplyAll`/`createForward` → `PATCH`
+(our HTML above the quoted history) → `send`, so it also needs `Mail.ReadWrite`.
 
 Approval: **every** write (drafts included) shows a Yes/No card built from the exact arguments that will be
 sent (Bcc included; for update/delete the current event, for forward the original mail, for Teams the chat members or team + channel). No approval channel (e.g. an unattended

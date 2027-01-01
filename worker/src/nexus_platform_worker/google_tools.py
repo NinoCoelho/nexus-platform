@@ -20,6 +20,7 @@ from typing import Any
 
 import httpx
 
+from .format_card import format_note
 from .m365_tools import _NOTE, _clip, _fmt_rows, _list
 
 log = logging.getLogger(__name__)
@@ -79,7 +80,7 @@ DESCRIPTIONS = {
         "action=attachment: `id` + `attachment_id` → texto do anexo (pdf/docx/xlsx/pptx/txt/csv). Escrita (o usuário "
         "aprova CADA uma num card): draft salva rascunho (`to`, `cc`, `bcc`, `subject`, `body`) SEM enviar — prefira "
         "quando houver dúvida; send envia (mesmos campos, ou `reply_to_id` [+ `reply_all`] + `body` para responder); "
-        "forward (`id`, `to`, `body` = comentário; vai o texto e os anexos). Organizar (`ids` até 50, UM card): "
+        "forward (`id`, `to`, `body` = comentário; vai o texto e os anexos). Para negrito, itálico, títulos, listas ou link com texto use `format`=\"markdown\" (**negrito**, _itálico_, # Título, [texto](https://...)). Organizar (`ids` até 50, UM card): "
         "mark_read (`read` padrão true), label (`add`/`remove` = nomes de marcadores existentes), archive, trash "
         "(lixeira, recuperável por 30 dias). " + _ACCOUNT + _NOTE
     ),
@@ -89,7 +90,7 @@ DESCRIPTIONS = {
         "opcional nas outras ações; padrão = principal). action=free_busy (`people` = e-mails, `start`, `end`): só "
         "ocupado/livre. Escrita (o usuário aprova cada uma num card; convidados SÃO notificados): create (`subject`, "
         "`start`, `end`, `timezone`, opcionais `location`, `body`, `attendees`, `all_day` (`end` = último dia, inclusive), `online_meeting`=true gera "
-        "link do Meet), update (`id` + campos a mudar; `start` e `end` juntos), delete (`id`), respond (`id`, "
+        "link do Meet; `format` text (padrão) ou markdown para o `body`), update (`id` + campos a mudar; `start` e `end` juntos), delete (`id`), respond (`id`, "
         "`response` accept|decline|tentative, `comment`). " + _ACCOUNT + _NOTE
     ),
     "gdrive": (
@@ -122,21 +123,22 @@ DESCRIPTIONS = {
     "gchat": (
         "Google Chat DO USUÁRIO (somente contas Google Workspace). action=spaces: espaços e conversas com o id em "
         "`space`. action=messages: `space`, `since` (ISO), `limit` (1-50), mais recentes primeiro. Escrita (o usuário "
-        "aprova num card): send (`space`, `text`) envia como o usuário. " + _ACCOUNT + _NOTE
+        "aprova num card): send (`space`, `text`) envia como o usuário; `format` text (padrão) ou markdown (negrito, itálico, listas, [texto](url)). " + _ACCOUNT + _NOTE
     ),
 }
 
 _S, _I, _B = {"type": "string"}, {"type": "integer"}, {"type": "boolean"}
 _L = {"type": "array", "items": {"type": "string"}}
+_FORMAT = {"type": "string", "enum": ["text", "markdown"]}
 PROPS: dict[str, dict[str, Any]] = {
     "gmail": {
         "query": _S, "label": _S, "since": _S, "unread_only": _B, "limit": _I, "id": _S, "ids": _L,
         "attachment_id": _S, "to": _L, "cc": _L, "bcc": _L, "subject": _S, "body": _S, "html": _B,
-        "reply_to_id": _S, "reply_all": _B, "read": _B, "add": _L, "remove": _L,
+        "format": _FORMAT, "reply_to_id": _S, "reply_all": _B, "read": _B, "add": _L, "remove": _L,
     },
     "gcalendar": {
         "calendar_id": _S, "start": _S, "end": _S, "timezone": _S, "query": _S, "limit": _I, "id": _S,
-        "subject": _S, "location": _S, "body": _S, "all_day": _B, "attendees": _L, "online_meeting": _B,
+        "subject": _S, "location": _S, "body": _S, "format": _FORMAT, "all_day": _B, "attendees": _L, "online_meeting": _B,
         "people": _L, "response": _S, "comment": _S,
     },
     "gdrive": {
@@ -152,7 +154,7 @@ PROPS: dict[str, dict[str, Any]] = {
         "limit": _I,
     },
     "gpeople": {"query": _S, "limit": _I},
-    "gchat": {"space": _S, "since": _S, "limit": _I, "text": _S},
+    "gchat": {"space": _S, "since": _S, "limit": _I, "text": _S, "format": _FORMAT},
 }
 
 _BATCH = frozenset({"gmail_mark_read", "gmail_label", "gmail_archive", "gmail_trash"})
@@ -301,7 +303,7 @@ def approval_prompt(op: str, a: dict[str, Any], account: str, current: dict[str,
         text = _work_card(op, a, cur)
     else:
         text = f"{op}: {json.dumps(a, ensure_ascii=False)[:600]}"
-    return f"Conta Google: {account}\n{text}"
+    return f"Conta Google: {account}\n{text}{format_note(a)}"
 
 
 _HINTS = {

@@ -27,6 +27,8 @@ dependencies = [
     "cryptography>=42.0",
     "tomli_w",
     "boto3>=1.36",
+    # format="markdown" in the Microsoft 365 / Google writes (rich_text.py)
+    "markdown>=3.5",
 ]
 
 [project.scripts]

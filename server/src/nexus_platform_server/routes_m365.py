@@ -408,6 +408,13 @@ async def internal_m365(op: str, request: Request) -> JSONResponse:
         return JSONResponse(
             {"ok": False, "error": "shared mailbox permission not granted; the user must reconnect Microsoft 365",
              "code": "shared_not_granted"}, status_code=403)
+    # a formatted reply/forward is composed as a draft first (m365_ops._send_composed)
+    composed = args.get("format") == "markdown" and (
+        op == "mail_forward" or (op == "mail_send" and args.get("reply_to_id")))
+    if composed and not ent.m365.has_scope(handle.user_id, "Mail.ReadWrite.Shared" if shared else "Mail.ReadWrite"):
+        return JSONResponse(
+            {"ok": False, "error": "write permission not granted; the user must reconnect Microsoft 365",
+             "code": "shared_not_granted" if shared else "write_not_granted"}, status_code=403)
     try:
         async with ent.http_factory() as http:
             graph = ent.m365.graph_for(http, handle.user_id)
