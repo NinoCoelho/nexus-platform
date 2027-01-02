@@ -74,7 +74,8 @@ def _graph(text: str) -> dict[str, Any]:
         "name": wf.name,
         "triggers": [{"type": t.type, **t.config} for t in wf.triggers],
         "nodes": [{"id": s.id, "type": s.type, "run_if": s.run_if} for s in wf.stages],
-        "edges": [[d, s.id] for s in wf.stages for d in s.run_after],
+        "edges": [[d, s.id] for s in wf.stages
+                  for d in [*s.run_after, *(s.on_error if isinstance(s.on_error, list) else [])]],
     }
 
 

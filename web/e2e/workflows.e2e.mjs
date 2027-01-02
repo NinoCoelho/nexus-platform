@@ -199,6 +199,41 @@ await step("connections: drag a line's end to another step, then save", async ()
   if (!/id: c\b[\s\S]*run_after:[\s\S]*\ba\b/.test(c)) throw new Error("yaml: " + y);
 });
 
+await step("error handler: drag the error output, run, then widen the scope", async () => {
+  await seed("onerr", head("onerr") + "  - {id: bad, type: tool, tool: boom}\n  - {id: next, type: tool, tool: vault_read, args: {path: 'x.md'}, run_after: [bad]}\n  - {id: fix, type: tool, tool: vault_read, args: {path: '${payload.error.stage}.md'}}\n"
+    + "layout: {'@trigger:0': {x: 0, y: 100}, bad: {x: 330, y: 0}, next: {x: 700, y: 0}, fix: {x: 700, y: 220}}\n");
+  await open("onerr");
+  await page.waitForTimeout(600);
+  await drag(await center(page.locator('.react-flow__node[data-id="bad"] .wfx-handle-error')), await center(node("fix")));
+  await has("bad!>fix");
+  await node("fix").click();
+  await page.getByRole("tab", { name: "Settings" }).click();
+  await page.locator("aside.drawer").getByLabel(/Mark the error as handled/).check();
+  await page.screenshot({ path: `${OUT}/e1-handler.png` });
+  const y = (await saved("onerr")).text ?? "";
+  if (!/on_error:[\s\S]*bad/.test(y) || !/handled: true/.test(y)) throw new Error("yaml: " + y);
+  await page.getByRole("button", { name: "Test", exact: true }).click();
+  await page.getByRole("dialog").getByRole("button", { name: /Run/ }).click();
+  await page.locator('.wfx-node[data-stage="fix"].st-COMPLETED').waitFor({ timeout: 10000 });
+  await page.locator('.wfx-node[data-stage="next"].st-COMPLETED').waitFor({ timeout: 10000 });
+  await node("bad").getByText("Failed (handled)").waitFor();
+  await page.screenshot({ path: `${OUT}/e2-handled.png` });
+});
+await step("error handler: whole workflow, and removing the error line asks", async () => {
+  await open("onerr");
+  await page.waitForTimeout(600);
+  const mid = await midOf("bad!>fix");
+  await page.mouse.click(mid.x, mid.y);
+  await page.keyboard.press("Delete");
+  await dialog().getByRole("button", { name: "Remove connection" }).click();
+  await has("bad!>fix", false);
+  await node("fix").click();
+  await page.getByRole("tab", { name: "Settings" }).click();
+  await page.locator("aside.drawer").getByLabel("Handle errors of").selectOption("all");
+  await node("fix").getByText("Handles any error").waitFor();
+  await page.screenshot({ path: `${OUT}/e3-all.png` });
+});
+
 console.log("page errors:", errs.length ? "\n" + errs.slice(0, 8).join("\n") : "none");
 console.log(fails ? `${fails} step(s) FAILED` : "ALL STEPS OK");
 await browser.close();

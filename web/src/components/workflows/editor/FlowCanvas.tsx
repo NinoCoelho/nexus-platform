@@ -18,7 +18,7 @@ import {
 import { useT } from "../../../i18n";
 import { toast } from "../../ui";
 import type { Connector, RunStatus, TriggerDef } from "../api";
-import { type Link, type WfDoc, moveDep, removeDep, stagesOf, toggleDep, wouldCycle } from "../canvasModel.ts";
+import { type Link, type WfDoc, type LinkError, errorBranch, linkError, moveDep, moveError, removeDep, stagesOf, toggleDep, unlinkError, wouldCycle } from "../canvasModel.ts";
 import { connectorOf } from "./catalogModel.ts";
 import { stageSessionId } from "./agentSession.ts";
 import {
@@ -90,6 +90,8 @@ function StepNode({ data, selected }: NodeProps<Node<NodeData>>) {
         {data.problem && <span className="wfx-prob" title={t("workflows.ed.canvas.problem")}>!</span>}</div>
       <div className="wfx-node-id">{data.id}</div>
       {data.sub && <div className="wfx-node-sub">{data.sub}</div>}
+      {data.catchAll ? <div className="wfx-node-catch">{t("workflows.ed.canvas.catchAll")}</div> : null}
+      {data.handled ? <div className="wfx-node-catch">{t("workflows.ed.canvas.handled")}</div> : null}
       {data.error && <div className="wfx-node-err" title={data.error}>{data.error}</div>}
       {data.sessionId ? (
         <button type="button" className="link-btn wfx-session nodrag nopan" data-session={String(data.id)}
@@ -104,6 +106,7 @@ function StepNode({ data, selected }: NodeProps<Node<NodeData>>) {
         </div>
       )}
       <Handle type="source" position={Position.Right} />
+      {data.canFail ? <Handle type="source" id="error" position={Position.Bottom} className="wfx-handle-error" title={t("workflows.ed.canvas.onError")} /> : null}
       <ExecButton id={String(data.id)} running={data.status === "RUNNING"} />
       <button type="button" className="wfx-add nodrag" aria-label={t("workflows.ed.canvas.addAfter")} title={t("workflows.ed.canvas.addAfter")}
         onClick={(e) => { e.stopPropagation(); ctx.onAddAfter(String(data.id)); }}>+</button>
@@ -132,18 +135,18 @@ function AddNode() {
   );
 }
 
-type PlusData = { from: string; to: string | null; label?: string };
+type PlusData = { from: string; to: string | null; label?: string; error?: boolean };
 function PlusEdge({ id, sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition, data, markerEnd, selected }: EdgeProps<Edge<PlusData>>) {
   const { t } = useT();
   const ctx = useContext(CanvasCtx);
   const [path, lx, ly] = getBezierPath({ sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition });
   return (
     <>
-      <BaseEdge path={path} markerEnd={markerEnd} className={selected ? "wfx-edge sel" : "wfx-edge"} />
+      <BaseEdge path={path} markerEnd={markerEnd} className={`wfx-edge ${data?.error ? "err" : ""} ${selected ? "sel" : ""}`} />
       <EdgeLabelRenderer>
         <div className={`wfx-edge-label nodrag nopan ${selected || ctx.hoverEdge === id ? "show" : ""}`} data-edge={id} style={{ transform: `translate(-50%,-50%) translate(${lx}px,${ly}px)` }}>
           {data?.label && <span className="wfx-edge-if" title={data.label}>{data.label}</span>}
-          {data && <button type="button" className="wfx-edge-plus" aria-label={t("workflows.ed.canvas.insert")} title={t("workflows.ed.canvas.insert")}
+          {data && !data.error && <button type="button" className="wfx-edge-plus" aria-label={t("workflows.ed.canvas.insert")} title={t("workflows.ed.canvas.insert")}
             onClick={() => ctx.onInsert(data.from, data.to)}>+</button>}
           {data?.to && !data.from.startsWith("@") && <button type="button" className="wfx-edge-del" aria-label={t("workflows.ed.canvas.removeLink")} title={t("workflows.ed.canvas.removeLink")}
             onClick={(e) => { e.stopPropagation(); ctx.onRemoveEdge(id); }}>×</button>}
@@ -191,12 +194,13 @@ function Inner({ doc, catalog, triggerCatalog, selection, run, problems, onSelec
       selected: selection?.kind === "trigger" && selection.index === i,
       data: { id: triggerKey(i), title: triggerCatalog[tr.type]?.label ?? tr.type, sub: triggerSummary(tr) },
     }));
+    const branch = errorBranch(stages);
     for (const s of stages) {
       const c = connectorOf(catalog, s);
       out.push({
         id: s.id, type: "step", position: pos[s.id] ?? { x: 0, y: 0 },
         selected: selection?.kind === "stage" && selection.id === s.id,
-        data: { id: s.id, title: c.label, icon: c.connector?.icon, sub: stageSummary(s), status: run?.stages[s.id]?.status, error: run?.stages[s.id]?.error ?? undefined, problem: bad.has(s.id), pinned: !!s.pin, sessionId: s.type === "agent" ? stageSessionId(run?.stages[s.id]) : undefined },
+        data: { id: s.id, title: c.label, icon: c.connector?.icon, sub: stageSummary(s), status: run?.stages[s.id]?.status, error: run?.stages[s.id]?.error ?? undefined, problem: bad.has(s.id), canFail: !branch.has(s.id), catchAll: s.on_error === "*", handled: run?.stages[s.id]?.handled, pinned: !!s.pin, sessionId: s.type === "agent" ? stageSessionId(run?.stages[s.id]) : undefined },
       });
     }
     if (stages.length === 0) out.push({ id: "@add", type: "add", position: { x: NODE_W + 96, y: 0 }, data: {}, selectable: false, draggable: false, deletable: false });
@@ -208,7 +212,12 @@ function Inner({ doc, catalog, triggerCatalog, selection, run, problems, onSelec
 
   const derivedEdges = useMemo<Edge<PlusData>[]>(() => {
     const out: Edge<PlusData>[] = [];
-    const roots = stages.filter((s) => !s.run_after?.length);
+    for (const s of stages) {
+      for (const d of Array.isArray(s.on_error) ? s.on_error : []) {
+        if (stages.some((x) => x.id === d)) out.push({ id: `${d}!>${s.id}`, source: d, sourceHandle: "error", target: s.id, type: "plus", data: { from: d, to: s.id, error: true } });
+      }
+    }
+    const roots = stages.filter((s) => !s.run_after?.length && s.on_error === undefined);
     for (const s of stages) {
       const label = s.run_if ? String(s.run_if).replace(/payload\.outputs\./g, "").slice(0, 28) : undefined;
       for (const d of s.run_after ?? []) {
@@ -228,11 +237,14 @@ function Inner({ doc, catalog, triggerCatalog, selection, run, problems, onSelec
   useEffect(() => setEdges(derivedEdges), [derivedEdges, setEdges]);
   const [hoverEdge, setHoverEdge] = useState<string | null>(null);
 
-  const cycle = () => toast(t("workflows.ed.canvas.cycle"), "error");
-  const connect = async (c: { source: string | null; target: string | null }) => {
+  const refused = (why: LinkError) => toast(t(why === "cycle" ? "workflows.ed.canvas.cycle" : `workflows.ed.canvas.err.${why}`), "error");
+  const apply = (next: WfDoc | LinkError) => { if (typeof next === "string") refused(next); else if (next !== doc) onChange(next); };
+  const connect = async (c: { source: string | null; target: string | null; sourceHandle?: string | null }) => {
     if (!c.source || !c.target || c.source === c.target || c.target.startsWith("@")) return;
     const target = stages.find((s) => s.id === c.target);
     if (!target) return;
+    if (c.sourceHandle === "error") { apply(linkError(doc, c.source, c.target)); return; }
+    if (target.on_error !== undefined) { refused("deps"); return; } // a handler is only reached by a failure
     if (c.source.startsWith("@trigger:")) { // trigger -> stage: that stage becomes a first step
       if (!target.run_after?.length) return;
       if (!(await confirmRemove([], target.run_after.map((from) => ({ from, to: target.id }))))) return;
@@ -243,13 +255,15 @@ function Inner({ doc, catalog, triggerCatalog, selection, run, problems, onSelec
     }
     if (target.run_after?.includes(c.source)) return;
     const next = toggleDep(doc, c.source, c.target);
-    if (next) onChange(next); else if (wouldCycle(stages, c.source, c.target)) cycle();
+    if (next) onChange(next); else if (wouldCycle(stages, c.source, c.target)) refused("cycle");
   };
 
   const move = (edge: Edge, source: string, target: string) => {
     if (source.startsWith("@") || target.startsWith("@") || source === target) return;
-    const next = moveDep(doc, { from: edge.source, to: edge.target }, { from: source, to: target });
-    if (!next) cycle(); else if (next !== doc) onChange(next);
+    const old = { from: edge.source, to: edge.target }, next = { from: source, to: target };
+    if (edge.sourceHandle === "error") { apply(moveError(doc, old, next)); return; }
+    if (stages.find((s) => s.id === target)?.on_error !== undefined) { refused("deps"); return; }
+    apply(moveDep(doc, old, next) ?? "cycle");
   };
 
   /** A line released over a node's body (not on its dot) still links to that node. */
@@ -258,8 +272,9 @@ function Inner({ doc, catalog, triggerCatalog, selection, run, problems, onSelec
     const p = "changedTouches" in event ? event.changedTouches[0] : event;
     const id = document.elementFromPoint(p.clientX, p.clientY)?.closest(".react-flow__node")?.getAttribute("data-id");
     if (!id || id === state.fromNode.id) return null;
-    const [source, target] = state.fromHandle?.type === "target" ? [id, state.fromNode.id] : [state.fromNode.id, id];
-    return { source, target, sourceHandle: null, targetHandle: null };
+    const back = state.fromHandle?.type === "target";
+    const [source, target] = back ? [id, state.fromNode.id] : [state.fromNode.id, id];
+    return { source, target, sourceHandle: back ? null : state.fromHandle?.id ?? null, targetHandle: null };
   };
   const moving = useRef(false);
 
@@ -272,7 +287,7 @@ function Inner({ doc, catalog, triggerCatalog, selection, run, problems, onSelec
     ns.filter((n) => !n.id.startsWith("@")).forEach((n) => { next = removeStageClean(next, n.id); });
     for (const e of es) { // edges whose ends survive: drop only the dependency (never toggle it back on)
       if (gone.has(e.source) || gone.has(e.target) || e.source.startsWith("@")) continue;
-      next = removeDep(next, e.source, e.target);
+      next = e.sourceHandle === "error" ? unlinkError(next, e.source, e.target) : removeDep(next, e.source, e.target);
     }
     if (next !== doc) { onChange(next); onSelect(null); }
   };
@@ -320,7 +335,7 @@ function Inner({ doc, catalog, triggerCatalog, selection, run, problems, onSelec
         onConnect={(c) => void connect(c)} onDelete={onDelete}
         onBeforeDelete={async ({ nodes: ns, edges: es }) => (ns.length
           ? confirmRemove(ns.map((n) => n.id), [])
-          : !es.length || confirmRemove([], es.map((e) => ({ from: e.source, to: e.target }))))}
+          : !es.length || confirmRemove([], es.map((e) => ({ from: e.source, to: e.target, error: e.sourceHandle === "error" }))))}
         isValidConnection={(c) => !!c.source && !!c.target && c.source !== c.target && !c.target.startsWith("@")}
         connectionMode={ConnectionMode.Strict}
         deleteKeyCode={["Backspace", "Delete"]} minZoom={0.3} maxZoom={1.6} proOptions={{ hideAttribution: true }}

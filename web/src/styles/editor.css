@@ -150,6 +150,10 @@
 .wfx .react-flow__handle:hover { background: var(--accent); }
 .wfx-edge { stroke: var(--border-strong); stroke-width: 1.6; }
 .wfx-edge.sel { stroke: var(--accent); }
+.wfx-edge.err { stroke: var(--danger); stroke-dasharray: 6 4; }
+.wfx-edge.err.sel { stroke-width: 2.6; }
+.wfx .react-flow__handle.wfx-handle-error { background: var(--danger); }
+.wfx-node-catch { margin-top: 2px; font-size: var(--text-xs); color: var(--danger); }
 .wfx-edge-label { position: absolute; display: flex; align-items: center; gap: 4px; pointer-events: all; }
 .wfx-edge-if { max-width: 140px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; background: var(--warning-bg); color: var(--warning); border-radius: var(--radius-pill); padding: 0 6px; }
 .wfx-edge-plus { width: 18px; height: 18px; border-radius: 50%; border: 1px solid var(--border-strong); background: var(--elevated); color: var(--accent); cursor: pointer; line-height: 1; opacity: 0; font-size: 13px; padding: 0; }

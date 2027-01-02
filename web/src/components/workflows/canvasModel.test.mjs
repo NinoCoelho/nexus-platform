@@ -125,3 +125,30 @@ test("connections: remove one, move one atomically", () => {
   assert.equal(m.moveDep(doc, { from: "a", to: "b" }, { from: "b", to: "c" }), doc); // already linked
   assert.equal(m.moveDep(doc, { from: "a", to: "b" }, { from: "@trigger:0", to: "b" }), doc);
 });
+
+test("error handlers: link, scope, unlink, move, rename and remove", () => {
+  const doc = { stages: [{ id: "a", type: "tool" }, { id: "b", type: "tool", run_after: ["a"] }, { id: "h", type: "agent" }, { id: "g", type: "gate" }] };
+  const h = (d) => d.stages.find((s) => s.id === "h");
+  const one = m.linkError(doc, "a", "h");
+  assert.deepEqual(h(one).on_error, ["a"]);
+  const scope = m.linkError(one, "b", "h");
+  assert.deepEqual(h(scope).on_error, ["a", "b"]);
+  assert.deepEqual([...m.errorBranch(scope.stages)], ["h"]);
+  assert.equal(m.linkError(doc, "a", "b"), "deps");
+  assert.equal(m.linkError(doc, "a", "g"), "gate");
+  assert.equal(m.linkError(one, "h", "g"), "branch");
+  assert.equal(m.linkError(one, "a", "g"), "taken");
+  assert.deepEqual(h(m.unlinkError(one, "a", "h")).on_error, []); // still a handler, the validator reports it
+  assert.deepEqual(h(m.moveError(one, { from: "a", to: "h" }, { from: "b", to: "h" })).on_error, ["b"]);
+  assert.deepEqual(h(m.renameStage(scope, "a", "first")).on_error, ["first", "b"]);
+  assert.deepEqual(h(m.removeStage(scope, "a")).on_error, ["b"]);
+  assert.ok(m.layout(scope.stages).pos.h.layer > m.layout(scope.stages).pos.b.layer);
+  assert.equal(h(m.setHandler(one, "h", undefined)).on_error, undefined);
+});
+
+test("error handlers: removing one releases its branch", () => {
+  const stages = [{ id: "a", type: "tool" }, { id: "h", type: "tool", on_error: ["a"] }, { id: "mail", type: "tool", run_after: ["h"] }];
+  assert.deepEqual(m.releasedSteps(stages, m.removeStage({ stages }, "h").stages), ["mail"]);
+  assert.deepEqual(m.releasedSteps(stages, m.setHandler({ stages }, "h", undefined).stages), ["h", "mail"]);
+  assert.deepEqual(m.releasedSteps(stages, m.removeStage({ stages }, "mail").stages), []);
+});

@@ -62,6 +62,10 @@ export function stageVariables(
   return out;
 }
 
+/** What a step of an error branch can read about the failure. */
+export const errorVariables = (): Variable[] =>
+  ["stage", "code", "message"].map((k) => ({ token: "${payload.error." + k + "}", label: `error.${k}`, group: "step" as const, stage: "error" }));
+
 /** Insert text at the caret of an input/textarea value, returning the new value and caret. */
 export function insertAt(value: string, token: string, start: number, end: number): { value: string; caret: number } {
   const s = Math.max(0, Math.min(start, value.length)), e = Math.max(s, Math.min(end, value.length));
