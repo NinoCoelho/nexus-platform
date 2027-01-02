@@ -33,7 +33,7 @@ from ..connections import approval_grants
 from .blocks import connector_failure, llm_block, mark
 from .executor import TRIGGER_ONLY, Executor, GatePending, Handler, StageError, definition_hash
 from .expr import render
-from .model import ManifestError, Stage, Workflow, load_yaml
+from .model import ManifestError, Stage, Workflow, error_branches, load_yaml
 from .python_stage import MAX_CODE_BYTES, MAX_INPUT_BYTES, Runner, file_error
 from .store import COMPLETED, FAILED, PAUSED, PENDING, RUNNING, WorkflowStore
 from .triggers import matches
@@ -114,8 +114,9 @@ def parse_decision(text: str, choose: list[str], default: str | None) -> tuple[s
 def leaf_outputs(store: WorkflowStore, wf: Workflow, run_id: str) -> dict[str, Any]:
     """Outputs of the stages nothing depends on: what a finished workflow "returns"."""
     depended = {d for s in wf.stages for d in s.run_after}
+    branches = error_branches(wf)
     outs = store.outputs(run_id)
-    return {s.id: outs[s.id] for s in wf.stages if s.id not in depended and s.id in outs}
+    return {s.id: outs[s.id] for s in wf.stages if s.id not in depended and s.id not in branches and s.id in outs}
 
 
 def build_handlers(
@@ -388,7 +389,7 @@ class WorkflowService:
         if status == PAUSED:
             raise RuntimeError(f"subflow {wid!r} paused at a gate; subflows cannot contain gates")
         if status != COMPLETED:
-            bad = next((f"{sid}: {ev['error']}" for sid, ev in self.store.stage_states(run_id).items() if ev["status"] == FAILED), status)
+            bad = next((f"{sid}: {ev['error']}" for sid, ev in self.store.stage_states(run_id).items() if ev["status"] == FAILED and not (ev.get("output") or {}).get("handled")), status)
             raise RuntimeError(f"subflow {wid!r} {status.lower()} ({bad})")
         outputs = leaf_outputs(self.store, child, run_id)
         if len(json.dumps(outputs, ensure_ascii=False, default=str)) > _MAX_SUBFLOW_OUT:
@@ -643,12 +644,15 @@ class WorkflowService:
     def _failure_info(self, wf: Workflow, run_id: str) -> dict[str, Any]:
         info = {"workflow_id": wf.id, "workflow_name": wf.name or wf.id, "run_id": run_id,
                 "error": "", "session_id": ""}
-        for ev in self.store.stage_states(run_id).values():
-            if ev["status"] == FAILED:
-                out = ev.get("output")
-                info["error"] = str(ev.get("error") or "")
-                info["session_id"] = str(out.get("session_id") or "") if isinstance(out, dict) else ""
-                break
+        branches = error_branches(wf)
+        failed = sorted(
+            (sid in branches, i, ev) for i, (sid, ev) in enumerate(self.store.stage_states(run_id).items())
+            if ev["status"] == FAILED and not (ev.get("output") or {}).get("handled")
+        )  # the step that broke, before a handler that also failed
+        for _, _, ev in failed[:1]:
+            out = ev.get("output")
+            info["error"] = str(ev.get("error") or "")
+            info["session_id"] = str(out.get("session_id") or "") if isinstance(out, dict) else ""
         return info
 
     def _gate_info(self, wf: Workflow, run_id: str) -> dict[str, Any]:
@@ -692,6 +696,8 @@ class WorkflowService:
             for sid, ev in self.store.stage_states(run_id).items()
         }
         for sid, ev in self.store.stage_states(run_id).items():  # agent session link, also on failed stages
+            if ev["status"] == FAILED and (ev.get("output") or {}).get("handled"):
+                stages[sid]["handled"] = True
             if isinstance(ev.get("output"), dict) and ev["output"].get("session_id"):
                 stages[sid]["session_id"] = ev["output"]["session_id"]
         if outputs:  # truncated copies for the run inspector; secrets never enter outputs' templates

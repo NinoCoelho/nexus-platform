@@ -21,7 +21,7 @@ from collections.abc import Awaitable, Callable
 from typing import Any
 
 from .expr import evaluate
-from .model import Stage, Workflow, topo_order
+from .model import Stage, Workflow, error_branches, handler_for, topo_order
 from .store import (
     COMPLETED, FAILED, PAUSED, PENDING, ROLLED_BACK, RUNNING, SKIPPED, WorkflowStore,
 )
@@ -111,9 +111,12 @@ class Executor:
                     self.store.add_event(run_id, s0.id, COMPLETED, attempt=1, output=dict(seed[s0.id]))
                 elif isinstance(s0.config.get("pin"), dict):
                     self.store.add_event(run_id, s0.id, COMPLETED, attempt=1, output=dict(s0.config["pin"]))
+        branches = error_branches(wf)
         for sid in order:
             if only and sid != only:
                 continue
+            if not only and sid in branches:
+                continue  # runs only from _handle_failure
             stage = wf.stage(sid)
             st = self.store.stage_states(run_id).get(sid)
             if st and st["status"] in (COMPLETED, SKIPPED):
@@ -121,29 +124,77 @@ class Executor:
             if st and st["status"] == PAUSED:
                 self.store.set_run_status(run_id, PAUSED)
                 return PAUSED
-            ctx = self._ctx(run_id, run)
             if st and st["status"] == FAILED:
-                # Failed and not re-armed: the run stays failed until resume() re-arms it.
-                self.store.set_run_status(run_id, FAILED)
-                return FAILED
-            env = {"payload": ctx["payload"], "trigger": ctx["trigger"]}
-            if stage.run_if is not None and not evaluate(str(stage.run_if), env):
-                self.store.add_event(run_id, sid, SKIPPED)
-                continue
-            if test and sid != only and isinstance(stage.config.get("pin"), dict):
-                # Test run (the explicitly targeted stage always really executes): the pinned mapping becomes the stage output without executing anything.
-                self.store.add_event(run_id, sid, COMPLETED, attempt=1, output=dict(stage.config["pin"]))
-                continue
-            outcome = await self._run_stage(stage, run_id, ctx)
+                # Failed and not re-armed: the run stays failed until resume() re-arms it,
+                # unless a handler already dealt with it (or still has to).
+                outcome = FAILED
+            else:
+                outcome = await self._step(stage, run_id, self._ctx(run_id, run), test=test, only=only)
             if outcome == PAUSED:
                 self.store.set_run_status(run_id, PAUSED)
                 return PAUSED
             if outcome == FAILED:
-                await self._rollback(wf, run_id, ctx)
-                self.store.set_run_status(run_id, FAILED)
-                return FAILED
-        self.store.set_run_status(run_id, COMPLETED)
-        return COMPLETED
+                if not only and await self._handle_failure(wf, run_id, sid, run, order, test):
+                    continue
+                await self._rollback(wf, run_id, self._ctx(run_id, run))
+                return self._finish(run_id, FAILED, branches, only)
+        return self._finish(run_id, COMPLETED, branches, only)
+
+    def _finish(self, run_id: str, status: str, branches: dict[str, set[str]], only: str | None) -> str:
+        if not only:  # error branches that were never needed
+            states = self.store.stage_states(run_id)
+            for sid in branches:
+                if states.get(sid, {}).get("status") in (None, PENDING):
+                    self.store.add_event(run_id, sid, SKIPPED)
+        self.store.set_run_status(run_id, status)
+        return status
+
+    async def _step(self, stage: Stage, run_id: str, ctx: dict[str, Any], *, test: bool, only: str | None) -> str:
+        """Run one stage unless its condition (or a test pin) settles it."""
+        env = {"payload": ctx["payload"], "trigger": ctx["trigger"]}
+        if stage.run_if is not None and not evaluate(str(stage.run_if), env):
+            self.store.add_event(run_id, stage.id, SKIPPED)
+            return SKIPPED
+        if test and stage.id != only and isinstance(stage.config.get("pin"), dict):
+            # Test run (the explicitly targeted stage always really executes): the pinned mapping becomes the stage output without executing anything.
+            self.store.add_event(run_id, stage.id, COMPLETED, attempt=1, output=dict(stage.config["pin"]))
+            return COMPLETED
+        return await self._run_stage(stage, run_id, ctx)
+
+    async def _handle_failure(
+        self, wf: Workflow, run_id: str, failed: str, run: dict[str, Any], order: list[str], test: bool,
+    ) -> bool:
+        """Run the error branch covering ``failed``. True = the failure is dealt with, go on.
+
+        The outcome is written back on the failed stage, so resuming does not run the branch twice."""
+        handler = handler_for(wf, failed)
+        if handler is None:
+            return False
+        ev = self.store.stage_states(run_id)[failed]
+        out = ev.get("output") or {}
+        if "handled" in out:
+            return bool(out["handled"])
+        message = str(ev.get("error") or "")
+        error = {
+            "stage": failed,
+            "code": str(out.get("error_code") or (message.partition(":")[0] if ":" in message else "failed")),
+            "message": message,
+        }
+        branches = error_branches(wf)
+        ok = True
+        for sid in order:
+            if handler.id not in branches.get(sid, ()):
+                continue
+            ctx = self._ctx(run_id, run)
+            ctx["payload"]["error"] = error
+            if await self._step(wf.stage(sid), run_id, ctx, test=test, only=None) == FAILED:
+                ok = False
+                break
+        handled = ok and handler.handled
+        # Last FAILED event of the run again: the failure notice and the queue read the original error.
+        self.store.add_event(run_id, failed, FAILED, attempt=ev.get("attempt") or 1, error=message,
+                             output={**out, "handled": handled})
+        return handled
 
     async def _run_stage(self, stage: Stage, run_id: str, ctx: dict[str, Any]) -> str:
         handler = self.handlers.get(stage.type)
@@ -207,7 +258,8 @@ class Executor:
         paused = [sid for sid, ev in states.items() if ev["status"] == PAUSED]
         for sid in paused:
             self.store.add_event(run_id, sid, COMPLETED, output=answer or {})
-        failed = [sid for sid, ev in states.items() if ev["status"] in (FAILED, ROLLED_BACK) and sid not in paused]
+        failed = [sid for sid, ev in states.items() if ev["status"] in (FAILED, ROLLED_BACK) and sid not in paused
+                  and not (ev.get("output") or {}).get("handled")]  # a handled failure is not run again
         if not failed:
             return
         rearm = set(failed)
@@ -218,6 +270,9 @@ class Executor:
                 if s.id not in rearm and rearm & set(s.run_after):
                     rearm.add(s.id)
                     changed = True
+        # only the branches of what runs again: the record of a handled failure's branch stays
+        again = {h.id for sid in rearm if (h := handler_for(wf, sid)) is not None}
+        rearm |= {sid for sid, roots in error_branches(wf).items() if sid in states and roots & again}
         for sid in rearm:
             self.store.add_event(run_id, sid, PENDING)
         # Stages rolled back must run again too; PENDING is neither done nor failed.

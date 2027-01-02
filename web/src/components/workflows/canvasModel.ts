@@ -13,6 +13,9 @@ export interface StageDoc {
   type: string;
   run_after?: string[];
   run_if?: string;
+  /** Error handler: the stages it covers, or "*" for the whole workflow. */
+  on_error?: string[] | "*";
+  handled?: boolean;
   retry?: { max_attempts?: number; backoff_s?: number };
   [key: string]: Json;
 }
@@ -32,7 +35,7 @@ export interface FieldSpec { key: string; kind: FieldKind; required?: boolean }
 export const FIELDS: Record<string, FieldSpec[]> = {
   tool: [{ key: "tool", kind: "text", required: true }, { key: "args", kind: "json" }],
   mcp_tool: [{ key: "server", kind: "text", required: true }, { key: "tool", kind: "text", required: true }, { key: "args", kind: "json" }],
-  agent: [{ key: "goal", kind: "textarea", required: true }, { key: "choose", kind: "list" }, { key: "default", kind: "text" }],
+  agent: [{ key: "goal", kind: "textarea", required: true }, { key: "choose", kind: "list" }, { key: "default", kind: "text" }, { key: "fail_prefix", kind: "text" }],
   gate: [{ key: "prompt", kind: "textarea" }, { key: "schema", kind: "json" }],
   wait: [{ key: "seconds", kind: "number" }],
   subflow: [{ key: "workflow", kind: "text", required: true }, { key: "input", kind: "json" }],
@@ -53,6 +56,8 @@ const DEFAULTS: Record<string, Record<string, Json>> = {
 
 export const stagesOf = (doc: WfDoc | null): StageDoc[] => (Array.isArray(doc?.stages) ? (doc!.stages as StageDoc[]) : []);
 const clone = <T,>(v: T): T => structuredClone(v);
+/** What a stage comes after: `run_after`, or for a handler the stages it names. */
+const parents = (s: StageDoc): string[] => [...(s.run_after ?? []), ...(Array.isArray(s.on_error) ? s.on_error : [])];
 
 // --- layout --------------------------------------------------------------------------------
 
@@ -78,7 +83,8 @@ export function layout(stages: StageDoc[]): Layout {
     if (known !== undefined) return known;
     if (visiting.has(id)) return 0; // cycle: the validator reports it, here we just do not hang
     visiting.add(id);
-    const deps = (byId.get(id)?.run_after ?? []).filter((d) => byId.has(d) && d !== id);
+    const node = byId.get(id);
+    const deps = (node ? parents(node) : []).filter((d) => byId.has(d) && d !== id);
     const d = deps.length ? 1 + Math.max(...deps.map(depth)) : 0;
     visiting.delete(id);
     memo.set(id, d);
@@ -129,7 +135,8 @@ export function removeStage(doc: WfDoc, id: string): WfDoc {
   const next = clone(doc);
   next.stages = stagesOf(next)
     .filter((s) => s.id !== id)
-    .map((s) => {
+    .map((x) => { // the list may end up empty: the validator reports it, so a handler never turns into a first step
+      const s = Array.isArray(x.on_error) && x.on_error.includes(id) ? { ...x, on_error: x.on_error.filter((d) => d !== id) } : x;
       if (!s.run_after?.includes(id)) return s;
       const rest = s.run_after.filter((d) => d !== id);
       const { run_after: _drop, ...others } = s;
@@ -142,7 +149,7 @@ export function removeStage(doc: WfDoc, id: string): WfDoc {
 function downstream(stages: StageDoc[], id: string): Set<string> {
   const out = new Set<string>();
   const walk = (cur: string) => {
-    for (const s of stages) if (s.run_after?.includes(cur) && !out.has(s.id)) { out.add(s.id); walk(s.id); }
+    for (const s of stages) if (parents(s).includes(cur) && !out.has(s.id)) { out.add(s.id); walk(s.id); }
   };
   walk(id);
   return out;
@@ -167,6 +174,90 @@ export function toggleDep(doc: WfDoc, from: string, to: string): WfDoc | null {
   return next;
 }
 
+export type Link = { from: string; to: string; error?: boolean };
+
+/** Removes "to runs after from" (no-op when that dependency is not there). */
+export function removeDep(doc: WfDoc, from: string, to: string): WfDoc {
+  const has = stagesOf(doc).find((s) => s.id === to)?.run_after?.includes(from);
+  return has ? toggleDep(doc, from, to) ?? doc : doc;
+}
+
+/** Moves a connection to new ends, atomically. null = the new link would create a cycle; a link
+ *  that already exists (or ends that are not stages) leaves the document untouched. */
+export function moveDep(doc: WfDoc, old: Link, next: Link): WfDoc | null {
+  const stages = stagesOf(doc);
+  const known = (id: string) => stages.some((s) => s.id === id);
+  if ((old.from === next.from && old.to === next.to) || !known(next.from) || !known(next.to)) return doc;
+  if (stages.find((s) => s.id === next.to)!.run_after?.includes(next.from)) return doc;
+  return toggleDep(removeDep(doc, old.from, old.to), next.from, next.to);
+}
+
+// --- error handlers --------------------------------------------------------------------------
+
+/** Stages that only run after a failure: handlers and whatever runs after them. */
+export function errorBranch(stages: StageDoc[]): Set<string> {
+  const out = new Set(stages.filter((s) => s.on_error !== undefined).map((s) => s.id));
+  for (let size = -1; size !== out.size;) {
+    size = out.size;
+    for (const s of stages) if (s.run_after?.some((d) => out.has(d))) out.add(s.id);
+  }
+  return out;
+}
+
+/** Steps that stop being error-only: after the change they run in the normal flow. */
+export function releasedSteps(before: StageDoc[], after: StageDoc[]): string[] {
+  const was = errorBranch(before), is = errorBranch(after);
+  return after.filter((s) => was.has(s.id) && !is.has(s.id)).map((s) => s.id);
+}
+
+export type LinkError = "cycle" | "deps" | "branch" | "taken" | "gate" | "catchAll";
+
+/** "When `covered` fails, run `handler`". Returns the new document or why it cannot be done. */
+export function linkError(doc: WfDoc, covered: string, handler: string): WfDoc | LinkError {
+  const stages = stagesOf(doc);
+  const target = stages.find((s) => s.id === handler);
+  if (!target || !stages.some((s) => s.id === covered) || covered === handler) return "cycle";
+  if (Array.isArray(target.on_error) && target.on_error.includes(covered)) return doc;
+  if (target.on_error === "*") return "catchAll";
+  if (target.run_after?.length) return "deps";
+  if (errorBranch(stages).has(covered)) return "branch";
+  if (stages.some((s) => Array.isArray(s.on_error) && s.on_error.includes(covered))) return "taken";
+  if (wouldCycle(stages, covered, handler)) return "cycle";
+  const next = clone(doc);
+  const t = stagesOf(next).find((s) => s.id === handler)!;
+  t.on_error = [...(Array.isArray(t.on_error) ? t.on_error : []), covered];
+  const branch = errorBranch(stagesOf(next));
+  if (branch.has(covered)) return "branch";
+  if (stagesOf(next).some((s) => s.type === "gate" && branch.has(s.id))) return "gate";
+  return next;
+}
+
+export function unlinkError(doc: WfDoc, covered: string, handler: string): WfDoc {
+  const t = stagesOf(doc).find((s) => s.id === handler);
+  if (!Array.isArray(t?.on_error) || !t.on_error.includes(covered)) return doc;
+  return setRaw(doc, handler, "on_error", t.on_error.filter((d) => d !== covered));
+}
+
+/** Moves an error line to other ends, atomically. */
+export function moveError(doc: WfDoc, old: Link, next: Link): WfDoc | LinkError {
+  if (old.from === next.from && old.to === next.to) return doc;
+  return linkError(unlinkError(doc, old.from, old.to), next.from, next.to);
+}
+
+/** Like setStageField but keeps an empty list (a handler with nothing to cover stays a handler). */
+function setRaw(doc: WfDoc, id: string, key: string, value: Json): WfDoc {
+  const next = clone(doc);
+  const s = stagesOf(next).find((x) => x.id === id);
+  if (s) s[key] = value;
+  return next;
+}
+
+/** Turns a stage into a handler ([] or "*") or back into an ordinary one (undefined). */
+export function setHandler(doc: WfDoc, id: string, on: string[] | "*" | undefined): WfDoc {
+  if (on !== undefined) return setRaw(doc, id, "on_error", on);
+  return setStageField(setStageField(doc, id, "on_error", undefined), id, "handled", undefined);
+}
+
 const rewriteRefs = (v: Json, from: string, to: string): Json => {
   if (typeof v === "string") {
     return v.replace(new RegExp(`\\boutputs\\.${from.replace(/[-]/g, "\\-")}(?![a-z0-9_-])`, "g"), `outputs.${to}`);
@@ -186,6 +277,7 @@ export function renameStage(doc: WfDoc, from: string, to: string): WfDoc | null 
     const r = rewriteRefs(s, from, to) as StageDoc;
     if (r.id === from) r.id = to;
     if (r.run_after) r.run_after = r.run_after.map((d) => (d === from ? to : d));
+    if (Array.isArray(r.on_error)) r.on_error = r.on_error.map((d) => (d === from ? to : d));
     return r;
   });
   return next;

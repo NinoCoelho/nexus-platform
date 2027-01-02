@@ -133,7 +133,7 @@
 .wfx-node-sub { margin-top: 2px; color: var(--text-secondary); font-size: var(--text-xs); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .wfx-trigger { background: var(--accent-subtle); border-color: var(--accent); }
 .wfx-addfirst { border-style: dashed; display: flex; align-items: center; justify-content: center; color: var(--accent); cursor: pointer; background: transparent; font: inherit; }
-.wfx-add { position: absolute; right: -11px; top: 50%; transform: translateY(-50%); width: 22px; height: 22px; border-radius: 50%; border: 1px solid var(--border-strong); background: var(--elevated); color: var(--accent); cursor: pointer; line-height: 1; opacity: 0; z-index: 2; }
+.wfx-add { position: absolute; right: -11px; bottom: -11px; width: 22px; height: 22px; border-radius: 50%; border: 1px solid var(--border-strong); background: var(--elevated); color: var(--accent); cursor: pointer; line-height: 1; opacity: 0; z-index: 2; }
 .wfx-node:hover .wfx-add, .wfx-node.sel .wfx-add, .wfx-add:focus-visible { opacity: 1; }
 .wfx-status { font-size: var(--text-xs); }
 .wfx-prob { background: var(--danger); color: var(--on-primary); border-radius: 50%; width: 16px; height: 16px; display: inline-flex; align-items: center; justify-content: center; font-size: 11px; }
@@ -144,14 +144,21 @@
 .wfx-node.st-PAUSED { background: var(--warning-bg); border-color: var(--warning); }
 .wfx-node.st-SKIPPED { opacity: .6; border-style: dashed; }
 .wfx-node.st-ROLLED_BACK { background: var(--attention-bg); border-color: var(--attention); }
-.wfx .react-flow__handle { width: 9px; height: 9px; background: var(--border-strong); border: 2px solid var(--elevated); }
+.wfx .react-flow__handle { width: 12px; height: 12px; background: var(--border-strong); border: 2px solid var(--elevated); }
+.wfx .react-flow__handle::after { content: ""; position: absolute; inset: -4px; border-radius: 50%; }
+.wfx .react-flow__edgeupdater { cursor: move; }
 .wfx .react-flow__handle:hover { background: var(--accent); }
 .wfx-edge { stroke: var(--border-strong); stroke-width: 1.6; }
 .wfx-edge.sel { stroke: var(--accent); }
+.wfx-edge.err { stroke: var(--danger); stroke-dasharray: 6 4; }
+.wfx-edge.err.sel { stroke-width: 2.6; }
+.wfx .react-flow__handle.wfx-handle-error { background: var(--danger); }
+.wfx-node-catch { margin-top: 2px; font-size: var(--text-xs); color: var(--danger); }
 .wfx-edge-label { position: absolute; display: flex; align-items: center; gap: 4px; pointer-events: all; }
 .wfx-edge-if { max-width: 140px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; background: var(--warning-bg); color: var(--warning); border-radius: var(--radius-pill); padding: 0 6px; }
 .wfx-edge-plus { width: 18px; height: 18px; border-radius: 50%; border: 1px solid var(--border-strong); background: var(--elevated); color: var(--accent); cursor: pointer; line-height: 1; opacity: 0; font-size: 13px; padding: 0; }
-.wfx-edge-label:hover .wfx-edge-plus, .wfx-edge-plus:focus-visible { opacity: 1; }
+.wfx-edge-del { width: 18px; height: 18px; border-radius: 50%; border: 1px solid var(--border-strong); background: var(--elevated); color: var(--danger); cursor: pointer; line-height: 1; opacity: 0; font-size: 13px; padding: 0; }
+.wfx-edge-label.show button, .wfx-edge-label:hover button, .wfx-edge-label button:focus-visible { opacity: 1; }
 
 /* Phase 4: test, node gate, node error, JSON tree, history */
 .wfx-node-err { margin-top: 4px; font-size: var(--text-xs); color: var(--danger); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

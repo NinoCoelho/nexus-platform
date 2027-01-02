@@ -111,7 +111,7 @@ export function insertBetween(doc: WfDoc, from: string, to: string, fields: Reco
 export function insertAtStart(doc: WfDoc, fields: Record<string, unknown>): { doc: WfDoc; id: string } {
   const r = addStageWith(doc, fields);
   const next = clone(r.doc);
-  const roots = stagesOf(next).filter((s) => s.id !== r.id && !(s.run_after && s.run_after.length));
+  const roots = stagesOf(next).filter((s) => s.id !== r.id && s.on_error === undefined && !(s.run_after && s.run_after.length));
   for (const s of roots) s.run_after = [r.id];
   return { doc: next, id: r.id };
 }

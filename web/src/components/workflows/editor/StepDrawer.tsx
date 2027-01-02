@@ -9,14 +9,14 @@ import { Button } from "../../Button";
 import { Drawer } from "../../Drawer";
 import { Tabs } from "../../Tabs";
 import type { CatalogAction, Connector, RunStatus } from "../api";
-import { type StageDoc, type WfDoc, ID_RE, setRetry, setStageField, stagesOf } from "../canvasModel.ts";
+import { type StageDoc, type WfDoc, ID_RE, errorBranch, linkError, setHandler, setRetry, setStageField, stagesOf, unlinkError } from "../canvasModel.ts";
 import { ConditionBuilder } from "./ConditionBuilder";
 import { connectorOf, parsePayload } from "./catalogModel.ts";
 import { JsonTree } from "./JsonTree";
 import { SchemaForm, type Widgets } from "./SchemaForm";
 import { renameStageClean } from "./editorModel.ts";
 import type { JsonSchema } from "./schema.ts";
-import { type Variable, dataSources, stageVariables, triggerVariables } from "./variables.ts";
+import { type Variable, dataSources, stageVariables, triggerVariables, errorVariables } from "./variables.ts";
 import { DataMapContext, buildDataMap } from "./dataMap";
 import { DataPanel } from "./DataPanel";
 import { stageSessionId } from "./agentSession.ts";
@@ -34,14 +34,16 @@ interface Props {
   onChange: (doc: WfDoc) => void;
   onRename: (from: string, to: string) => void;
   onDelete: (id: string) => void;
+  /** Handler back to an ordinary step (asks first: its error steps would run always). */
+  onStopHandling: (id: string) => void;
   onTestStage: (id: string) => void;
   onViewSession: (stageId: string) => void;
   onClose: () => void;
 }
 
-const NATIVE_KEYS: Record<string, string[]> = { agent: ["goal", "bot", "model", "reasoning", "choose", "default"], gate: ["prompt"], wait: ["seconds"], subflow: ["workflow", "input"], branch: [], python: ["code", "file", "input", "timeout_seconds"] };
+const NATIVE_KEYS: Record<string, string[]> = { agent: ["goal", "bot", "model", "reasoning", "choose", "default", "fail_prefix"], gate: ["prompt"], wait: ["seconds"], subflow: ["workflow", "input"], branch: [], python: ["code", "file", "input", "timeout_seconds"] };
 
-export function StepDrawer({ doc, stageId, catalog, triggerCatalog, run, widgets, problems, onChange, onRename, onDelete, onTestStage, onViewSession, onClose }: Props) {
+export function StepDrawer({ doc, stageId, catalog, triggerCatalog, run, widgets, problems, onChange, onRename, onDelete, onStopHandling, onTestStage, onViewSession, onClose }: Props) {
   const { t } = useT();
   const [tab, setTab] = useState("params");
   const [idDraft, setIdDraft] = useState<string | null>(null);
@@ -52,6 +54,7 @@ export function StepDrawer({ doc, stageId, catalog, triggerCatalog, run, widgets
   const variables = useMemo<Variable[]>(() => [
     ...triggerVariables((doc.triggers ?? []) as { type: string }[], triggerCatalog),
     ...(stage ? stageVariables(stages as never, stage.id, lastOut) : []),
+    ...(stage && errorBranch(stages).has(stage.id) ? errorVariables() : []),
   ], [doc, triggerCatalog, stage, lastOut]); // eslint-disable-line react-hooks/exhaustive-deps
   const dataMap = useMemo(() => buildDataMap(stage ? dataSources({
     stages: stages as never, triggers: (doc.triggers ?? []) as { type: string }[], stageId: stage.id, run, triggerCatalog,
@@ -84,6 +87,13 @@ export function StepDrawer({ doc, stageId, catalog, triggerCatalog, run, widgets
     setIdDraft(null);
     if (v !== stage.id && renameStageClean(doc, stage.id, v)) onRename(stage.id, v);
   };
+
+  // ---- error handling ----
+  const mode = stage.on_error === undefined ? "none" : stage.on_error === "*" ? "all" : "steps";
+  const covered = Array.isArray(stage.on_error) ? stage.on_error : [];
+  const canHandle = mode !== "none" || (!stage.run_after?.length && stage.type !== "gate");
+  const coverable = stages.filter((s) => s.id !== stage.id && (covered.includes(s.id) || typeof linkError(doc, s.id, stage.id) !== "string"
+    || (mode === "all" && typeof linkError(setHandler(doc, stage.id, []), s.id, stage.id) !== "string")));
 
   // ---- pin: simulated output used by Test in place of the real run ----
   const pin = stage.pin && typeof stage.pin === "object" && !Array.isArray(stage.pin) ? (stage.pin as Record<string, unknown>) : undefined;
@@ -122,6 +132,28 @@ export function StepDrawer({ doc, stageId, catalog, triggerCatalog, run, widgets
         )}
         {tab === "settings" && (
           <>
+            <div className="field"><label htmlFor="st-onerr">{t("workflows.ed.step.onError")}</label>
+              <select id="st-onerr" className="input" value={mode} disabled={!canHandle}
+                onChange={(e) => { const v = e.target.value; if (v === "none") onStopHandling(stage.id); else onChange(setHandler(doc, stage.id, v === "all" ? "*" : [])); }}>
+                <option value="none">{t("workflows.ed.step.onError.none")}</option>
+                <option value="steps">{t("workflows.ed.step.onError.steps")}</option>
+                <option value="all">{t("workflows.ed.step.onError.all")}</option>
+              </select>
+              <span className="help">{t(canHandle ? "workflows.ed.step.onError.hint" : "workflows.ed.step.onError.blocked")}</span></div>
+            {mode === "steps" && (
+              <div className="field" role="group" aria-label={t("workflows.ed.step.onError.steps")}>
+                {coverable.map((s) => (
+                  <label key={s.id} className="wfe-row"><input type="checkbox" checked={covered.includes(s.id)}
+                    onChange={(e) => { const n = e.target.checked ? linkError(doc, s.id, stage.id) : unlinkError(doc, s.id, stage.id); if (typeof n !== "string") onChange(n); }} />
+                    <span className="mono">{s.id}</span></label>
+                ))}
+              </div>
+            )}
+            {mode !== "none" && (
+              <label className="wfe-row"><input type="checkbox" checked={!!stage.handled}
+                onChange={(e) => onChange(setStageField(doc, stage.id, "handled", e.target.checked || undefined))} />
+                {t("workflows.ed.step.handled")}</label>
+            )}
             <div className="field"><label htmlFor="st-id">{t("workflows.ed.step.id")}</label>
               <input id="st-id" className={`input mono ${idDraft !== null && !ID_RE.test(idDraft) ? "invalid" : ""}`} value={idDraft ?? stage.id}
                 onChange={(e) => setIdDraft(e.target.value)} onBlur={commitId} onKeyDown={(e) => e.key === "Enter" && commitId()} />

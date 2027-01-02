@@ -15,7 +15,7 @@ import {
   NotFoundError, ValidationFailed, workflows, type CatalogAction, type Connector, type RecommendedMcp, type RunStatus, type TriggerDef,
   type WorkflowDetail, type WorkflowSummary,
 } from "../api";
-import { type WfDoc, setStageField, stagesOf } from "../canvasModel.ts";
+import { type Link, type WfDoc, releasedSteps, removeDep, removeStage, setHandler, setStageField, stagesOf, unlinkError } from "../canvasModel.ts";
 import { CodeModal } from "./CodeModal";
 import FlowCanvas, { type Selection } from "./FlowCanvas";
 import { StepDrawer } from "./StepDrawer";
@@ -185,7 +185,7 @@ export default function WorkflowEditor({ id, onBack, draft }: Props) {
 
   // one question at a time: a second Delete press while it is open is ignored
   const asking = useRef(false);
-  const askRemove = async (ids: string[]) => {
+  const askRemove = async (ids: string[], links: Link[] = []) => {
     if (asking.current || !doc) return false;
     asking.current = true;
     const names = ids.map((n) => {
@@ -193,9 +193,28 @@ export default function WorkflowEditor({ id, onBack, draft }: Props) {
       const type = triggersOf(doc)[Number(n.split(":")[1])]?.type ?? "";
       return trigCat[type]?.label ?? type;
     });
+    // a step left with no dependency starts together with the trigger: say so before it happens
+    const starts = [...new Set(links.filter((l) => !l.error).map((l) => l.to))].filter((to) =>
+      stagesOf(doc).find((s) => s.id === to)?.run_after?.every((d) => links.some((l) => l.from === d && l.to === to)));
+    // removing a handler (or the line from it) would move its error steps into the normal flow
+    const without = links.reduce((d, l) => (l.error ? unlinkError(d, l.from, l.to) : removeDep(d, l.from, l.to)), ids.reduce(removeStage, doc));
+    const freed = releasedSteps(stagesOf(doc), stagesOf(without));
+    const warn = freed.length ? ` ${t("workflows.ed.canvas.released", { steps: freed.join(", ") })}` : "";
+    const title = ids.length ? t("workflows.ed.removeTitle") : t("workflows.ed.canvas.removeLink");
+    const message = ids.length ? t("workflows.ed.removeConfirm", { name: names.join(", ") })
+      : [t("workflows.ed.canvas.removeLinkConfirm", { links: links.map((l) => `${l.from} → ${l.to}${l.error ? ` (${t("workflows.ed.canvas.onError")})` : ""}`).join(", ") }),
+        ...(starts.length ? [t("workflows.ed.canvas.becomesStart", { steps: starts.join(", ") })] : [])].join(" ");
     try {
-      return await confirm({ title: t("workflows.ed.removeTitle"), message: t("workflows.ed.removeConfirm", { name: names.join(", ") }), confirmLabel: t("workflows.ed.removeTitle") });
+      return await confirm({ title, message: message + warn, confirmLabel: title });
     } finally { asking.current = false; }
+  };
+
+  const stopHandling = async (sid: string) => {
+    if (!doc) return;
+    const next = setHandler(doc, sid, undefined);
+    const freed = releasedSteps(stagesOf(doc), stagesOf(next));
+    const title = t("workflows.ed.step.stopHandling");
+    if (await confirm({ title, message: t("workflows.ed.canvas.released", { steps: freed.join(", ") }), confirmLabel: title })) commit(next);
   };
 
   const runTest = (sample: TestSample) => guard(async () => {
@@ -363,7 +382,7 @@ export default function WorkflowEditor({ id, onBack, draft }: Props) {
         </div>
         {doc && sel?.kind === "stage" && (
           <StepDrawer key={sel.id} doc={doc} stageId={sel.id} catalog={catalog} triggerCatalog={trigCat} run={run} widgets={widgets} problems={problems}
-            onChange={commit} onViewSession={setViewStage} onClose={() => setSel(null)} onTestStage={(sid) => setStageTest(sid)}
+            onChange={commit} onViewSession={setViewStage} onClose={() => setSel(null)} onStopHandling={(sid) => void stopHandling(sid)} onTestStage={(sid) => setStageTest(sid)}
             onRename={(from, to) => { const n = renameStageClean(doc, from, to); if (n) { commit(n); setSel({ kind: "stage", id: to }); } }}
             onDelete={async (sid) => { if (await askRemove([sid])) { commit(removeStageClean(doc, sid)); setSel(null); } }} />
         )}

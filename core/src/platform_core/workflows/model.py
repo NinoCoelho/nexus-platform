@@ -77,6 +77,9 @@ class Stage:
     config: dict[str, Any] = field(default_factory=dict)
     retry: RetryPolicy = field(default_factory=RetryPolicy)
     rollback: dict[str, Any] | None = None
+    # Error handler: stages it covers, or "*" for the whole workflow. None = an ordinary stage.
+    on_error: list[str] | str | None = None
+    handled: bool = False  # True: the covered failure counts as dealt with and the run goes on
 
 
 @dataclass
@@ -116,6 +119,74 @@ def load_yaml(text: str) -> Workflow:
     return wf
 
 
+def _on_error(value: Any) -> list[str] | str | None:
+    if value is None or value == "*":
+        return value
+    return [str(x) for x in value] if isinstance(value, list) else str(value)
+
+
+def error_branches(wf: Workflow) -> dict[str, set[str]]:
+    """Stages that only run after a failure: ``{stage id: ids of the handlers it descends from}``.
+
+    A handler is a stage with ``on_error``; whatever runs after it (and only after it) belongs to
+    its branch."""
+    out = {s.id: {s.id} for s in wf.stages if s.on_error is not None}
+    changed = True
+    while changed:
+        changed = False
+        for s in wf.stages:
+            if s.on_error is not None:
+                continue
+            roots = set().union(*(out.get(d, set()) for d in s.run_after)) if s.run_after else set()
+            if roots - out.get(s.id, set()):
+                out[s.id] = out.get(s.id, set()) | roots
+                changed = True
+    return out
+
+
+def handler_for(wf: Workflow, sid: str) -> Stage | None:
+    """The handler of a failed stage: one that names it wins over the workflow-wide ``"*"``."""
+    if sid in error_branches(wf):
+        return None  # there is no handler of a handler
+    named = next((s for s in wf.stages if isinstance(s.on_error, list) and sid in s.on_error), None)
+    return named or next((s for s in wf.stages if s.on_error == "*"), None)
+
+
+def _check_error_handlers(wf: Workflow) -> list[str]:
+    errs: list[str] = []
+    branches = error_branches(wf)
+    if wf.stages and len(branches) == len(wf.stages):
+        errs.append("every stage is part of an error branch: the workflow would do nothing")
+    known = {s.id for s in wf.stages}
+    covered: dict[str, str] = {}
+    catch_all = [s.id for s in wf.stages if s.on_error == "*"]
+    if len(catch_all) > 1:
+        errs.append(f"only one stage may have on_error: '*' (found {', '.join(catch_all)})")
+    for s in wf.stages:
+        if s.on_error is not None:
+            if s.run_after:
+                errs.append(f"stage {s.id}: an error handler cannot have run_after (it runs when a covered stage fails)")
+            if isinstance(s.on_error, str) and s.on_error != "*":
+                errs.append(f"stage {s.id}: on_error must be a list of stage ids or '*'")
+            if s.on_error == []:
+                errs.append(f"stage {s.id}: error handler covers no stage")
+            for c in s.on_error if isinstance(s.on_error, list) else []:
+                if c not in known:
+                    errs.append(f"stage {s.id}: on_error references unknown stage {c!r}")
+                elif c in branches:
+                    errs.append(f"stage {s.id}: on_error cannot cover {c!r}, which is part of an error branch")
+                elif c in covered:
+                    errs.append(f"stage {s.id}: {c!r} already has the error handler {covered[c]!r}")
+                else:
+                    covered[c] = s.id
+        if s.id in branches:
+            if s.type == "gate":
+                errs.append(f"stage {s.id}: an approval (gate) is not supported in an error branch")
+            if s.on_error is None and (len(branches[s.id]) > 1 or any(d in known and d not in branches for d in s.run_after)):
+                errs.append(f"stage {s.id}: cannot run after both the error branch of a handler and other stages")
+    return errs
+
+
 def _build(raw: dict[str, Any]) -> tuple[Workflow, list[str]]:
     errors: list[str] = []
     stages: list[Stage] = []
@@ -124,10 +195,12 @@ def _build(raw: dict[str, Any]) -> tuple[Workflow, list[str]]:
             errors.append(f"stages[{i}]: must be a mapping with 'id'")
             continue
         ra = s.get("run_after") or []
+        if "handled" in s and not (isinstance(s["handled"], bool) and "on_error" in s):
+            errors.append(f"stage {s['id']}: 'handled' is true/false and only valid with 'on_error'")
         if isinstance(ra, str):
             ra = [ra]
         rp = s.get("retry") or {}
-        cfg = {k: v for k, v in s.items() if k not in {"id", "type", "run_after", "run_if", "retry", "rollback"}}
+        cfg = {k: v for k, v in s.items() if k not in {"id", "type", "run_after", "run_if", "retry", "rollback", "on_error", "handled"}}
         stages.append(
             Stage(
                 id=str(s["id"]),
@@ -137,6 +210,8 @@ def _build(raw: dict[str, Any]) -> tuple[Workflow, list[str]]:
                 config=cfg,
                 retry=RetryPolicy(int(rp.get("max_attempts", 1)), float(rp.get("backoff_s", 0))),
                 rollback=s.get("rollback"),
+                on_error=_on_error(s.get("on_error")),
+                handled=s.get("handled") is True,
             )
         )
     triggers = []
@@ -290,6 +365,9 @@ def validate(wf: Workflow) -> list[str]:
             else:
                 if all(d in known for d in s.run_after):
                     up = _ancestors(wf, s.id)
+                    branch = error_branches(wf)
+                    if s.id in branch:  # runs after a failure anywhere: any ordinary stage may be read
+                        up |= {x for x in known if x not in branch}
                     for ref in referenced_outputs(tree):
                         if ref not in up:
                             errs.append(f"stage {s.id}: run_if reads outputs.{ref} which is not upstream")
@@ -338,6 +416,7 @@ def validate(wf: Workflow) -> list[str]:
             errs.extend(_check_python(s))
         if "pin" in s.config and not isinstance(s.config["pin"], dict):
             errs.append(f"stage {s.id}: 'pin' must be a mapping (its keys become the stage outputs in test runs)")
+    errs.extend(_check_error_handlers(wf))
     for t in wf.triggers:
         if t.type == "mcp":
             errs.append("there is no 'mcp' trigger: set top-level `expose: mcp` to let MCP clients run this workflow")

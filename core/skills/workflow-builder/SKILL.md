@@ -76,6 +76,13 @@ stages:
 - A top-level `layout:` key (node positions saved by the visual editor) is
   tolerated and ignored by the engine.
 
+**Error handling.** A failed step stops the run unless a handler covers it. A handler is a
+stage with `on_error: [ids]` (one or several) or `on_error: "*"` (any step), and no `run_after`:
+`{id: warn, type: agent, goal: "Tell me ${payload.error.stage} failed: ${payload.error.message}", on_error: [fetch, send]}`.
+Stages that `run_after` it run only on error; never mix them with normal stages. With
+`handled: true` the run goes on (without the failed step's output) instead of ending FAILED.
+No `gate` inside an error branch. To make an agent step fail on purpose, set `fail_prefix`.
+
 **Subflows and MCP.** A `subflow` stage runs another workflow inline:
 `{id: child-run, type: subflow, workflow: <wid>, input: {k: v}}` — the child's
 leaf outputs come back under this stage's output (`${payload.outputs.<sid>.outputs.<leaf>}`).
