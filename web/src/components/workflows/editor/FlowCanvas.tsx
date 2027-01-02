@@ -5,11 +5,11 @@
 
 import {
   Background, BaseEdge, ConnectionMode, Controls, EdgeLabelRenderer, Handle, MiniMap, Panel, Position,
-  ReactFlow, ReactFlowProvider, getBezierPath, useNodesState, useReactFlow,
-  type Connection, type Edge, type EdgeProps, type Node, type NodeProps,
+  ReactFlow, ReactFlowProvider, getBezierPath, useEdgesState, useNodesState, useReactFlow,
+  type Connection, type Edge, type FinalConnectionState, type EdgeProps, type Node, type NodeProps,
 } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
-import { createContext, useContext, useEffect, useMemo, useRef } from "react";
+import { createContext, useContext, useEffect, useMemo, useRef, useState } from "react";
 import {
   BookOpen, Boxes, Brain, Calendar, Clock, Cloud, CreditCard, Database, FileText, Folder, Frame, GitBranch, Globe,
   Hourglass, Image, Kanban, Mail, MessageSquare, Monitor, Plug, Search, ShieldCheck, Sparkles, Workflow, Wrench, Zap,
@@ -18,7 +18,7 @@ import {
 import { useT } from "../../../i18n";
 import { toast } from "../../ui";
 import type { Connector, RunStatus, TriggerDef } from "../api";
-import { type WfDoc, stagesOf, toggleDep, wouldCycle } from "../canvasModel.ts";
+import { type Link, type WfDoc, moveDep, removeDep, stagesOf, toggleDep, wouldCycle } from "../canvasModel.ts";
 import { connectorOf } from "./catalogModel.ts";
 import { stageSessionId } from "./agentSession.ts";
 import {
@@ -48,8 +48,12 @@ interface Ctx {
   busy: boolean;
   /** Opens the read-only viewer for an agent step's hidden session. */
   onViewSession: (stageId: string) => void;
+  /** Edge under the pointer: its buttons show. */
+  hoverEdge: string | null;
+  /** Delete button of a connection (same confirmation path as the Delete key). */
+  onRemoveEdge: (edgeId: string) => void;
 }
-const CanvasCtx = createContext<Ctx>({ onAddAfter: () => {}, onInsert: () => {}, onAnswer: () => {}, onExecute: () => {}, canExecute: () => ({ ok: false, reason: null, missing: [] }), busy: false, onViewSession: () => {} });
+const CanvasCtx = createContext<Ctx>({ onAddAfter: () => {}, onInsert: () => {}, onAnswer: () => {}, onExecute: () => {}, canExecute: () => ({ ok: false, reason: null, missing: [] }), busy: false, onViewSession: () => {}, hoverEdge: null, onRemoveEdge: () => {} });
 
 function ExecButton({ id, running }: { id: string; running?: boolean }) {
   const { t } = useT();
@@ -129,7 +133,7 @@ function AddNode() {
 }
 
 type PlusData = { from: string; to: string | null; label?: string };
-function PlusEdge({ sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition, data, markerEnd, selected }: EdgeProps<Edge<PlusData>>) {
+function PlusEdge({ id, sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition, data, markerEnd, selected }: EdgeProps<Edge<PlusData>>) {
   const { t } = useT();
   const ctx = useContext(CanvasCtx);
   const [path, lx, ly] = getBezierPath({ sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition });
@@ -137,10 +141,12 @@ function PlusEdge({ sourceX, sourceY, targetX, targetY, sourcePosition, targetPo
     <>
       <BaseEdge path={path} markerEnd={markerEnd} className={selected ? "wfx-edge sel" : "wfx-edge"} />
       <EdgeLabelRenderer>
-        <div className="wfx-edge-label nodrag nopan" style={{ transform: `translate(-50%,-50%) translate(${lx}px,${ly}px)` }}>
+        <div className={`wfx-edge-label nodrag nopan ${selected || ctx.hoverEdge === id ? "show" : ""}`} data-edge={id} style={{ transform: `translate(-50%,-50%) translate(${lx}px,${ly}px)` }}>
           {data?.label && <span className="wfx-edge-if" title={data.label}>{data.label}</span>}
           {data && <button type="button" className="wfx-edge-plus" aria-label={t("workflows.ed.canvas.insert")} title={t("workflows.ed.canvas.insert")}
             onClick={() => ctx.onInsert(data.from, data.to)}>+</button>}
+          {data?.to && !data.from.startsWith("@") && <button type="button" className="wfx-edge-del" aria-label={t("workflows.ed.canvas.removeLink")} title={t("workflows.ed.canvas.removeLink")}
+            onClick={(e) => { e.stopPropagation(); ctx.onRemoveEdge(id); }}>×</button>}
         </div>
       </EdgeLabelRenderer>
     </>
@@ -160,8 +166,8 @@ interface Props {
   problems: string[];
   onSelect: (s: Selection) => void;
   onChange: (doc: WfDoc) => void;
-  /** Asked before nodes are removed (Delete/Backspace); false keeps them. */
-  confirmRemove: (nodeIds: string[]) => Promise<boolean>;
+  /** Asked before nodes or connections are removed; false keeps them. */
+  confirmRemove: (nodeIds: string[], links: Link[]) => Promise<boolean>;
   onAddAfter: (stageId: string | null) => void;
   onInsert: (from: string, to: string | null) => void;
   onAnswer: (ok: boolean) => void;
@@ -200,7 +206,7 @@ function Inner({ doc, catalog, triggerCatalog, selection, run, problems, onSelec
   const [nodes, setNodes, onNodesChange] = useNodesState<Node<NodeData>>(derived);
   useEffect(() => setNodes(derived), [derived, setNodes]);
 
-  const edges = useMemo<Edge<PlusData>[]>(() => {
+  const derivedEdges = useMemo<Edge<PlusData>[]>(() => {
     const out: Edge<PlusData>[] = [];
     const roots = stages.filter((s) => !s.run_after?.length);
     for (const s of stages) {
@@ -211,23 +217,51 @@ function Inner({ doc, catalog, triggerCatalog, selection, run, problems, onSelec
     }
     for (const r of roots) {
       const label = r.run_if ? String(r.run_if).replace(/payload\.outputs\./g, "").slice(0, 28) : undefined;
-      trigs.forEach((_, i) => out.push({ id: `${triggerKey(i)}->${r.id}`, source: triggerKey(i), target: r.id, type: "plus", data: { from: triggerKey(i), to: r.id, label } }));
+      trigs.forEach((_, i) => out.push({ id: `${triggerKey(i)}->${r.id}`, source: triggerKey(i), target: r.id, type: "plus", data: { from: triggerKey(i), to: r.id, label }, deletable: false, reconnectable: false }));
     }
-    if (stages.length === 0) trigs.forEach((_, i) => out.push({ id: `${triggerKey(i)}->@add`, source: triggerKey(i), target: "@add", type: "plus", data: { from: triggerKey(i), to: null }, selectable: false, deletable: false }));
+    if (stages.length === 0) trigs.forEach((_, i) => out.push({ id: `${triggerKey(i)}->@add`, source: triggerKey(i), target: "@add", type: "plus", data: { from: triggerKey(i), to: null }, selectable: false, deletable: false, reconnectable: false }));
     return out;
   }, [doc]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const connect = (c: Connection) => {
-    if (!c.source || !c.target) return;
+  // selection lives in React Flow's edge state: without onEdgesChange a line cannot be selected
+  const [edges, setEdges, onEdgesChange] = useEdgesState<Edge<PlusData>>(derivedEdges);
+  useEffect(() => setEdges(derivedEdges), [derivedEdges, setEdges]);
+  const [hoverEdge, setHoverEdge] = useState<string | null>(null);
+
+  const cycle = () => toast(t("workflows.ed.canvas.cycle"), "error");
+  const connect = async (c: { source: string | null; target: string | null }) => {
+    if (!c.source || !c.target || c.source === c.target || c.target.startsWith("@")) return;
+    const target = stages.find((s) => s.id === c.target);
+    if (!target) return;
     if (c.source.startsWith("@trigger:")) { // trigger -> stage: that stage becomes a first step
-      const next = structuredClone(doc);
-      const s = stagesOf(next).find((x) => x.id === c.target);
-      if (s?.run_after) { delete s.run_after; onChange(next); }
+      if (!target.run_after?.length) return;
+      if (!(await confirmRemove([], target.run_after.map((from) => ({ from, to: target.id }))))) return;
+      let next = doc;
+      for (const from of target.run_after) next = removeDep(next, from, target.id);
+      onChange(next);
       return;
     }
-    const next = stages.find((s) => s.id === c.target)?.run_after?.includes(c.source) ? null : toggleDep(doc, c.source, c.target);
-    if (next) onChange(next); else if (wouldCycle(stages, c.source, c.target)) toast(t("workflows.ed.canvas.cycle"), "error");
+    if (target.run_after?.includes(c.source)) return;
+    const next = toggleDep(doc, c.source, c.target);
+    if (next) onChange(next); else if (wouldCycle(stages, c.source, c.target)) cycle();
   };
+
+  const move = (edge: Edge, source: string, target: string) => {
+    if (source.startsWith("@") || target.startsWith("@") || source === target) return;
+    const next = moveDep(doc, { from: edge.source, to: edge.target }, { from: source, to: target });
+    if (!next) cycle(); else if (next !== doc) onChange(next);
+  };
+
+  /** A line released over a node's body (not on its dot) still links to that node. */
+  const droppedOn = (event: MouseEvent | TouchEvent, state: FinalConnectionState): Connection | null => {
+    if (state.toHandle || !state.fromNode) return null;
+    const p = "changedTouches" in event ? event.changedTouches[0] : event;
+    const id = document.elementFromPoint(p.clientX, p.clientY)?.closest(".react-flow__node")?.getAttribute("data-id");
+    if (!id || id === state.fromNode.id) return null;
+    const [source, target] = state.fromHandle?.type === "target" ? [id, state.fromNode.id] : [state.fromNode.id, id];
+    return { source, target, sourceHandle: null, targetHandle: null };
+  };
+  const moving = useRef(false);
 
   const onDelete = ({ nodes: ns, edges: es }: { nodes: Node[]; edges: Edge[] }) => {
     let next = doc;
@@ -238,10 +272,14 @@ function Inner({ doc, catalog, triggerCatalog, selection, run, problems, onSelec
     ns.filter((n) => !n.id.startsWith("@")).forEach((n) => { next = removeStageClean(next, n.id); });
     for (const e of es) { // edges whose ends survive: drop only the dependency (never toggle it back on)
       if (gone.has(e.source) || gone.has(e.target) || e.source.startsWith("@")) continue;
-      const tgt = stagesOf(next).find((s) => s.id === e.target);
-      if (tgt?.run_after?.includes(e.source)) next = toggleDep(next, e.source, e.target) ?? next;
+      next = removeDep(next, e.source, e.target);
     }
     if (next !== doc) { onChange(next); onSelect(null); }
+  };
+
+  const savePositions = (ns: Node[]) => {
+    const next = ns.filter((n) => !n.id.startsWith("@add")).reduce((d, n) => setPos(d, n.id, n.position), doc);
+    if (next !== doc) onChange(next);
   };
 
   // a newly selected stage that is off-screen scrolls into view (no re-fit: the user's pan/zoom stays)
@@ -266,14 +304,23 @@ function Inner({ doc, catalog, triggerCatalog, selection, run, problems, onSelec
   useEffect(() => { if (!didFit.current && nodes.length) { didFit.current = true; fit(); } }, [nodes.length]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
-    <CanvasCtx.Provider value={{ onAddAfter, onInsert, onAnswer, onExecute, canExecute, busy, onViewSession }}>
+    <CanvasCtx.Provider value={{ onAddAfter, onInsert, onAnswer, onExecute, canExecute, busy, onViewSession, hoverEdge, onRemoveEdge: (id) => void rf.deleteElements({ edges: [{ id }] }) }}>
       <ReactFlow
         nodes={nodes} edges={edges} nodeTypes={nodeTypes} edgeTypes={edgeTypes} onNodesChange={onNodesChange}
-        onNodeDragStop={(_, n) => { if (!n.id.startsWith("@add")) onChange(setPos(doc, n.id, n.position)); }}
+        onEdgesChange={onEdgesChange}
+        onNodeDragStop={(_, __, ns) => savePositions(ns)} onSelectionDragStop={(_, ns) => savePositions(ns)}
+        onEdgeClick={() => onSelect(null)}
+        onEdgeMouseEnter={(_, e) => setHoverEdge(e.id)} onEdgeMouseLeave={() => setHoverEdge(null)}
+        onReconnect={(edge, c) => move(edge, c.source, c.target)} reconnectRadius={16}
+        onReconnectStart={() => { moving.current = true; }}
+        onReconnectEnd={(ev, edge, _, state) => { moving.current = false; const c = droppedOn(ev, state); if (c) move(edge, c.source, c.target); }}
+        onConnectEnd={(ev, state) => { if (moving.current) return; const c = droppedOn(ev, state); if (c) void connect(c); }}
         onNodeClick={(_, n) => { if (n.id.startsWith("@trigger:")) onSelect({ kind: "trigger", index: Number(n.id.split(":")[1]) }); else if (!n.id.startsWith("@")) onSelect({ kind: "stage", id: n.id }); }}
         onPaneClick={() => onSelect(null)}
-        onConnect={connect} onDelete={onDelete}
-        onBeforeDelete={async ({ nodes: ns }) => !ns.length || confirmRemove(ns.map((n) => n.id))}
+        onConnect={(c) => void connect(c)} onDelete={onDelete}
+        onBeforeDelete={async ({ nodes: ns, edges: es }) => (ns.length
+          ? confirmRemove(ns.map((n) => n.id), [])
+          : !es.length || confirmRemove([], es.map((e) => ({ from: e.source, to: e.target }))))}
         isValidConnection={(c) => !!c.source && !!c.target && c.source !== c.target && !c.target.startsWith("@")}
         connectionMode={ConnectionMode.Strict}
         deleteKeyCode={["Backspace", "Delete"]} minZoom={0.3} maxZoom={1.6} proOptions={{ hideAttribution: true }}

@@ -141,6 +141,64 @@ await step("google file trigger: account, shared drive and folder picker", async
   await page.screenshot({ path: `${OUT}/t6-google-drawer.png` });
 });
 
+// ---- connections: drag, delete, move ----
+const node = (id) => page.locator(`.wfx-node[data-stage="${id}"]`);
+const dot = (id, side) => page.locator(`.react-flow__node[data-id="${id}"] .react-flow__handle-${side}`);
+const center = async (loc) => { const b = await loc.boundingBox(); return { x: b.x + b.width / 2, y: b.y + b.height / 2 }; };
+const drag = async (a, b) => { await page.mouse.move(a.x, a.y); await page.mouse.down(); await page.mouse.move((a.x + b.x) / 2, (a.y + b.y) / 2, { steps: 6 }); await page.mouse.move(b.x, b.y, { steps: 8 }); await page.mouse.up(); };
+const edge = (id) => page.locator(`.react-flow__edge[data-id="${id}"]`);
+const has = async (id, yes = true) => edge(id).waitFor({ state: yes ? "attached" : "detached", timeout: 3000 }).catch(() => { throw new Error(`edge ${id} ${yes ? "missing" : "still there"}`); });
+const midOf = (id) => edge(id).locator("path.react-flow__edge-path").evaluate((el) => { const p = el.getPointAtLength(el.getTotalLength() * 0.25); const m = el.getScreenCTM(); return { x: p.x * m.a + m.e, y: p.y * m.d + m.f }; });
+const dialog = () => page.getByRole("alertdialog").or(page.getByRole("dialog"));
+const saved = async (id) => { await page.getByRole("button", { name: "Save", exact: true }).click(); await page.getByText("Unsaved").waitFor({ state: "detached" }).catch(() => {}); return (await j(`/__vault/${id}`)); };
+
+await step("connections: drag from the dot onto another node's body", async () => {
+  await seed("links", head("links") + ["a", "b", "c"].map((i) => `  - {id: ${i}, type: tool, tool: vault_read, args: {path: 'x.md'}}\n`).join("")
+    + "layout: {'@trigger:0': {x: 0, y: 120}, a: {x: 330, y: 0}, b: {x: 700, y: 0}, c: {x: 700, y: 220}}\n");
+  await open("links");
+  await page.waitForTimeout(600); // the first fit is animated: measure after it
+  await drag(await center(dot("a", "right")), await center(node("b")));
+  await has("a->b");
+  await drag(await center(dot("b", "right")), await center(dot("c", "left")));
+  await has("b->c");
+  await page.screenshot({ path: `${OUT}/c1-linked.png` });
+});
+await step("connections: a cycle is refused", async () => {
+  await drag(await center(dot("c", "right")), await center(node("a")));
+  await page.getByText("That would create a cycle between steps").first().waitFor();
+  await has("c->a", false);
+});
+await step("connections: × asks first, Cancel keeps, confirm removes", async () => {
+  const mid = await midOf("b->c");
+  await page.mouse.move(mid.x, mid.y);
+  const del = page.locator('.wfx-edge-label[data-edge="b->c"] .wfx-edge-del');
+  await del.click();
+  await dialog().getByRole("button", { name: "Cancel" }).click();
+  await has("b->c");
+  await del.click();
+  await page.screenshot({ path: `${OUT}/c2-confirm.png` });
+  await dialog().getByRole("button", { name: "Remove connection" }).click();
+  await has("b->c", false);
+});
+await step("connections: select the line and press Delete", async () => {
+  const mid = await midOf("a->b");
+  await page.mouse.click(mid.x, mid.y);
+  await page.keyboard.press("Delete");
+  await dialog().getByRole("button", { name: "Remove connection" }).click();
+  await has("a->b", false);
+  await page.getByRole("button", { name: "Undo" }).click();
+  await has("a->b");
+});
+await step("connections: drag a line's end to another step, then save", async () => {
+  const end = await center(dot("b", "left"));
+  await drag({ x: end.x - 20, y: end.y }, await center(node("c")));
+  await has("a->c"); await has("a->b", false);
+  await page.screenshot({ path: `${OUT}/c3-moved.png` });
+  const y = (await saved("links")).text ?? "";
+  const c = y.split(/\n(?=\s*- )/).join("\n");
+  if (!/id: c\b[\s\S]*run_after:[\s\S]*\ba\b/.test(c)) throw new Error("yaml: " + y);
+});
+
 console.log("page errors:", errs.length ? "\n" + errs.slice(0, 8).join("\n") : "none");
 console.log(fails ? `${fails} step(s) FAILED` : "ALL STEPS OK");
 await browser.close();

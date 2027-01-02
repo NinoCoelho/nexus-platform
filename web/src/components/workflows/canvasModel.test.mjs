@@ -112,3 +112,16 @@ test("unknown fields and triggers survive every edit", () => {
   assert.deepEqual(m.stagesOf(x)[0].custom, { keep: true });
   assert.deepEqual(x.triggers, [{ type: "manual" }]);
 });
+
+test("connections: remove one, move one atomically", () => {
+  const doc = { stages: [{ id: "a", type: "tool" }, { id: "b", type: "tool", run_after: ["a"] }, { id: "c", type: "tool", run_after: ["b"] }, { id: "d", type: "tool" }] };
+  const deps = (d, id) => d.stages.find((s) => s.id === id).run_after;
+  assert.equal(deps(m.removeDep(doc, "a", "b"), "b"), undefined);
+  assert.equal(m.removeDep(doc, "a", "d"), doc);
+  const moved = m.moveDep(doc, { from: "a", to: "b" }, { from: "a", to: "d" });
+  assert.equal(deps(moved, "b"), undefined);
+  assert.deepEqual(deps(moved, "d"), ["a"]);
+  assert.equal(m.moveDep(doc, { from: "a", to: "b" }, { from: "c", to: "b" }), null); // cycle
+  assert.equal(m.moveDep(doc, { from: "a", to: "b" }, { from: "b", to: "c" }), doc); // already linked
+  assert.equal(m.moveDep(doc, { from: "a", to: "b" }, { from: "@trigger:0", to: "b" }), doc);
+});

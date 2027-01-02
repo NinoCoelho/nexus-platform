@@ -167,6 +167,24 @@ export function toggleDep(doc: WfDoc, from: string, to: string): WfDoc | null {
   return next;
 }
 
+export type Link = { from: string; to: string };
+
+/** Removes "to runs after from" (no-op when that dependency is not there). */
+export function removeDep(doc: WfDoc, from: string, to: string): WfDoc {
+  const has = stagesOf(doc).find((s) => s.id === to)?.run_after?.includes(from);
+  return has ? toggleDep(doc, from, to) ?? doc : doc;
+}
+
+/** Moves a connection to new ends, atomically. null = the new link would create a cycle; a link
+ *  that already exists (or ends that are not stages) leaves the document untouched. */
+export function moveDep(doc: WfDoc, old: Link, next: Link): WfDoc | null {
+  const stages = stagesOf(doc);
+  const known = (id: string) => stages.some((s) => s.id === id);
+  if ((old.from === next.from && old.to === next.to) || !known(next.from) || !known(next.to)) return doc;
+  if (stages.find((s) => s.id === next.to)!.run_after?.includes(next.from)) return doc;
+  return toggleDep(removeDep(doc, old.from, old.to), next.from, next.to);
+}
+
 const rewriteRefs = (v: Json, from: string, to: string): Json => {
   if (typeof v === "string") {
     return v.replace(new RegExp(`\\boutputs\\.${from.replace(/[-]/g, "\\-")}(?![a-z0-9_-])`, "g"), `outputs.${to}`);
